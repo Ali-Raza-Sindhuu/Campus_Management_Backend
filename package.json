@@ -1,0 +1,21 @@
+{
+  "name": "campus-management-backend",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Backend API for Campus Management System",
+  "type": "module",
+  "main": "dist/server.js",
+  "scripts": {
+  "dev": "tsx watch src/server.ts",
+  "build": "tsc",
+  "start": "node dist/server.js",
+  "type-check": "tsc --noEmit",
+  "lint": "eslint .",
+  "format": "prettier --write .",
+  "format:check": "prettier --check ."
+},
+  "devDependencies": {
+    "eslint-config-prettier": "^10.1.8",
+    "typescript-eslint": "^8.72.1"
+  }
+}
