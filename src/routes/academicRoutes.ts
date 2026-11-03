@@ -1,0 +1,26 @@
+import { Router } from 'express';
+import { adminDegrees, adminDepartments, adminPrograms, adminSessions, createDegree, createDepartment, createProgram, createSession, createSessionProgram, publicDegrees, publicDepartments, publicPrograms, publicSessionPrograms, publicSessions, updateDegree, updateDepartment, updateProgram, updateSession, updateSessionProgram } from '../controllers/academicController.js';
+import { requireAuth, requireRoles } from '../middlewares/auth.js';
+
+const router = Router();
+router.get('/public/departments', publicDepartments);
+router.get('/public/degrees', publicDegrees);
+router.get('/public/programs', publicPrograms);
+router.get('/public/admission-sessions', publicSessions);
+router.get('/public/admission-sessions/:id/programs', publicSessionPrograms);
+const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
+router.post('/admin/departments', ...admin, createDepartment);
+router.post('/admin/degrees', ...admin, createDegree);
+router.post('/admin/programs', ...admin, createProgram);
+router.post('/admin/admission-sessions', ...admin, createSession);
+router.post('/admin/admission-sessions/:sessionId/programs/:programId', ...admin, createSessionProgram);
+router.get('/admin/departments', ...admin, adminDepartments);
+router.get('/admin/degrees', ...admin, adminDegrees);
+router.get('/admin/programs', ...admin, adminPrograms);
+router.get('/admin/admission-sessions', ...admin, adminSessions);
+router.patch('/admin/departments/:id', ...admin, updateDepartment);
+router.patch('/admin/degrees/:id', ...admin, updateDegree);
+router.patch('/admin/programs/:id', ...admin, updateProgram);
+router.patch('/admin/admission-sessions/:id', ...admin, updateSession);
+router.patch('/admin/admission-sessions/:sessionId/programs/:id', ...admin, updateSessionProgram);
+export default router;

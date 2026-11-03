@@ -1,0 +1,26 @@
+import type { Request, Response } from 'express';
+import { AdmissionSession, Degree, Department, Program, ProgramAdmissionSession } from '../models/index.js';
+
+const active = { isActive: true };
+export async function publicDepartments(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Departments retrieved', data: await Department.findAll({ where: active, order: [['name', 'ASC']] }) }); }
+export async function publicDegrees(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Degrees retrieved', data: await Degree.findAll({ where: active, order: [['name', 'ASC']] }) }); }
+export async function publicPrograms(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Programs retrieved', data: await Program.findAll({ where: active, include: [{ model: Department, as: 'department', where: active }, { model: Degree, as: 'degree', where: active }], order: [['name', 'ASC']] }) }); }
+export async function publicSessions(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Admission sessions retrieved', data: await AdmissionSession.findAll({ where: { ...active, status: ['UPCOMING', 'OPEN'] }, order: [['applicationStartDate', 'ASC']] }) }); }
+export async function publicSessionPrograms(request: Request, response: Response): Promise<void> { const rows = await ProgramAdmissionSession.findAll({ where: { admissionSessionId: request.params.id, isAvailable: true }, include: [{ model: Program, as: 'program', where: active, include: [{ model: Department, as: 'department', where: active }, { model: Degree, as: 'degree', where: active }] }] }); response.json({ success: true, message: 'Session programs retrieved', data: rows }); }
+
+export async function createDepartment(request: Request, response: Response): Promise<void> { const row = await Department.create(request.body); response.status(201).json({ success: true, message: 'Department created', data: row }); }
+export async function createDegree(request: Request, response: Response): Promise<void> { const row = await Degree.create(request.body); response.status(201).json({ success: true, message: 'Degree created', data: row }); }
+export async function createProgram(request: Request, response: Response): Promise<void> { const row = await Program.create(request.body); response.status(201).json({ success: true, message: 'Program created', data: row }); }
+export async function createSession(request: Request, response: Response): Promise<void> { const row = await AdmissionSession.create(request.body); response.status(201).json({ success: true, message: 'Admission session created', data: row }); }
+export async function createSessionProgram(request: Request, response: Response): Promise<void> { const row = await ProgramAdmissionSession.create({ ...request.body, admissionSessionId: request.params.sessionId, programId: request.params.programId }); response.status(201).json({ success: true, message: 'Program-session configuration created', data: row }); }
+
+async function updateRecord(model: any, request: Request, response: Response, message: string): Promise<void> { const row = await model.findByPk(request.params.id); if (!row) { response.status(404).json({ success: false, message: 'Record not found', errors: [] }); return; } await row.update(request.body); response.json({ success: true, message, data: row }); }
+export async function adminDepartments(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Departments retrieved', data: await Department.findAll({ order: [['name', 'ASC']] }) }); }
+export async function adminDegrees(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Degrees retrieved', data: await Degree.findAll({ order: [['name', 'ASC']] }) }); }
+export async function adminPrograms(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Programs retrieved', data: await Program.findAll({ include: [{ model: Department, as: 'department' }, { model: Degree, as: 'degree' }], order: [['name', 'ASC']] }) }); }
+export async function adminSessions(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Admission sessions retrieved', data: await AdmissionSession.findAll({ order: [['applicationStartDate', 'DESC']] }) }); }
+export async function updateDepartment(request: Request, response: Response): Promise<void> { await updateRecord(Department, request, response, 'Department updated'); }
+export async function updateDegree(request: Request, response: Response): Promise<void> { await updateRecord(Degree, request, response, 'Degree updated'); }
+export async function updateProgram(request: Request, response: Response): Promise<void> { await updateRecord(Program, request, response, 'Program updated'); }
+export async function updateSession(request: Request, response: Response): Promise<void> { await updateRecord(AdmissionSession, request, response, 'Admission session updated'); }
+export async function updateSessionProgram(request: Request, response: Response): Promise<void> { await updateRecord(ProgramAdmissionSession, request, response, 'Program-session configuration updated'); }
