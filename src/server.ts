@@ -1,11 +1,19 @@
 import http from 'node:http';
 import app from './app.js';
-import { config } from './config/env.js';
-import { connectDatabase, disconnectDatabase } from './db/connection.js';
+import { config, validateStartupConfig } from './config/env.js';
+import { connectDatabase, disconnectDatabase, markDatabaseReady } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
 import { initializeAdmin } from './controllers/authController.js';
 
 const server = http.createServer(app);
+
+try {
+  validateStartupConfig();
+} catch (error) {
+  console.error('Backend configuration is invalid.', error);
+  process.exitCode = 1;
+  throw error;
+}
 
 server.on('error', (error: NodeJS.ErrnoException) => {
   if (error.code === 'EADDRINUSE') {
@@ -18,14 +26,16 @@ server.on('error', (error: NodeJS.ErrnoException) => {
 
 server.listen(config.port, () => {
   console.log(`University CMS API listening on http://localhost:${config.port}`);
-  const databaseReady = connectDatabase();
-  void databaseReady.then(() => {
+  void connectDatabase().then(() => {
     if (process.env.RUN_MIGRATIONS_ON_STARTUP === 'true') {
       console.warn('RUN_MIGRATIONS_ON_STARTUP is enabled; applying migrations during startup.');
       return runMigrations();
     }
     return undefined;
-  }).then(() => initializeAdmin(config.admin.name, config.admin.email, config.admin.password)).then(() => console.log('Database connected.')).catch((error: unknown) => console.error('Database initialization failed. Readiness will remain unavailable.', error));
+  }).then(() => initializeAdmin(config.admin.name, config.admin.email, config.admin.password)).then(() => {
+    markDatabaseReady();
+    console.log('Database initialized and ready.');
+  }).catch((error: unknown) => console.error('Database initialization failed. Readiness will remain unavailable.', error));
 });
 
 const shutdown = (signal: string) => {

@@ -2,13 +2,20 @@
 
 ## Setup
 
-From `Campus_Management_Backend`:
+Copy `.env.example` to `.env`, provide local database credentials, and keep `.env` uncommitted. The backend accepts only the MySQL dialect; both XAMPP and Docker are configured using `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`.
+
+See the project [README](../README.md) for full XAMPP and Docker instructions. For XAMPP, create the database in phpMyAdmin. For Docker, use the root `docker-compose.yml` and connect from the host to `127.0.0.1` on the published port.
+
+Install the locked dependencies and run schema setup explicitly:
 
 ```powershell
-npm.cmd install
+npm.cmd ci
+npm.cmd run migrate
+npm.cmd run migrate:status
+npm.cmd run seed:admin
 ```
 
-Copy `.env.example` to `.env`, create the `campus_management` database in XAMPP/phpMyAdmin, and update the credentials. Sequelize connects to MySQL and synchronizes the Phase 2 schema on startup. Never commit `.env`.
+The initial administrator is created idempotently from `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` when the API starts. Passwords must be at least 12 characters. Existing administrator credentials are not overwritten.
 
 ## Run
 
@@ -40,7 +47,7 @@ Public academic endpoints:
 - `GET /api/v1/public/admission-sessions`
 - `GET /api/v1/public/admission-sessions/:id/programs`
 
-Administrator academic creation endpoints require an authenticated `ADMIN` or `SUPER_ADMIN` cookie:
+Administrator academic endpoints require an authenticated `ADMIN` or `SUPER_ADMIN` cookie. Admission application list supports `search`, `applicationStatus`, `paymentStatus`, `programId`, `sessionId`, `dateFrom`, `dateTo`, `page`, and `pageSize` query parameters. Application details and private documents require administrator authorization. Pending payments can be verified by an administrator; student payment submissions remain pending until verified.
 
 - `POST /api/v1/admin/departments`
 - `POST /api/v1/admin/degrees`
@@ -61,4 +68,4 @@ Invoke-RestMethod http://localhost:8000/api/v1/health/ready | ConvertTo-Json
 
 The development-only frontend indicator uses the existing centralized Axios client and polls the health endpoint every 30 seconds.
 
-This phase intentionally does not implement admission applications, payments, documents, merit lists, enrollment, or other admission business logic.
+Admission applications support student drafts, submission, private document uploads, voucher creation, and administrator review. Payment gateway callbacks, identity verification, and the broader merit/enrollment/reporting modules remain future work; an uploaded payment claim is not treated as a confirmed payment.

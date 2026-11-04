@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { adminApplicationAction, adminApplications, applicationOptions, getStudentApplication, listStudentApplications, recordPayment, saveDraft, submitApplication, uploadDocument } from '../controllers/admissionController.js';
+import { adminApplicationAction, adminApplications, applicationOptions, getAdminApplication, getAdminDocument, getStudentApplication, listStudentApplications, recordPayment, reviewDocument, saveDraft, submitApplication, uploadDocument, verifyPayment } from '../controllers/admissionController.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
 import { config } from '../config/env.js';
 
@@ -14,5 +14,9 @@ router.post('/student/applications/:id/documents', requireAuth, requireRoles('ST
 router.post('/student/applications/:id/submit', requireAuth, requireRoles('STUDENT'), submitApplication);
 router.post('/student/applications/:id/payments', requireAuth, requireRoles('STUDENT'), recordPayment);
 router.get('/admin/admissions/applications', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), adminApplications);
+router.get('/admin/admissions/applications/:id', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), getAdminApplication);
 router.post('/admin/admissions/applications/:id/:action', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), adminApplicationAction);
+router.get('/admin/admissions/documents/:documentId', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), getAdminDocument);
+router.post('/admin/admissions/documents/:documentId/:action', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), reviewDocument);
+router.post('/admin/admissions/payments/:paymentId/verify', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), verifyPayment);
 export default router;

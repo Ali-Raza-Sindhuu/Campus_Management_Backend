@@ -10,6 +10,8 @@
     "build": "tsc",
     "start": "node dist/server.js",
     "migrate": "tsx src/db/runMigrations.ts",
+    "migrate:status": "tsx src/db/migrationStatus.ts",
+    "seed:admin": "tsx src/db/seedAdmin.ts",
     "type-check": "tsc --noEmit",
     "test": "vitest run tests",
     "lint": "eslint .",

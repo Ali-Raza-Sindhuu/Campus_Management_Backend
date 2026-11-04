@@ -2,10 +2,15 @@ import type { NextFunction, Request, Response } from 'express';
 import { getSessionUserId } from '../services/authService.js';
 import { Role, User } from '../models/index.js';
 
-declare global { namespace Express { interface Request { authenticatedUser?: User; authenticatedRole?: Role; } } }
+declare module 'express-serve-static-core' {
+  interface Request {
+    authenticatedUser?: User;
+    authenticatedRole?: Role;
+  }
+}
 
 export async function requireAuth(request: Request, response: Response, next: NextFunction): Promise<void> {
-  const userId = getSessionUserId(request.cookies?.campus_session);
+  const userId = await getSessionUserId(request.cookies?.campus_session);
   if (!userId) { response.status(401).json({ success: false, message: 'Authentication required', errors: [] }); return; }
   const user = await User.findByPk(userId); const role = user ? await Role.findByPk(user.roleId) : null;
   if (!user || !role || !user.isActive) { response.status(401).json({ success: false, message: 'Authentication required', errors: [] }); return; }

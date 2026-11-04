@@ -1,12 +1,59 @@
-import { randomBytes } from 'node:crypto';
+import { createHash, randomBytes } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
-import { Role, StudentProfile, User } from '../models/index.js';
+import { Op } from 'sequelize';
+import { sequelize } from '../db/connection.js';
+import { AuthSession, Role, StudentProfile, User } from '../models/index.js';
 
-const sessions = new Map<string, number>();
-export function createSession(userId: number): string { const token = randomBytes(32).toString('hex'); sessions.set(token, userId); return token; }
-export function removeSession(token: string | undefined): void { if (token) sessions.delete(token); }
-export function getSessionUserId(token: string | undefined): number | undefined { return token ? sessions.get(token) : undefined; }
-export async function seedSuperAdmin(name: string, email: string, password: string): Promise<void> { if (!name || !email || !password || password.length < 12) return; const [role] = await Role.findOrCreate({ where: { name: 'SUPER_ADMIN' } }); await User.findOrCreate({ where: { email }, defaults: { name, email, phone: null, passwordHash: await hash(password, 12), roleId: role.id, isActive: true } }); }
-export async function registerStudent(input: { name: string; email: string; phone: string; password: string }): Promise<User> { const [role] = await Role.findOrCreate({ where: { name: 'STUDENT' } }); const user = await User.create({ name: input.name, email: input.email, phone: input.phone, passwordHash: await hash(input.password, 12), roleId: role.id, isActive: true }); await StudentProfile.create({ userId: user.id }); return user; }
+const sessionLifetimeMs = 8 * 60 * 60 * 1000;
+const sessionId = (token: string) => createHash('sha256').update(token).digest('hex');
+export async function createSession(userId: number): Promise<string> {
+  const token = randomBytes(32).toString('hex');
+  await AuthSession.destroy({ where: { expiresAt: { [Op.lte]: new Date() } } });
+  await AuthSession.create({ id: sessionId(token), userId, expiresAt: new Date(Date.now() + sessionLifetimeMs) });
+  return token;
+}
+export async function removeSession(token: string | undefined): Promise<void> {
+  if (token) await AuthSession.destroy({ where: { id: sessionId(token) } });
+}
+export async function getSessionUserId(token: string | undefined): Promise<number | undefined> {
+  if (!token) return undefined;
+  const session = await AuthSession.findOne({ where: { id: sessionId(token) } });
+  if (!session) return undefined;
+  if (session.expiresAt <= new Date()) {
+    await session.destroy();
+    return undefined;
+  }
+  return session.userId;
+}
+export async function seedSuperAdmin(name: string, email: string, password: string): Promise<void> {
+  if (!name.trim() || !email.trim() || password.length < 12) {
+    throw new Error('ADMIN_NAME, ADMIN_EMAIL, and an ADMIN_PASSWORD of at least 12 characters are required to seed the administrator.');
+  }
+  const [role] = await Role.findOrCreate({ where: { name: 'SUPER_ADMIN' } });
+  await User.findOrCreate({
+    where: { email: email.trim().toLowerCase() },
+    defaults: { name: name.trim(), email: email.trim().toLowerCase(), phone: null, passwordHash: await hash(password, 12), roleId: role.id, isActive: true },
+  });
+}
+export async function registerStudent(input: { name: string; email: string; phone: string; password: string }): Promise<User> {
+  const transaction = await sequelize.transaction();
+  try {
+    const [role] = await Role.findOrCreate({ where: { name: 'STUDENT' }, transaction });
+    const user = await User.create({
+      name: input.name,
+      email: input.email,
+      phone: input.phone,
+      passwordHash: await hash(input.password, 12),
+      roleId: role.id,
+      isActive: true,
+    }, { transaction });
+    await StudentProfile.create({ userId: user.id }, { transaction });
+    await transaction.commit();
+    return user;
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
 export async function authenticate(email: string, password: string, allowedRoles: string[]): Promise<User | null> { const user = await User.findOne({ where: { email }, include: [{ model: Role, as: 'role', required: true }] }); if (!user || !user.isActive) return null; const role = await Role.findByPk(user.roleId); if (!role || !allowedRoles.includes(role.name) || !(await compare(password, user.passwordHash))) return null; await user.update({ lastLoginAt: new Date() }); return user; }
 export function publicUser(user: User, role?: Role | null) { return { id: user.id, name: user.name, email: user.email, phone: user.phone, role: role?.name }; }

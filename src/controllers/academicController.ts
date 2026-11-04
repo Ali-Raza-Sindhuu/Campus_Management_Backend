@@ -1,4 +1,5 @@
 import type { Request, Response } from 'express';
+import type { Model, ModelStatic } from 'sequelize';
 import { AdmissionSession, Degree, Department, Program, ProgramAdmissionSession } from '../models/index.js';
 
 const active = { isActive: true };
@@ -14,7 +15,7 @@ export async function createProgram(request: Request, response: Response): Promi
 export async function createSession(request: Request, response: Response): Promise<void> { const row = await AdmissionSession.create(request.body); response.status(201).json({ success: true, message: 'Admission session created', data: row }); }
 export async function createSessionProgram(request: Request, response: Response): Promise<void> { const row = await ProgramAdmissionSession.create({ ...request.body, admissionSessionId: request.params.sessionId, programId: request.params.programId }); response.status(201).json({ success: true, message: 'Program-session configuration created', data: row }); }
 
-async function updateRecord(model: any, request: Request, response: Response, message: string): Promise<void> { const row = await model.findByPk(request.params.id); if (!row) { response.status(404).json({ success: false, message: 'Record not found', errors: [] }); return; } await row.update(request.body); response.json({ success: true, message, data: row }); }
+async function updateRecord(model: ModelStatic<Model>, request: Request, response: Response, message: string): Promise<void> { const id = request.params.id; if (!id || Array.isArray(id)) { response.status(400).json({ success: false, message: 'Invalid record id', errors: [] }); return; } const row = await model.findByPk(id); if (!row) { response.status(404).json({ success: false, message: 'Record not found', errors: [] }); return; } await row.update(request.body); response.json({ success: true, message, data: row }); }
 export async function adminDepartments(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Departments retrieved', data: await Department.findAll({ order: [['name', 'ASC']] }) }); }
 export async function adminDegrees(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Degrees retrieved', data: await Degree.findAll({ order: [['name', 'ASC']] }) }); }
 export async function adminPrograms(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Programs retrieved', data: await Program.findAll({ include: [{ model: Department, as: 'department' }, { model: Degree, as: 'degree' }], order: [['name', 'ASC']] }) }); }

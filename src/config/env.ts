@@ -2,12 +2,29 @@ import dotenv from 'dotenv';
 
 dotenv.config();
 
+const nodeEnv = process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development';
+const databaseDialect = process.env.DB_DIALECT ?? process.env.DB_DRIVER ?? 'mysql';
+if (databaseDialect !== 'mysql') {
+  throw new Error('DB_DIALECT must be mysql; both XAMPP and Docker use MySQL.');
+}
+
+const databasePort = Number(process.env.DB_PORT ?? 3306);
+if (!Number.isInteger(databasePort) || databasePort < 1 || databasePort > 65535) {
+  throw new Error('DB_PORT must be a valid TCP port.');
+}
+const appPort = Number(process.env.APP_PORT ?? process.env.PORT ?? 8000);
+if (!Number.isInteger(appPort) || appPort < 1 || appPort > 65535) {
+  throw new Error('APP_PORT must be a valid TCP port.');
+}
+const adminPassword = process.env.ADMIN_PASSWORD ?? '';
+
 export const config = {
-  port: Number(process.env.APP_PORT ?? process.env.PORT ?? 4000),
-  nodeEnv: process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development',
+  port: appPort,
+  nodeEnv,
   frontendOrigin: process.env.FRONTEND_URL ?? process.env.FRONTEND_ORIGIN ?? 'http://localhost:5173',
   apiVersion: process.env.API_VERSION ?? '1.0.0',
   database: {
+    dialect: 'mysql' as const,
     host: process.env.DB_HOST ?? '127.0.0.1',
     port: Number(process.env.DB_PORT ?? 3306),
     name: process.env.DB_NAME ?? 'campus_management',
@@ -19,7 +36,7 @@ export const config = {
   admin: {
     name: process.env.ADMIN_NAME ?? '',
     email: process.env.ADMIN_EMAIL ?? '',
-    password: process.env.ADMIN_PASSWORD ?? '',
+    password: adminPassword,
   },
   uploads: {
     storage: process.env.UPLOAD_STORAGE ?? 'local',
@@ -28,3 +45,26 @@ export const config = {
   },
   payment: { provider: process.env.PAYMENT_PROVIDER ?? 'none' },
 };
+
+export function validateStartupConfig(): void {
+  if (!config.database.host.trim() || !config.database.name.trim() || !config.database.user.trim()) {
+    throw new Error('DB_HOST, DB_NAME, and DB_USER must be configured.');
+  }
+  if (!Number.isInteger(config.database.poolMax) || config.database.poolMax < 1
+    || !Number.isInteger(config.database.poolMin) || config.database.poolMin < 0
+    || config.database.poolMin > config.database.poolMax) {
+    throw new Error('DB_POOL_MIN and DB_POOL_MAX must be valid, ordered non-negative integers.');
+  }
+  if (!Number.isInteger(config.uploads.maxFileSize) || config.uploads.maxFileSize < 1) {
+    throw new Error('MAX_FILE_SIZE must be a positive integer.');
+  }
+  if (!config.admin.name.trim() || !config.admin.email.trim() || config.admin.password.length < 12) {
+    throw new Error('Set ADMIN_NAME, ADMIN_EMAIL, and an ADMIN_PASSWORD of at least 12 characters before starting the API.');
+  }
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.admin.email)) {
+    throw new Error('ADMIN_EMAIL must be a valid email address.');
+  }
+  if (config.nodeEnv === 'production' && !config.database.password) {
+    throw new Error('DB_PASSWORD is required in production.');
+  }
+}

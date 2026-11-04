@@ -2,6 +2,7 @@ import cors from 'cors';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
+import multer from 'multer';
 import { config } from './config/env.js';
 import { isDatabaseReady } from './db/connection.js';
 import authRoutes from './routes/authRoutes.js';
@@ -14,13 +15,21 @@ const app = express();
 app.disable('x-powered-by');
 app.use(helmet());
 app.use(cors({ origin: config.frontendOrigin, credentials: true }));
+app.use((request, response, next) => {
+  const origin = request.get('origin');
+  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) && origin && origin !== config.frontendOrigin) {
+    response.status(403).json({ success: false, message: 'Request origin is not allowed', errors: [] });
+    return;
+  }
+  next();
+});
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
 
 const requestLogger: RequestHandler = (request, response, next) => {
   const startedAt = Date.now();
   response.on('finish', () => {
-    console.log(`${request.method} ${request.originalUrl} ${response.statusCode} ${Date.now() - startedAt}ms`);
+    console.log(`${request.method} ${request.path} ${response.statusCode} ${Date.now() - startedAt}ms`);
   });
   next();
 };
@@ -72,8 +81,17 @@ app.use((_request, response) => {
   response.status(404).json({ success: false, message: 'Route not found' });
 });
 
-const errorHandler: ErrorRequestHandler = (error, _request, response, _next) => {
-  console.error(error);
+const errorHandler: ErrorRequestHandler = (error, _request, response, next) => {
+  if (response.headersSent) {
+    next(error);
+    return;
+  }
+  if (error instanceof multer.MulterError) {
+    const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
+    response.status(status).json({ success: false, message: status === 413 ? 'Uploaded file exceeds the configured size limit' : 'Invalid file upload', errors: [] });
+    return;
+  }
+  console.error('Unhandled API error.', { name: error instanceof Error ? error.name : 'UnknownError' });
   response.status(500).json({ success: false, message: 'Internal server error' });
 };
 
