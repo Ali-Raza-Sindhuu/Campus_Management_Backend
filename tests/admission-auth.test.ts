@@ -44,6 +44,24 @@ describe('admission authentication and registration contracts', () => {
     expect(response.body.message).toBe('Authentication required');
   });
 
+  it('requires an authenticated administrator to reject a payment', async () => {
+    const response = await request(app)
+      .post('/api/v1/admin/admissions/payments/1/reject')
+      .send({ reason: 'Invalid payment reference' });
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Authentication required');
+  });
+
+  it('requires an authenticated administrator to update admission requirements', async () => {
+    const response = await request(app)
+      .patch('/api/v1/admin/admission-sessions/1/programs/1')
+      .send({ requiredQualifications: ['MATRIC'] });
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Authentication required');
+  });
+
   it('requires an authenticated student to list applications', async () => {
     const response = await request(app).get('/api/v1/student/applications');
 

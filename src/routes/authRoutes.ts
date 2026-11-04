@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
-import { adminLogin, currentUser, logout, studentLogin, studentRegister } from '../controllers/authController.js';
+import { adminLogin, currentUser, logout, studentLogin, studentRegister, updateStudentProfile } from '../controllers/authController.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
 
 const router = Router();
@@ -15,4 +15,5 @@ router.get('/me', requireAuth, currentUser);
 router.get('/admin/me', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), currentUser);
 router.get('/admin/auth/me', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), currentUser);
 router.get('/student/me', requireAuth, requireRoles('STUDENT'), currentUser);
+router.patch('/student/me', requireAuth, requireRoles('STUDENT'), updateStudentProfile);
 export default router;

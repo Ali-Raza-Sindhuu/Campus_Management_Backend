@@ -1,4 +1,5 @@
 import dotenv from 'dotenv';
+import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
 
 dotenv.config();
 
@@ -58,8 +59,8 @@ export function validateStartupConfig(): void {
   if (!Number.isInteger(config.uploads.maxFileSize) || config.uploads.maxFileSize < 1) {
     throw new Error('MAX_FILE_SIZE must be a positive integer.');
   }
-  if (!config.admin.name.trim() || !config.admin.email.trim() || config.admin.password.length < 12) {
-    throw new Error('Set ADMIN_NAME, ADMIN_EMAIL, and an ADMIN_PASSWORD of at least 12 characters before starting the API.');
+  if (!config.admin.name.trim() || !config.admin.email.trim() || !isValidPassword(config.admin.password)) {
+    throw new Error(`Set ADMIN_NAME, ADMIN_EMAIL, and a valid ADMIN_PASSWORD. ${passwordPolicyMessage}`);
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.admin.email)) {
     throw new Error('ADMIN_EMAIL must be a valid email address.');

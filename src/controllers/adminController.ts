@@ -5,6 +5,7 @@ import { sequelize } from '../db/connection.js';
 import {
   AdmissionApplication,
   AdmissionSession,
+  ApplicationDocument,
   Department,
   Payment,
   Program,
@@ -27,6 +28,8 @@ export async function dashboard(_request: Request, response: Response): Promise<
     recent,
     byProgram,
     bySession,
+    pendingDocuments,
+    pendingPaymentVerifications,
   ] = await Promise.all([
     AdmissionApplication.count(),
     AdmissionApplication.count({ where: { applicationSource: 'ONLINE' } }),
@@ -66,6 +69,8 @@ export async function dashboard(_request: Request, response: Response): Promise<
        LIMIT 10`,
       { type: QueryTypes.SELECT },
     ),
+    ApplicationDocument.count({ where: { verificationStatus: 'PENDING' } }),
+    Payment.count({ where: { paymentStatus: 'PENDING_VERIFICATION' } }),
   ]);
 
   response.json({
@@ -85,7 +90,7 @@ export async function dashboard(_request: Request, response: Response): Promise<
         enrolledStudents: enrolled,
       },
       recentApplications: recent,
-      pendingTasks: [],
+      pendingTasks: { documents: pendingDocuments, payments: pendingPaymentVerifications },
       trends: [],
       byProgram: byProgram.map((row) => ({ ...row, count: Number(row.count) })),
       bySession: bySession.map((row) => ({ ...row, count: Number(row.count) })),

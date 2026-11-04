@@ -2,7 +2,8 @@ import { createHash, randomBytes } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
 import { Op } from 'sequelize';
 import { sequelize } from '../db/connection.js';
-import { AuthSession, Role, StudentProfile, User } from '../models/index.js';
+import { AdministrationUser, AuthSession, Role, StudentProfile, StudentsUser, User } from '../models/index.js';
+import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
 
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const sessionId = (token: string) => createHash('sha256').update(token).digest('hex');
@@ -26,14 +27,15 @@ export async function getSessionUserId(token: string | undefined): Promise<numbe
   return session.userId;
 }
 export async function seedSuperAdmin(name: string, email: string, password: string): Promise<void> {
-  if (!name.trim() || !email.trim() || password.length < 12) {
-    throw new Error('ADMIN_NAME, ADMIN_EMAIL, and an ADMIN_PASSWORD of at least 12 characters are required to seed the administrator.');
+  if (!name.trim() || !email.trim() || !isValidPassword(password)) {
+    throw new Error(`ADMIN_NAME, ADMIN_EMAIL, and a valid ADMIN_PASSWORD are required to seed the administrator. ${passwordPolicyMessage}`);
   }
   const [role] = await Role.findOrCreate({ where: { name: 'SUPER_ADMIN' } });
-  await User.findOrCreate({
+  const [user] = await User.findOrCreate({
     where: { email: email.trim().toLowerCase() },
     defaults: { name: name.trim(), email: email.trim().toLowerCase(), phone: null, passwordHash: await hash(password, 12), roleId: role.id, isActive: true },
   });
+  await AdministrationUser.findOrCreate({ where: { userId: user.id }, defaults: { userId: user.id, accountStatus: 'ACTIVE' } });
 }
 export async function registerStudent(input: { name: string; email: string; phone: string; password: string }): Promise<User> {
   const transaction = await sequelize.transaction();
@@ -48,6 +50,7 @@ export async function registerStudent(input: { name: string; email: string; phon
       isActive: true,
     }, { transaction });
     await StudentProfile.create({ userId: user.id }, { transaction });
+    await StudentsUser.create({ userId: user.id, accountStatus: 'ACTIVE' }, { transaction });
     await transaction.commit();
     return user;
   } catch (error) {
@@ -55,5 +58,18 @@ export async function registerStudent(input: { name: string; email: string; phon
     throw error;
   }
 }
-export async function authenticate(email: string, password: string, allowedRoles: string[]): Promise<User | null> { const user = await User.findOne({ where: { email }, include: [{ model: Role, as: 'role', required: true }] }); if (!user || !user.isActive) return null; const role = await Role.findByPk(user.roleId); if (!role || !allowedRoles.includes(role.name) || !(await compare(password, user.passwordHash))) return null; await user.update({ lastLoginAt: new Date() }); return user; }
+export async function authenticate(emailOrPhone: string, password: string, allowedRoles: string[]): Promise<User | null> {
+  const identifierCondition = allowedRoles.length === 1 && allowedRoles[0] === 'STUDENT'
+    ? { [Op.or]: [{ email: emailOrPhone }, { phone: emailOrPhone }] }
+    : { email: emailOrPhone };
+  const user = await User.findOne({
+    where: identifierCondition,
+    include: [{ model: Role, as: 'role', required: true }],
+  });
+  if (!user || !user.isActive) return null;
+  const role = await Role.findByPk(user.roleId);
+  if (!role || !allowedRoles.includes(role.name) || !(await compare(password, user.passwordHash))) return null;
+  await user.update({ lastLoginAt: new Date() });
+  return user;
+}
 export function publicUser(user: User, role?: Role | null) { return { id: user.id, name: user.name, email: user.email, phone: user.phone, role: role?.name }; }

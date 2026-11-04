@@ -34,12 +34,25 @@ const pathParam = (request: Request, name: string): string => {
 
 const draftSchema = z.object({
   id: z.coerce.number().int().positive().optional(),
-  admissionSessionId: z.coerce.number().int().positive(),
-  programAdmissionSessionId: z.coerce.number().int().positive(),
+  admissionSessionId: z.coerce.number().int().positive().optional(),
+  programAdmissionSessionId: z.coerce.number().int().positive().optional(),
   profile: z.object({
+    firstName: z.string().trim().max(80).optional(),
+    middleName: z.string().trim().max(80).optional(),
+    lastName: z.string().trim().max(80).optional(),
+    fatherName: z.string().trim().max(150).optional(),
+    email: z.string().trim().email().optional(),
+    phone: z.string().trim().max(30).optional(),
     dateOfBirth: z.string().date().optional(),
     cnic: z.string().trim().min(5).max(30).optional(),
+    gender: z.string().trim().max(30).optional(),
+    nationality: z.string().trim().max(80).optional(),
     address: z.string().trim().max(2000).optional(),
+    permanentAddress: z.string().trim().max(2000).optional(),
+    city: z.string().trim().max(100).optional(),
+    stateProvince: z.string().trim().max(100).optional(),
+    postalCode: z.string().trim().max(20).optional(),
+    country: z.string().trim().max(80).optional(),
   }).optional(),
   guardian: z.object({
     guardianName: z.string().trim().min(2).max(150),
@@ -52,9 +65,11 @@ const draftSchema = z.object({
     qualificationLevel: z.string().trim().min(1).max(40),
     institutionName: z.string().trim().min(1).max(180),
     board: z.string().trim().max(120).optional(),
+    rollNumber: z.string().trim().max(80).optional(),
     passingYear: z.coerce.number().int().min(1900).max(2100),
     obtainedMarks: z.coerce.number().min(0),
     totalMarks: z.coerce.number().positive(),
+    grade: z.string().trim().max(30).optional(),
     subjectGroup: z.string().trim().max(100).optional(),
   })).max(10).optional(),
 });
@@ -85,8 +100,14 @@ const applicationIncludes = [
 ];
 
 export async function applicationOptions(_request: Request, response: Response): Promise<void> {
+  const today = new Date().toISOString().slice(0, 10);
   const sessions = await AdmissionSession.findAll({
-    where: { isActive: true, status: 'OPEN' },
+    where: {
+      isActive: true,
+      status: 'OPEN',
+      applicationStartDate: { [Op.lte]: today },
+      applicationEndDate: { [Op.gte]: today },
+    },
     include: [{
       model: ProgramAdmissionSession,
       as: 'programs',
@@ -116,13 +137,80 @@ export async function listStudentApplications(request: Request, response: Respon
 export async function getStudentApplication(request: Request, response: Response): Promise<void> {
   const row = await AdmissionApplication.findOne({
     where: { id: request.params.id, studentUserId: owned(request) },
-    include: [...applicationIncludes, { model: AcademicRecord, as: 'academicRecords' }, { model: AdmissionStatusHistory, as: 'statusHistory' }],
+    include: [
+      ...applicationIncludes,
+      { model: AcademicRecord, as: 'academicRecords' },
+      { model: AdmissionStatusHistory, as: 'statusHistory' },
+      {
+        model: User,
+        as: 'student',
+        attributes: ['id', 'name', 'email', 'phone'],
+        include: [{ model: StudentProfile, as: 'studentProfile' }, { model: StudentGuardian, as: 'guardians' }],
+      },
+    ],
   });
   if (!row) {
     response.status(404).json({ success: false, message: 'Application not found', errors: [] });
     return;
   }
   response.json({ success: true, message: 'Application retrieved', data: row });
+}
+
+async function ownedApplication(request: Request): Promise<AdmissionApplication | null> {
+  return AdmissionApplication.findOne({ where: { id: pathParam(request, 'id'), studentUserId: owned(request) } });
+}
+
+export async function studentApplicationProgress(request: Request, response: Response): Promise<void> {
+  const application = await ownedApplication(request);
+  if (!application) { response.status(404).json({ success: false, message: 'Application not found', errors: [] }); return; }
+  const [academicCount, documentCount] = await Promise.all([
+    AcademicRecord.count({ where: { applicationId: application.id } }),
+    ApplicationDocument.count({ where: { applicationId: application.id } }),
+  ]);
+  response.json({ success: true, message: 'Application progress retrieved', data: {
+    applicationId: application.id,
+    applicationStatus: application.applicationStatus,
+    paymentStatus: application.paymentStatus,
+    steps: {
+      programmeSelected: Boolean(application.programAdmissionSessionId),
+      personalInformation: true,
+      academicRecords: academicCount > 0,
+      documents: documentCount > 0,
+      submitted: application.applicationStatus !== 'DRAFT',
+      voucherGenerated: Boolean(await AdmissionFeeVoucher.count({ where: { applicationId: application.id } })),
+    },
+  } });
+}
+
+export async function listStudentDocuments(request: Request, response: Response): Promise<void> {
+  const application = await ownedApplication(request);
+  if (!application) { response.status(404).json({ success: false, message: 'Application not found', errors: [] }); return; }
+  response.json({ success: true, message: 'Application documents retrieved', data: await ApplicationDocument.findAll({ where: { applicationId: application.id }, attributes: { exclude: ['filePath'] }, order: [['createdAt', 'ASC']] }) });
+}
+
+export async function getStudentDocument(request: Request, response: Response): Promise<void> {
+  const document = await ApplicationDocument.findByPk(pathParam(request, 'documentId'));
+  if (!document) { response.status(404).json({ success: false, message: 'Document not found', errors: [] }); return; }
+  const application = await AdmissionApplication.findOne({ where: { id: document.applicationId, studentUserId: owned(request) } });
+  if (!application) { response.status(404).json({ success: false, message: 'Document not found', errors: [] }); return; }
+  const baseDirectory = resolve(config.uploads.directory);
+  const filePath = resolve(baseDirectory, String(document.get('filePath')));
+  const pathFromBase = relative(baseDirectory, filePath);
+  if (isAbsolute(pathFromBase) || pathFromBase.startsWith('..')) { response.status(400).json({ success: false, message: 'Invalid document path', errors: [] }); return; }
+  response.type(String(document.get('mimeType'))).setHeader('Content-Disposition', 'inline');
+  response.sendFile(filePath, (error) => { if (error && !response.headersSent) response.status(404).json({ success: false, message: 'Document file not found', errors: [] }); });
+}
+
+export async function listStudentVouchers(request: Request, response: Response): Promise<void> {
+  const application = await ownedApplication(request);
+  if (!application) { response.status(404).json({ success: false, message: 'Application not found', errors: [] }); return; }
+  response.json({ success: true, message: 'Application vouchers retrieved', data: await AdmissionFeeVoucher.findAll({ where: { applicationId: application.id }, order: [['createdAt', 'DESC']] }) });
+}
+
+export async function listStudentPayments(request: Request, response: Response): Promise<void> {
+  const application = await ownedApplication(request);
+  if (!application) { response.status(404).json({ success: false, message: 'Application not found', errors: [] }); return; }
+  response.json({ success: true, message: 'Application payments retrieved', data: await Payment.findAll({ where: { applicationId: application.id }, attributes: { exclude: ['verifiedBy'] }, order: [['createdAt', 'DESC']] }) });
 }
 
 export async function saveDraft(request: Request, response: Response): Promise<void> {
@@ -133,14 +221,27 @@ export async function saveDraft(request: Request, response: Response): Promise<v
     return;
   }
   const input = parsed.data;
-  const option = await ProgramAdmissionSession.findOne({
+  if (!input.id && (!input.admissionSessionId || !input.programAdmissionSessionId)) {
+    response.status(400).json({ success: false, message: 'Admission session and programme are required to start a draft', errors: [] });
+    return;
+  }
+  const option = input.admissionSessionId && input.programAdmissionSessionId ? await ProgramAdmissionSession.findOne({
     where: {
       id: input.programAdmissionSessionId,
       admissionSessionId: input.admissionSessionId,
       isAvailable: true,
     },
-    include: [{ model: AdmissionSession, as: 'admissionSession', where: { isActive: true, status: 'OPEN' } }],
-  });
+    include: [{
+      model: AdmissionSession,
+      as: 'admissionSession',
+      where: {
+        isActive: true,
+        status: 'OPEN',
+        applicationStartDate: { [Op.lte]: new Date().toISOString().slice(0, 10) },
+        applicationEndDate: { [Op.gte]: new Date().toISOString().slice(0, 10) },
+      },
+    }],
+  }) : true;
   if (!option) {
     response.status(400).json({ success: false, message: 'The selected admission option is unavailable', errors: [] });
     return;
@@ -170,7 +271,7 @@ export async function saveDraft(request: Request, response: Response): Promise<v
   try {
     let application = input.id
       ? await AdmissionApplication.findOne({
-        where: { id: input.id, studentUserId: studentId, applicationStatus: 'DRAFT' },
+        where: { id: input.id, studentUserId: studentId, applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
         transaction,
         lock: transaction.LOCK.UPDATE,
       })
@@ -194,19 +295,28 @@ export async function saveDraft(request: Request, response: Response): Promise<v
     if (!application) {
       application = await AdmissionApplication.create({
         studentUserId: studentId,
-        admissionSessionId: input.admissionSessionId,
-        programAdmissionSessionId: input.programAdmissionSessionId,
+        admissionSessionId: input.admissionSessionId as number,
+        programAdmissionSessionId: input.programAdmissionSessionId as number,
         applicationSource: 'ONLINE',
         applicationStatus: 'DRAFT',
         paymentStatus: 'UNPAID',
       }, { transaction });
-    } else if (application.admissionSessionId !== input.admissionSessionId || application.programAdmissionSessionId !== input.programAdmissionSessionId) {
+    } else if ((input.admissionSessionId && application.admissionSessionId !== input.admissionSessionId) || (input.programAdmissionSessionId && application.programAdmissionSessionId !== input.programAdmissionSessionId)) {
       await rollback();
       response.status(409).json({ success: false, message: 'A saved draft cannot change its programme or session. Start a new draft instead.', errors: [] });
       return;
     }
 
-    if (input.profile) await StudentProfile.update(input.profile, { where: { userId: studentId }, transaction });
+    if (input.profile) {
+      const { firstName, middleName, lastName, fatherName, email, phone, ...profileFields } = input.profile;
+      await StudentProfile.update({ firstName, middleName, lastName, fatherName, ...profileFields }, { where: { userId: studentId }, transaction });
+      const userFields = {
+        ...(firstName !== undefined || middleName !== undefined || lastName !== undefined ? { name: [firstName, middleName, lastName].filter(Boolean).join(' ') } : {}),
+        ...(email !== undefined ? { email } : {}),
+        ...(phone !== undefined ? { phone } : {}),
+      };
+      if (userFields.name) await User.update(userFields, { where: { id: studentId }, transaction });
+    }
     if (input.guardian) {
       const guardian = await StudentGuardian.findOne({ where: { studentUserId: studentId }, transaction });
       if (guardian) {
@@ -253,10 +363,16 @@ export async function uploadDocument(request: Request, response: Response): Prom
     return;
   }
   const application = await AdmissionApplication.findOne({
-    where: { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: 'DRAFT' },
+    where: { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
   });
   if (!application) {
     response.status(404).json({ success: false, message: 'Draft application not found', errors: [] });
+    return;
+  }
+  const documentType = z.string().trim().min(1).max(80).safeParse(request.body.documentType ?? 'ADDITIONAL');
+  const allowedDocumentTypes = new Set(['PHOTOGRAPH', 'SIGNATURE', 'CNIC', 'GUARDIAN_CNIC', 'MATRIC_CERTIFICATE', 'MATRIC_TRANSCRIPT', 'INTERMEDIATE_CERTIFICATE', 'INTERMEDIATE_TRANSCRIPT', 'PREVIOUS_DEGREE', 'ADDITIONAL']);
+  if (!documentType.success || !allowedDocumentTypes.has(documentType.data)) {
+    response.status(400).json({ success: false, message: 'Invalid document type', errors: [] });
     return;
   }
 
@@ -280,7 +396,7 @@ export async function uploadDocument(request: Request, response: Response): Prom
   try {
     const document = await ApplicationDocument.create({
       applicationId: application.id,
-      documentType: request.body.documentType ?? 'ADDITIONAL',
+      documentType: documentType.data,
       filePath: relativePath,
       originalFilename: file.originalname.slice(0, 255),
       mimeType: file.mimetype,
@@ -307,13 +423,23 @@ export async function submitApplication(request: Request, response: Response): P
     await transaction.rollback();
   };
   try {
+    const today = new Date().toISOString().slice(0, 10);
     const application = await AdmissionApplication.findOne({
-      where: { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: 'DRAFT' },
+      where: { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
       include: [{
         model: ProgramAdmissionSession,
         as: 'programAdmissionSession',
         where: { isAvailable: true },
-        include: [{ model: AdmissionSession, as: 'admissionSession', where: { isActive: true, status: 'OPEN' } }],
+        include: [{
+          model: AdmissionSession,
+          as: 'admissionSession',
+          where: {
+            isActive: true,
+            status: 'OPEN',
+            applicationStartDate: { [Op.lte]: today },
+            applicationEndDate: { [Op.gte]: today },
+          },
+        }],
       }],
       transaction,
       lock: transaction.LOCK.UPDATE,
@@ -328,38 +454,73 @@ export async function submitApplication(request: Request, response: Response): P
       StudentProfile.findOne({ where: { userId: studentId }, transaction }),
       StudentGuardian.findOne({ where: { studentUserId: studentId }, transaction }),
       AcademicRecord.findAll({ where: { applicationId: application.id }, transaction }),
-      ApplicationDocument.count({ where: { applicationId: application.id }, transaction }),
+      ApplicationDocument.findAll({ where: { applicationId: application.id }, transaction }),
     ]);
-    const hasMatricAndIntermediate = academics.some((record) => record.get('qualificationLevel') === 'MATRIC')
-      && academics.some((record) => record.get('qualificationLevel') === 'INTERMEDIATE');
-    if (!profile?.dateOfBirth || !profile.cnic || !profile.address || !guardian?.guardianName || !guardian.phone || !hasMatricAndIntermediate || documents < 1) {
+    const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
+    const requiredQualifications = offering.requiredQualifications ?? [];
+    const requiredDocuments = offering.requiredDocuments ?? [];
+    if (!requiredQualifications.length) {
       await rollback();
-      response.status(400).json({
+      response.status(409).json({
         success: false,
-        message: 'Complete personal and guardian information, Matric and Intermediate academic records, and upload at least one document before submitting',
+        message: 'Admission requirements have not been configured for this programme and session',
         errors: [],
       });
       return;
     }
+    const recordsByQualification = new Map(academics.map((record) => [String(record.get('qualificationLevel')), record]));
+    const missingQualifications = requiredQualifications.filter((level) => !recordsByQualification.has(level));
+    const minimumPercentage = Number(offering.minimumPercentage ?? 0);
+    const belowMinimum = requiredQualifications.some((level) => {
+      const record = recordsByQualification.get(level);
+      return record && Number(record.get('percentage')) < minimumPercentage;
+    });
+    const missingDocuments = requiredDocuments
+      .filter((requirement) => requirement.required)
+      .filter((requirement) => !documents.some((document) => document.documentType === requirement.documentType
+        && document.verificationStatus !== 'REJECTED'
+        && document.verificationStatus !== 'CORRECTION_REQUIRED'));
+    const invalidMarks = academics.some((record) => Number(record.get('obtainedMarks')) > Number(record.get('totalMarks')));
+    if (!profile?.dateOfBirth || !profile.cnic || !profile.address || !guardian?.guardianName || !guardian.phone
+      || missingQualifications.length > 0 || belowMinimum || missingDocuments.length > 0 || invalidMarks) {
+      await rollback();
+      response.status(400).json({
+        success: false,
+        message: 'Complete the required personal, guardian, academic, and document information before submitting',
+        errors: [
+          ...(missingQualifications.length ? [{ path: ['academics'], message: `Required qualifications missing: ${missingQualifications.join(', ')}` }] : []),
+          ...(belowMinimum ? [{ path: ['academics'], message: `Required academic records must meet the minimum percentage of ${minimumPercentage}` }] : []),
+          ...(missingDocuments.length ? [{ path: ['documents'], message: `Required documents missing: ${missingDocuments.map((item) => item.documentType).join(', ')}` }] : []),
+          ...(invalidMarks ? [{ path: ['academics'], message: 'Obtained marks cannot exceed total marks' }] : []),
+        ],
+      });
+      return;
+    }
 
-    const number = appNumber();
-    await application.update({ applicationNumber: number, applicationStatus: 'SUBMITTED', submittedAt: new Date() }, { transaction });
+    const isCorrectionSubmission = application.applicationStatus === 'NEEDS_CORRECTION';
+    const nextStatus = isCorrectionSubmission ? 'UNDER_REVIEW' : 'SUBMITTED';
+    await application.update({
+      ...(isCorrectionSubmission ? {} : { applicationNumber: appNumber(), submittedAt: new Date() }),
+      applicationStatus: nextStatus,
+    }, { transaction });
     await AdmissionStatusHistory.create({
       applicationId: application.id,
-      previousStatus: 'DRAFT',
-      newStatus: 'SUBMITTED',
+      previousStatus: isCorrectionSubmission ? 'NEEDS_CORRECTION' : 'DRAFT',
+      newStatus: nextStatus,
       changedBy: studentId,
-      remarks: 'Student submitted online application',
+      remarks: isCorrectionSubmission ? 'Student resubmitted requested corrections' : 'Student submitted online application',
     }, { transaction });
-    const fee = Number((application.get('programAdmissionSession') as ProgramAdmissionSession).applicationFee);
-    await AdmissionFeeVoucher.create({
-      applicationId: application.id,
-      voucherNumber: voucherNumber(),
-      amount: fee,
-      issueDate: new Date(),
-      dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-      status: 'UNPAID',
-    }, { transaction });
+    if (!isCorrectionSubmission) {
+      const fee = Number((application.get('programAdmissionSession') as ProgramAdmissionSession).applicationFee);
+      await AdmissionFeeVoucher.create({
+        applicationId: application.id,
+        voucherNumber: voucherNumber(),
+        amount: fee,
+        issueDate: new Date(),
+        dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+        status: 'UNPAID',
+      }, { transaction });
+    }
     await transaction.commit();
     transactionOpen = false;
     const submitted = await AdmissionApplication.findByPk(application.id, {
@@ -500,8 +661,9 @@ export async function adminApplicationAction(request: Request, response: Respons
   };
   const action = pathParam(request, 'action').toUpperCase();
   const reason = z.string().trim().max(2000).optional().safeParse(request.body?.reason);
-  if (!reason.success) {
-    response.status(400).json({ success: false, message: 'Invalid action reason', errors: reason.error.issues });
+  const reasonRequired = ['NEEDS_CORRECTION', 'INELIGIBLE', 'REJECTED'].includes(action);
+  if (!reason.success || (reasonRequired && !reason.data)) {
+    response.status(400).json({ success: false, message: 'Invalid action reason', errors: reason.success ? [] : reason.error.issues });
     return;
   }
   const transaction = await sequelize.transaction();
@@ -544,21 +706,49 @@ export async function adminApplicationAction(request: Request, response: Respons
 export async function reviewDocument(request: Request, response: Response): Promise<void> {
   const action = pathParam(request, 'action').toLowerCase();
   const parsed = z.object({ reason: z.string().trim().max(2000).optional() }).safeParse(request.body);
-  if (!parsed.success || !['verify', 'reject'].includes(action)) {
-    response.status(400).json({ success: false, message: 'Invalid document review action', errors: parsed.success ? [] : parsed.error.issues });
+  if (!parsed.success) {
+    response.status(400).json({ success: false, message: 'Invalid document review action', errors: parsed.error.issues });
     return;
   }
-  const document = await ApplicationDocument.findByPk(pathParam(request, 'documentId'));
-  if (!document) {
-    response.status(404).json({ success: false, message: 'Document not found', errors: [] });
+  if (!['verify', 'reject'].includes(action) || (action === 'reject' && !parsed.data.reason)) {
+    response.status(400).json({ success: false, message: 'Invalid document review action', errors: [] });
     return;
   }
-  await document.update({
-    verificationStatus: action === 'verify' ? 'VERIFIED' : 'REJECTED',
-    verificationRemarks: parsed.data.reason ?? null,
-    verifiedAt: new Date(),
-  });
-  response.json({ success: true, message: 'Document review saved', data: document });
+  const transaction = await sequelize.transaction();
+  let transactionOpen = true;
+  const rollback = async () => {
+    if (!transactionOpen) return;
+    transactionOpen = false;
+    await transaction.rollback();
+  };
+  try {
+    const document = await ApplicationDocument.findByPk(pathParam(request, 'documentId'), {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!document) {
+      await rollback();
+      response.status(404).json({ success: false, message: 'Document not found', errors: [] });
+      return;
+    }
+    if (document.verificationStatus !== 'PENDING') {
+      await rollback();
+      response.status(409).json({ success: false, message: 'Only pending documents can be reviewed', errors: [] });
+      return;
+    }
+    await document.update({
+      verificationStatus: action === 'verify' ? 'VERIFIED' : 'REJECTED',
+      verificationRemarks: parsed.data.reason ?? null,
+      verifiedBy: owned(request),
+      verifiedAt: new Date(),
+    }, { transaction });
+    await transaction.commit();
+    transactionOpen = false;
+    response.json({ success: true, message: 'Document review saved', data: document });
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
 }
 
 export async function verifyPayment(request: Request, response: Response): Promise<void> {
@@ -594,6 +784,55 @@ export async function verifyPayment(request: Request, response: Response): Promi
     await transaction.commit();
     transactionOpen = false;
     response.json({ success: true, message: 'Payment verified', data: payment });
+  } catch (error) {
+    await rollback();
+    throw error;
+  }
+}
+
+export async function rejectPayment(request: Request, response: Response): Promise<void> {
+  const parsed = z.object({ reason: z.string().trim().min(1).max(2000) }).safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ success: false, message: 'A payment rejection reason is required', errors: parsed.error.issues });
+    return;
+  }
+  const transaction = await sequelize.transaction();
+  let transactionOpen = true;
+  const rollback = async () => {
+    if (!transactionOpen) return;
+    transactionOpen = false;
+    await transaction.rollback();
+  };
+  try {
+    const payment = await Payment.findByPk(pathParam(request, 'paymentId'), { transaction, lock: transaction.LOCK.UPDATE });
+    if (!payment) {
+      await rollback();
+      response.status(404).json({ success: false, message: 'Payment not found', errors: [] });
+      return;
+    }
+    if (payment.paymentStatus !== 'PENDING_VERIFICATION') {
+      await rollback();
+      response.status(409).json({ success: false, message: 'Only pending payments can be rejected', errors: [] });
+      return;
+    }
+    const application = await AdmissionApplication.findByPk(payment.applicationId, { transaction, lock: transaction.LOCK.UPDATE });
+    const voucher = await AdmissionFeeVoucher.findByPk(payment.voucherId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!application || !voucher || Number(payment.amount) !== Number(voucher.amount)) {
+      await rollback();
+      response.status(409).json({ success: false, message: 'Payment does not match an available application voucher', errors: [] });
+      return;
+    }
+    await payment.update({
+      paymentStatus: 'FAILED',
+      verificationRemarks: parsed.data.reason,
+      verifiedBy: owned(request),
+      verifiedAt: new Date(),
+    }, { transaction });
+    await voucher.update({ status: 'UNPAID' }, { transaction });
+    await application.update({ paymentStatus: 'UNPAID' }, { transaction });
+    await transaction.commit();
+    transactionOpen = false;
+    response.json({ success: true, message: 'Payment rejected; the voucher is available for a new payment reference', data: payment });
   } catch (error) {
     await rollback();
     throw error;

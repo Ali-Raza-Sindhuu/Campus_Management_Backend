@@ -4,7 +4,7 @@
 
 Copy `.env.example` to `.env`, provide local database credentials, and keep `.env` uncommitted. The backend accepts only the MySQL dialect; both XAMPP and Docker are configured using `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`.
 
-See the project [README](../README.md) for full XAMPP and Docker instructions. For XAMPP, create the database in phpMyAdmin. For Docker, use the root `docker-compose.yml` and connect from the host to `127.0.0.1` on the published port.
+See the project [README](../README.md) for full XAMPP and Docker instructions. For XAMPP, create the database in phpMyAdmin. For Docker, use the PowerShell Docker CLI script documented in `docs/DATABASE_SETUP.md` and connect from the host to `127.0.0.1` on the published port.
 
 Install the locked dependencies and run schema setup explicitly:
 
@@ -15,7 +15,7 @@ npm.cmd run migrate:status
 npm.cmd run seed:admin
 ```
 
-The initial administrator is created idempotently from `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` when the API starts. Passwords must be at least 12 characters. Existing administrator credentials are not overwritten.
+The initial administrator is created idempotently from `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD` when the API starts. Passwords must be at least 6 characters and include an uppercase letter plus a special character. Existing administrator credentials are not overwritten.
 
 ## Run
 
@@ -55,7 +55,7 @@ Administrator academic endpoints require an authenticated `ADMIN` or `SUPER_ADMI
 - `POST /api/v1/admin/admission-sessions`
 - `POST /api/v1/admin/admission-sessions/:sessionId/programs/:programId`
 
-The initial administrator is seeded idempotently from `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Passwords must be at least 12 characters. Student registration creates only a user and student profile; it does not create an admission application.
+The initial administrator is seeded idempotently from `ADMIN_NAME`, `ADMIN_EMAIL`, and `ADMIN_PASSWORD`. Passwords must be at least 6 characters and include an uppercase letter plus a special character. Student registration creates only a user and student profile; it does not create an admission application.
 
 Both endpoints return JSON with `success`, `message`, and `data` fields. CORS allows only the configured `FRONTEND_ORIGIN` and supports credentials.
 
@@ -66,6 +66,5 @@ Invoke-RestMethod http://localhost:8000/api/v1/health | ConvertTo-Json
 Invoke-RestMethod http://localhost:8000/api/v1/health/ready | ConvertTo-Json
 ```
 
-The development-only frontend indicator uses the existing centralized Axios client and polls the health endpoint every 30 seconds.
-
 Admission applications support student drafts, submission, private document uploads, voucher creation, and administrator review. Payment gateway callbacks, identity verification, and the broader merit/enrollment/reporting modules remain future work; an uploaded payment claim is not treated as a confirmed payment.
+

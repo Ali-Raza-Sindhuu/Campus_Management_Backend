@@ -1,14 +1,20 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { adminApplicationAction, adminApplications, applicationOptions, getAdminApplication, getAdminDocument, getStudentApplication, listStudentApplications, recordPayment, reviewDocument, saveDraft, submitApplication, uploadDocument, verifyPayment } from '../controllers/admissionController.js';
+import { adminApplicationAction, adminApplications, applicationOptions, getAdminApplication, getAdminDocument, getStudentApplication, getStudentDocument, listStudentApplications, listStudentDocuments, listStudentPayments, listStudentVouchers, recordPayment, rejectPayment, reviewDocument, saveDraft, studentApplicationProgress, submitApplication, uploadDocument, verifyPayment } from '../controllers/admissionController.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
 import { config } from '../config/env.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.uploads.maxFileSize }, fileFilter: (_request, file, callback) => callback(null, ['application/pdf', 'image/jpeg', 'image/png'].includes(file.mimetype)) });
+router.get('/admission/options', applicationOptions);
 router.get('/student/admission/options', requireAuth, requireRoles('STUDENT'), applicationOptions);
 router.get('/student/applications', requireAuth, requireRoles('STUDENT'), listStudentApplications);
 router.get('/student/applications/:id', requireAuth, requireRoles('STUDENT'), getStudentApplication);
+router.get('/student/applications/:id/progress', requireAuth, requireRoles('STUDENT'), studentApplicationProgress);
+router.get('/student/applications/:id/documents', requireAuth, requireRoles('STUDENT'), listStudentDocuments);
+router.get('/student/applications/:id/documents/:documentId', requireAuth, requireRoles('STUDENT'), getStudentDocument);
+router.get('/student/applications/:id/vouchers', requireAuth, requireRoles('STUDENT'), listStudentVouchers);
+router.get('/student/applications/:id/payments', requireAuth, requireRoles('STUDENT'), listStudentPayments);
 router.post('/student/applications/draft', requireAuth, requireRoles('STUDENT'), saveDraft);
 router.post('/student/applications/:id/documents', requireAuth, requireRoles('STUDENT'), upload.single('file'), uploadDocument);
 router.post('/student/applications/:id/submit', requireAuth, requireRoles('STUDENT'), submitApplication);
@@ -19,4 +25,5 @@ router.post('/admin/admissions/applications/:id/:action', requireAuth, requireRo
 router.get('/admin/admissions/documents/:documentId', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), getAdminDocument);
 router.post('/admin/admissions/documents/:documentId/:action', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), reviewDocument);
 router.post('/admin/admissions/payments/:paymentId/verify', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), verifyPayment);
+router.post('/admin/admissions/payments/:paymentId/reject', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), rejectPayment);
 export default router;
