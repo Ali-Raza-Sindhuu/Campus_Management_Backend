@@ -3,7 +3,7 @@ import { sequelize } from './connection.js';
 import { connectDatabase, disconnectDatabase } from './connection.js';
 import '../models/index.js';
 
-const migrationNames = ['001-phase2', '002-auth-sessions', '003-domain-account-foundation', '004-admission-schema', '005-document-reviewer', '006-admission-wizard-fields', '007-admission-requirements-and-payment-review'];
+const migrationNames = ['001-phase2', '002-auth-sessions', '003-domain-account-foundation', '004-admission-schema', '005-document-reviewer', '006-admission-wizard-fields', '007-admission-requirements-and-payment-review', '008-manual-admissions', '009-manual-document-audit', '010-database-test-registry'];
 
 try {
   await connectDatabase();

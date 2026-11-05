@@ -2,7 +2,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
 import { Op } from 'sequelize';
 import { sequelize } from '../db/connection.js';
-import { AdministrationUser, AuthSession, Role, StudentProfile, StudentsUser, User } from '../models/index.js';
+import { AdmissionAccount, AdmissionAuthSession, AdministrationUser, AuthSession, Role, StudentProfile, StudentsUser, User } from '../models/index.js';
 import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
 
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
@@ -15,6 +15,22 @@ export async function createSession(userId: number): Promise<string> {
 }
 export async function removeSession(token: string | undefined): Promise<void> {
   if (token) await AuthSession.destroy({ where: { id: sessionId(token) } });
+}
+export async function createAdmissionSession(admissionAccountId: number): Promise<string> {
+  const token = randomBytes(32).toString('hex');
+  await AdmissionAuthSession.destroy({ where: { expiresAt: { [Op.lte]: new Date() } } });
+  await AdmissionAuthSession.create({ id: sessionId(token), admissionAccountId, expiresAt: new Date(Date.now() + sessionLifetimeMs) });
+  return token;
+}
+export async function removeAdmissionSession(token: string | undefined): Promise<void> {
+  if (token) await AdmissionAuthSession.destroy({ where: { id: sessionId(token) } });
+}
+export async function getAdmissionSessionAccountId(token: string | undefined): Promise<number | undefined> {
+  if (!token) return undefined;
+  const session = await AdmissionAuthSession.findOne({ where: { id: sessionId(token) } });
+  if (!session) return undefined;
+  if (session.expiresAt <= new Date()) { await session.destroy(); return undefined; }
+  return session.admissionAccountId;
 }
 export async function getSessionUserId(token: string | undefined): Promise<number | undefined> {
   if (!token) return undefined;
@@ -49,7 +65,6 @@ export async function registerStudent(input: { name: string; email: string; phon
       roleId: role.id,
       isActive: true,
     }, { transaction });
-    await StudentProfile.create({ userId: user.id }, { transaction });
     await StudentsUser.create({ userId: user.id, accountStatus: 'ACTIVE' }, { transaction });
     await transaction.commit();
     return user;
@@ -57,6 +72,26 @@ export async function registerStudent(input: { name: string; email: string; phon
     await transaction.rollback();
     throw error;
   }
+}
+export async function registerAdmissionAccount(input: { name: string; email: string; phone: string; password: string }): Promise<AdmissionAccount> {
+  const transaction = await sequelize.transaction();
+  try {
+    const [role] = await Role.findOrCreate({ where: { name: 'STUDENT' }, transaction });
+    const shadowPassword = randomBytes(48).toString('hex');
+    const user = await User.create({ name: input.name, email: input.email, phone: input.phone, passwordHash: await hash(shadowPassword, 12), roleId: role.id, isActive: true }, { transaction });
+    await StudentProfile.create({ userId: user.id }, { transaction });
+    const account = await AdmissionAccount.create({ userId: user.id, name: input.name, email: input.email.toLowerCase(), phone: input.phone, passwordHash: await hash(input.password, 12), accountStatus: 'ACTIVE' }, { transaction });
+    await transaction.commit();
+    return account;
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+}
+export async function authenticateAdmission(email: string, password: string): Promise<AdmissionAccount | null> {
+  const account = await AdmissionAccount.findOne({ where: { email: email.trim().toLowerCase(), accountStatus: 'ACTIVE' } });
+  if (!account || !(await compare(password, account.passwordHash))) return null;
+  return account;
 }
 export async function authenticate(emailOrPhone: string, password: string, allowedRoles: string[]): Promise<User | null> {
   const identifierCondition = allowedRoles.length === 1 && allowedRoles[0] === 'STUDENT'

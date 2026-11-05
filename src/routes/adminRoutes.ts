@@ -1,8 +1,18 @@
 import { Router } from 'express';
 import { dashboard, adminMasterSummary } from '../controllers/adminController.js';
+import { createDatabaseTestRecord, createDatabaseTestRun, databaseOverview, databaseRecords, databaseSchema, databaseTables, databaseTestReport, deleteDatabaseTestRecord, updateDatabaseTestRecord } from '../controllers/databaseTestingController.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
 const router = Router();
 const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
 router.get('/admin/dashboard', ...admin, dashboard);
 router.get('/admin/master-summary', ...admin, adminMasterSummary);
+router.get('/admin/database-testing/overview', ...admin, databaseOverview);
+router.get('/admin/database-testing/tables', ...admin, databaseTables);
+router.get('/admin/database-testing/tables/:table/schema', ...admin, databaseSchema);
+router.get('/admin/database-testing/tables/:table/records', ...admin, databaseRecords);
+router.post('/admin/database-testing/runs', ...admin, createDatabaseTestRun);
+router.post('/admin/database-testing/records', ...admin, createDatabaseTestRecord);
+router.patch('/admin/database-testing/tables/:table/records/:primaryValue', ...admin, updateDatabaseTestRecord);
+router.delete('/admin/database-testing/tables/:table/records/:primaryValue', ...admin, deleteDatabaseTestRecord);
+router.get('/admin/database-testing/report', ...admin, databaseTestReport);
 export default router;

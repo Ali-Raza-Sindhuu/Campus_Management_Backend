@@ -45,6 +45,10 @@ export const config = {
     maxFileSize: Number(process.env.MAX_FILE_SIZE ?? 5 * 1024 * 1024),
   },
   payment: { provider: process.env.PAYMENT_PROVIDER ?? 'none' },
+  databaseTesting: {
+    enabled: process.env.ENABLE_DB_TEST_CONSOLE === 'true',
+    environment: process.env.DB_TEST_ENV ?? '',
+  },
 };
 
 export function validateStartupConfig(): void {
@@ -67,5 +71,8 @@ export function validateStartupConfig(): void {
   }
   if (config.nodeEnv === 'production' && !config.database.password) {
     throw new Error('DB_PASSWORD is required in production.');
+  }
+  if (config.databaseTesting.enabled && (config.nodeEnv === 'production' || !config.database.name.endsWith('_test') || config.databaseTesting.environment !== 'test')) {
+    throw new Error('Database testing console requires DB_TEST_ENV=test, ENABLE_DB_TEST_CONSOLE=true, and a database name ending in _test.');
   }
 }

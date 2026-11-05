@@ -1,4 +1,5 @@
 import { randomBytes } from 'node:crypto';
+import { hash } from 'bcryptjs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Request, Response } from 'express';
@@ -8,6 +9,7 @@ import { sequelize } from '../db/connection.js';
 import { config } from '../config/env.js';
 import {
   AcademicRecord,
+  AdmissionAccount,
   AdmissionApplication,
   AdmissionFeeVoucher,
   AdmissionSession,
@@ -20,6 +22,7 @@ import {
   ProgramAdmissionSession,
   StudentGuardian,
   StudentProfile,
+  StudentsUser,
   User,
 } from '../models/index.js';
 
@@ -27,6 +30,7 @@ const appNumber = () => `APP-${new Date().getFullYear()}-${randomBytes(4).toStri
 const voucherNumber = () => `VCH-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;
 const pct = (obtained: number, total: number) => Math.round((obtained / total) * 10000) / 100;
 const owned = (request: Request) => request.authenticatedUser?.id;
+const portalPassword = () => `NB-${randomBytes(6).toString('hex').toUpperCase()}!`;
 const pathParam = (request: Request, name: string): string => {
   const value = request.params[name];
   return Array.isArray(value) ? value[0] ?? '' : value ?? '';
@@ -77,6 +81,15 @@ const draftSchema = z.object({
 const paymentSchema = z.object({
   paymentMethod: z.string().trim().min(2).max(40),
   transactionReference: z.string().trim().min(1).max(120),
+});
+
+const manualSchema = z.object({
+  id: z.coerce.number().int().positive().optional(),
+  admissionSessionId: z.coerce.number().int().positive(),
+  programAdmissionSessionId: z.coerce.number().int().positive(),
+  profile: draftSchema.shape.profile.unwrap().extend({ email: z.string().trim().email().optional(), phone: z.string().trim().max(30).optional() }),
+  guardian: draftSchema.shape.guardian,
+  academics: draftSchema.shape.academics,
 });
 
 const isValidFile = (mimeType: string, buffer: Buffer): boolean => {
@@ -300,6 +313,8 @@ export async function saveDraft(request: Request, response: Response): Promise<v
         applicationSource: 'ONLINE',
         applicationStatus: 'DRAFT',
         paymentStatus: 'UNPAID',
+      applicantProfile: {},
+      applicantGuardian: {},
       }, { transaction });
     } else if ((input.admissionSessionId && application.admissionSessionId !== input.admissionSessionId) || (input.programAdmissionSessionId && application.programAdmissionSessionId !== input.programAdmissionSessionId)) {
       await rollback();
@@ -309,21 +324,18 @@ export async function saveDraft(request: Request, response: Response): Promise<v
 
     if (input.profile) {
       const { firstName, middleName, lastName, fatherName, email, phone, ...profileFields } = input.profile;
-      await StudentProfile.update({ firstName, middleName, lastName, fatherName, ...profileFields }, { where: { userId: studentId }, transaction });
+      const currentProfile = (application.applicantProfile ?? {}) as Record<string, unknown>;
+      await application.update({ applicantProfile: { ...currentProfile, firstName, middleName, lastName, fatherName, email, phone, ...profileFields } }, { transaction });
       const userFields = {
         ...(firstName !== undefined || middleName !== undefined || lastName !== undefined ? { name: [firstName, middleName, lastName].filter(Boolean).join(' ') } : {}),
         ...(email !== undefined ? { email } : {}),
         ...(phone !== undefined ? { phone } : {}),
       };
       if (userFields.name) await User.update(userFields, { where: { id: studentId }, transaction });
+      if (email) await AdmissionAccount.update({ email: email.toLowerCase() }, { where: { userId: studentId }, transaction });
     }
     if (input.guardian) {
-      const guardian = await StudentGuardian.findOne({ where: { studentUserId: studentId }, transaction });
-      if (guardian) {
-        await guardian.update(input.guardian, { transaction });
-      } else {
-        await StudentGuardian.create({ ...input.guardian, studentUserId: studentId }, { transaction });
-      }
+      await application.update({ applicantGuardian: input.guardian }, { transaction });
     }
     if (input.academics) {
       await AcademicRecord.destroy({ where: { applicationId: application.id }, transaction });
@@ -362,8 +374,11 @@ export async function uploadDocument(request: Request, response: Response): Prom
     response.status(400).json({ success: false, message: 'Upload a valid PDF, JPEG, or PNG document', errors: [] });
     return;
   }
+  const isStaffManualUpload = ['ADMIN', 'SUPER_ADMIN'].includes(request.authenticatedRole?.name ?? '');
   const application = await AdmissionApplication.findOne({
-    where: { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
+    where: isStaffManualUpload
+      ? { id: pathParam(request, 'id'), applicationSource: 'MANUAL', applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } }
+      : { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
   });
   if (!application) {
     response.status(404).json({ success: false, message: 'Draft application not found', errors: [] });
@@ -375,9 +390,15 @@ export async function uploadDocument(request: Request, response: Response): Prom
     response.status(400).json({ success: false, message: 'Invalid document type', errors: [] });
     return;
   }
+  const extension = file.originalname.toLowerCase().split('.').pop();
+  const allowedExtensions = new Set(['pdf', 'jpg', 'jpeg', 'png']);
+  if (!extension || !allowedExtensions.has(extension)) {
+    response.status(400).json({ success: false, message: 'The file extension does not match an allowed document format', errors: [] });
+    return;
+  }
 
   const extensions: Record<string, string> = {
-    'application/pdf': 'pdf',
+      'application/pdf': 'pdf',
     'image/jpeg': 'jpg',
     'image/png': 'png',
   };
@@ -402,6 +423,7 @@ export async function uploadDocument(request: Request, response: Response): Prom
       mimeType: file.mimetype,
       fileSize: file.size,
       verificationStatus: 'PENDING',
+      uploadedBy: isStaffManualUpload ? owned(request) : null,
     });
     response.status(201).json({
       success: true,
@@ -412,6 +434,49 @@ export async function uploadDocument(request: Request, response: Response): Prom
     await unlink(filePath);
     throw error;
   }
+}
+
+export async function saveManualApplication(request: Request, response: Response): Promise<void> {
+  const staffId = owned(request);
+  const parsed = manualSchema.safeParse(request.body);
+  if (!staffId || !parsed.success) { response.status(400).json({ success: false, message: 'Invalid manual application', errors: parsed.success ? [] : parsed.error.issues }); return; }
+  const input = parsed.data;
+  const option = await ProgramAdmissionSession.findOne({ where: { id: input.programAdmissionSessionId, admissionSessionId: input.admissionSessionId }, include: [{ model: AdmissionSession, as: 'admissionSession' }] });
+  if (!option) { response.status(400).json({ success: false, message: 'The selected programme and session are unavailable', errors: [] }); return; }
+  const transaction = await sequelize.transaction();
+  try {
+    let application = input.id ? await AdmissionApplication.findOne({ where: { id: input.id, applicationSource: 'MANUAL', applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } }, transaction, lock: transaction.LOCK.UPDATE }) : null;
+    if (!application) application = await AdmissionApplication.create({ admissionSessionId: input.admissionSessionId, programAdmissionSessionId: input.programAdmissionSessionId, applicationSource: 'MANUAL', applicationStatus: 'DRAFT', paymentStatus: 'UNPAID', applicantProfile: input.profile, applicantGuardian: input.guardian, createdBy: staffId, updatedBy: staffId }, { transaction });
+    else await application.update({ applicantProfile: input.profile, applicantGuardian: input.guardian, updatedBy: staffId }, { transaction });
+    await AcademicRecord.destroy({ where: { applicationId: application.id }, transaction });
+    for (const record of input.academics ?? []) await AcademicRecord.create({ ...record, applicationId: application.id, percentage: pct(record.obtainedMarks, record.totalMarks) }, { transaction });
+    await transaction.commit();
+    response.status(201).json({ success: true, message: 'Manual application draft saved', data: await AdmissionApplication.findByPk(application.id, { include: [...applicationIncludes, { model: AcademicRecord, as: 'academicRecords' }] }) });
+  } catch (error) { await transaction.rollback(); throw error; }
+}
+
+export async function submitManualApplication(request: Request, response: Response): Promise<void> {
+  const staffId = owned(request);
+  const transaction = await sequelize.transaction();
+  try {
+    const today = new Date().toISOString().slice(0, 10);
+    const application = await AdmissionApplication.findOne({ where: { id: pathParam(request, 'id'), applicationSource: 'MANUAL', applicationStatus: 'DRAFT' }, include: [{ model: ProgramAdmissionSession, as: 'programAdmissionSession', where: { isAvailable: true }, include: [{ model: AdmissionSession, as: 'admissionSession', where: { isActive: true, status: 'OPEN', applicationStartDate: { [Op.lte]: today }, applicationEndDate: { [Op.gte]: today } } }] }, { model: ApplicationDocument, as: 'documents' }, { model: AcademicRecord, as: 'academicRecords' }], transaction, lock: transaction.LOCK.UPDATE });
+    const profile = application?.applicantProfile as Record<string, unknown> | null;
+    const guardian = application?.applicantGuardian as Record<string, unknown> | null;
+    const academics = application?.get('academicRecords') as AcademicRecord[] | undefined;
+    if (!application) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Manual draft not found or already submitted', errors: [] }); return; }
+    const documents = application.get('documents') as ApplicationDocument[] | undefined;
+    const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
+    const requiredDocuments = (offering.requiredDocuments ?? []).filter((item) => item.required).map((item) => item.documentType);
+    const missingDocuments = requiredDocuments.filter((type) => !documents?.some((item) => item.documentType === type && item.verificationStatus !== 'REJECTED'));
+    if (!profile?.firstName || !profile?.lastName || !profile?.dateOfBirth || !profile?.cnic || !profile?.address || !guardian?.guardianName || !guardian?.phone || !academics?.length || !documents?.some((item) => item.documentType === 'PHOTOGRAPH') || !documents?.some((item) => item.documentType === 'SIGNATURE') || missingDocuments.length) { await transaction.rollback(); response.status(400).json({ success: false, message: 'Complete required personal, guardian, academic, photograph, signature, and supporting document information before submitting', errors: [{ path: ['documents'], message: `Missing documents: ${['PHOTOGRAPH', 'SIGNATURE', ...missingDocuments].join(', ')}` }] }); return; }
+    const fee = Number((application.get('programAdmissionSession') as ProgramAdmissionSession).applicationFee);
+    await application.update({ applicationNumber: appNumber(), applicationStatus: 'SUBMITTED', submittedAt: new Date(), updatedBy: staffId }, { transaction });
+    await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus: 'DRAFT', newStatus: 'SUBMITTED', changedBy: staffId, remarks: 'Manual application submitted by authorized staff' }, { transaction });
+    await AdmissionFeeVoucher.create({ applicationId: application.id, voucherNumber: voucherNumber(), amount: fee, issueDate: new Date(), dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000), status: 'UNPAID' }, { transaction });
+    await transaction.commit();
+    response.json({ success: true, message: 'Manual application submitted', data: await AdmissionApplication.findByPk(application.id, { include: [...applicationIncludes, { model: AcademicRecord, as: 'academicRecords' }, { model: AdmissionStatusHistory, as: 'statusHistory' }] }) });
+  } catch (error) { await transaction.rollback(); throw error; }
 }
 
 export async function submitApplication(request: Request, response: Response): Promise<void> {
@@ -450,12 +515,14 @@ export async function submitApplication(request: Request, response: Response): P
       return;
     }
     const studentId = owned(request);
-    const [profile, guardian, academics, documents] = await Promise.all([
+    const [legacyProfile, legacyGuardian, academics, documents] = await Promise.all([
       StudentProfile.findOne({ where: { userId: studentId }, transaction }),
       StudentGuardian.findOne({ where: { studentUserId: studentId }, transaction }),
       AcademicRecord.findAll({ where: { applicationId: application.id }, transaction }),
       ApplicationDocument.findAll({ where: { applicationId: application.id }, transaction }),
     ]);
+    const profile = (application.applicantProfile ?? legacyProfile?.toJSON() ?? {}) as Record<string, unknown>;
+    const guardian = (application.applicantGuardian ?? legacyGuardian?.toJSON() ?? {}) as Record<string, unknown>;
     const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
     const requiredQualifications = offering.requiredQualifications ?? [];
     const requiredDocuments = offering.requiredDocuments ?? [];
@@ -481,7 +548,7 @@ export async function submitApplication(request: Request, response: Response): P
         && document.verificationStatus !== 'REJECTED'
         && document.verificationStatus !== 'CORRECTION_REQUIRED'));
     const invalidMarks = academics.some((record) => Number(record.get('obtainedMarks')) > Number(record.get('totalMarks')));
-    if (!profile?.dateOfBirth || !profile.cnic || !profile.address || !guardian?.guardianName || !guardian.phone
+    if (!profile.dateOfBirth || !profile.cnic || !profile.address || !guardian.guardianName || !guardian.phone
       || missingQualifications.length > 0 || belowMinimum || missingDocuments.length > 0 || invalidMarks) {
       await rollback();
       response.status(400).json({
@@ -541,6 +608,10 @@ export async function adminApplications(request: Request, response: Response): P
   const where: Record<string | symbol, unknown> = {};
   const validStatuses = ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_CORRECTION', 'VERIFIED', 'ELIGIBLE', 'INELIGIBLE', 'ACCEPTED', 'REJECTED', 'WAITLISTED', 'WITHDRAWN', 'ENROLLED'];
   const validPayments = ['UNPAID', 'PENDING_VERIFICATION', 'PAID', 'FAILED', 'REFUNDED', 'WAIVED'];
+  if (typeof query.applicationSource === 'string' && query.applicationSource !== '') {
+    if (!['ONLINE', 'MANUAL'].includes(query.applicationSource)) { response.status(400).json({ success: false, message: 'Invalid application source filter', errors: [] }); return; }
+    where.applicationSource = query.applicationSource;
+  }
   if (typeof query.applicationStatus === 'string' && query.applicationStatus !== '') {
     if (!validStatuses.includes(query.applicationStatus)) {
       response.status(400).json({ success: false, message: 'Invalid application status filter', errors: [] });
@@ -630,10 +701,6 @@ export async function getAdminDocument(request: Request, response: Response): Pr
     response.status(404).json({ success: false, message: 'Document not found', errors: [] });
     return;
   }
-  if (document.verificationStatus !== 'PENDING') {
-    response.status(409).json({ success: false, message: 'Only pending documents can be reviewed', errors: [] });
-    return;
-  }
   const baseDirectory = resolve(config.uploads.directory);
   const filePath = resolve(baseDirectory, String(document.get('filePath')));
   const pathFromBase = relative(baseDirectory, filePath);
@@ -687,6 +754,49 @@ export async function adminApplicationAction(request: Request, response: Respons
     }
     const previousStatus = application.applicationStatus;
     await application.update({ applicationStatus: action }, { transaction });
+    let portalCredentials: { email: string | null; studentNumber: string; temporaryPassword: string } | null = null;
+    if (action === 'ACCEPTED' && application.studentUserId) {
+      const student = await User.findByPk(application.studentUserId, { transaction, lock: transaction.LOCK.UPDATE });
+      if (student) {
+        const applicantProfile = (application.applicantProfile ?? {}) as Record<string, unknown>;
+        const applicantGuardian = (application.applicantGuardian ?? {}) as Record<string, unknown>;
+        const existingProfile = await StudentProfile.findOne({ where: { userId: student.id }, transaction, lock: transaction.LOCK.UPDATE });
+        if (!existingProfile && Object.keys(applicantProfile).length) {
+          await StudentProfile.create({
+            userId: student.id,
+            firstName: applicantProfile.firstName,
+            middleName: applicantProfile.middleName,
+            lastName: applicantProfile.lastName,
+            fatherName: applicantProfile.fatherName,
+            dateOfBirth: applicantProfile.dateOfBirth,
+            gender: applicantProfile.gender,
+            cnic: applicantProfile.cnic,
+            nationality: applicantProfile.nationality,
+            address: applicantProfile.address,
+            permanentAddress: applicantProfile.permanentAddress,
+            city: applicantProfile.city,
+            stateProvince: applicantProfile.stateProvince,
+            postalCode: applicantProfile.postalCode,
+            country: applicantProfile.country,
+          }, { transaction });
+        }
+        if (Object.keys(applicantGuardian).length && applicantGuardian.guardianName && applicantGuardian.relationship && applicantGuardian.phone) {
+          await StudentGuardian.findOrCreate({
+            where: { studentUserId: student.id },
+            defaults: { studentUserId: student.id, guardianName: String(applicantGuardian.guardianName), relationship: String(applicantGuardian.relationship), phone: String(applicantGuardian.phone), occupation: applicantGuardian.occupation ? String(applicantGuardian.occupation) : null, address: applicantGuardian.address ? String(applicantGuardian.address) : null },
+            transaction,
+          });
+        }
+        const existingPortalAccount = await StudentsUser.findOne({ where: { userId: student.id }, transaction, lock: transaction.LOCK.UPDATE });
+        if (!existingPortalAccount) {
+          const temporaryPassword = portalPassword();
+          const studentNumber = `NB-${new Date().getFullYear()}-${String(student.id).padStart(5, '0')}`;
+          await student.update({ passwordHash: await hash(temporaryPassword, 12) }, { transaction });
+          await StudentsUser.create({ userId: student.id, studentNumber, accountStatus: 'ACTIVE' }, { transaction });
+          portalCredentials = { email: student.email, studentNumber, temporaryPassword };
+        }
+      }
+    }
     await AdmissionStatusHistory.create({
       applicationId: application.id,
       previousStatus,
@@ -696,7 +806,7 @@ export async function adminApplicationAction(request: Request, response: Respons
     }, { transaction });
     await transaction.commit();
     transactionOpen = false;
-    response.json({ success: true, message: 'Application status updated', data: application });
+    response.json({ success: true, message: action === 'ACCEPTED' ? 'Application accepted and student portal account provisioned' : 'Application status updated', data: { application, portalCredentials } });
   } catch (error) {
     await rollback();
     throw error;

@@ -68,3 +68,7 @@ Invoke-RestMethod http://localhost:8000/api/v1/health/ready | ConvertTo-Json
 
 Admission applications support student drafts, submission, private document uploads, voucher creation, and administrator review. Payment gateway callbacks, identity verification, and the broader merit/enrollment/reporting modules remain future work; an uploaded payment claim is not treated as a confirmed payment.
 
+## Database testing console
+
+The administrator database-testing console is disabled unless `APP_ENV=test`, `DB_TEST_ENV=test`, `ENABLE_DB_TEST_CONSOLE=true`, and `DB_NAME` ends with `_test`. Copy `.env.test.example` to a separate test environment, create that database and user, then run `npm.cmd run migrate` and `npm.cmd run seed:admin` using only that environment. The console exposes schema inspection and registry-scoped test records; it never exposes arbitrary SQL and is disabled in production.
+

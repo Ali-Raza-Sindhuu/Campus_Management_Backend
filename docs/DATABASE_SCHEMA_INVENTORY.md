@@ -84,3 +84,15 @@ The authoritative migration sequence is:
 5. `005-document-reviewer`: document reviewer attribution.
 
 `npm.cmd run migrate` is idempotent through `schema_migrations`. It no longer calls `sequelize.sync()`, so schema changes must be introduced through ordered migrations.
+
+## Verification addendum (2026-11-05)
+
+The inventory above predates the manual-admission and database-testing migrations. The current migration authority also includes:
+
+6. `006-admission-wizard-fields`.
+7. `007-admission-requirements-and-payment-review`.
+8. `008-manual-admissions`: makes `admission_applications.student_user_id` nullable, extends `application_source` to `ONLINE|MANUAL`, and adds `applicant_profile`, `applicant_guardian`, `created_by`, and `updated_by`.
+9. `009-manual-document-audit`: adds nullable `application_documents.uploaded_by`.
+10. `010-database-test-registry`: adds `db_test_runs` and `db_test_records` for registry-scoped test data cleanup.
+
+The database-testing console is intentionally disabled unless the runtime is explicitly configured as a test environment against a database whose name ends in `_test`. It exposes schema metadata and redacted records, and does not expose arbitrary SQL. The live database must be re-inspected after applying migrations with `npm.cmd run migrate`.
