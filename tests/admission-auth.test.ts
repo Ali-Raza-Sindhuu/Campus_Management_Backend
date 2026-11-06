@@ -69,6 +69,30 @@ describe('admission authentication and registration contracts', () => {
     expect(response.body.message).toBe('Authentication required');
   });
 
+  it('requires an authenticated admission account to simulate a card payment', async () => {
+    const response = await request(app)
+      .post('/api/v1/student/applications/1/simulated-card-payment')
+      .send({});
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Authentication required');
+  });
+
+  it('does not expose bank-reference payment submission', async () => {
+    const response = await request(app)
+      .post('/api/v1/student/applications/1/payments')
+      .send({ paymentMethod: 'Bank transfer', transactionReference: 'BANK-REF-1' });
+
+    expect(response.status).toBe(404);
+  });
+
+  it('requires an authenticated administrator to list admission applications', async () => {
+    const response = await request(app).get('/api/v1/admin/admissions/applications');
+
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Authentication required');
+  });
+
   it('rejects state-changing requests from an unconfigured origin', async () => {
     const response = await request(app)
       .post('/api/v1/student/login')

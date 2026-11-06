@@ -5,7 +5,8 @@ import { isAbsolute, relative, resolve } from 'node:path';
 import type { Request, Response } from 'express';
 import { Op } from 'sequelize';
 import { z } from 'zod';
-import { sequelize } from '../db/connection.js';
+import { ensureDatabaseConnection, sequelize } from '../db/connection.js';
+import { isTransientDatabaseConnectionError, retryDatabaseOperation } from '../db/connectionErrors.js';
 import { config } from '../config/env.js';
 import {
   AcademicRecord,
@@ -30,6 +31,7 @@ const appNumber = () => `APP-${new Date().getFullYear()}-${randomBytes(4).toStri
 const voucherNumber = () => `VCH-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;
 const pct = (obtained: number, total: number) => Math.round((obtained / total) * 10000) / 100;
 const owned = (request: Request) => request.authenticatedUser?.id;
+const ownedAdmissionAccount = (request: Request) => request.admissionAccount?.id;
 const portalPassword = () => `NB-${randomBytes(6).toString('hex').toUpperCase()}!`;
 const pathParam = (request: Request, name: string): string => {
   const value = request.params[name];
@@ -76,11 +78,6 @@ const draftSchema = z.object({
     grade: z.string().trim().max(30).optional(),
     subjectGroup: z.string().trim().max(100).optional(),
   })).max(10).optional(),
-});
-
-const paymentSchema = z.object({
-  paymentMethod: z.string().trim().min(2).max(40),
-  transactionReference: z.string().trim().min(1).max(120),
 });
 
 const manualSchema = z.object({
@@ -135,7 +132,7 @@ export async function applicationOptions(_request: Request, response: Response):
 
 export async function listStudentApplications(request: Request, response: Response): Promise<void> {
   const rows = await AdmissionApplication.findAll({
-    where: { studentUserId: owned(request) },
+    where: { admissionAccountId: ownedAdmissionAccount(request), applicationSource: 'ONLINE' },
     include: [
       ...applicationIncludes,
       { model: AcademicRecord, as: 'academicRecords' },
@@ -149,7 +146,7 @@ export async function listStudentApplications(request: Request, response: Respon
 
 export async function getStudentApplication(request: Request, response: Response): Promise<void> {
   const row = await AdmissionApplication.findOne({
-    where: { id: request.params.id, studentUserId: owned(request) },
+    where: { id: request.params.id, admissionAccountId: ownedAdmissionAccount(request), applicationSource: 'ONLINE' },
     include: [
       ...applicationIncludes,
       { model: AcademicRecord, as: 'academicRecords' },
@@ -170,7 +167,7 @@ export async function getStudentApplication(request: Request, response: Response
 }
 
 async function ownedApplication(request: Request): Promise<AdmissionApplication | null> {
-  return AdmissionApplication.findOne({ where: { id: pathParam(request, 'id'), studentUserId: owned(request) } });
+  return AdmissionApplication.findOne({ where: { id: pathParam(request, 'id'), admissionAccountId: ownedAdmissionAccount(request), applicationSource: 'ONLINE' } });
 }
 
 export async function studentApplicationProgress(request: Request, response: Response): Promise<void> {
@@ -204,7 +201,7 @@ export async function listStudentDocuments(request: Request, response: Response)
 export async function getStudentDocument(request: Request, response: Response): Promise<void> {
   const document = await ApplicationDocument.findByPk(pathParam(request, 'documentId'));
   if (!document) { response.status(404).json({ success: false, message: 'Document not found', errors: [] }); return; }
-  const application = await AdmissionApplication.findOne({ where: { id: document.applicationId, studentUserId: owned(request) } });
+  const application = await AdmissionApplication.findOne({ where: { id: document.applicationId, admissionAccountId: ownedAdmissionAccount(request), applicationSource: 'ONLINE' } });
   if (!application) { response.status(404).json({ success: false, message: 'Document not found', errors: [] }); return; }
   const baseDirectory = resolve(config.uploads.directory);
   const filePath = resolve(baseDirectory, String(document.get('filePath')));
@@ -227,13 +224,21 @@ export async function listStudentPayments(request: Request, response: Response):
 }
 
 export async function saveDraft(request: Request, response: Response): Promise<void> {
-  const studentId = owned(request);
+  const studentId = request.admissionAccount?.userId;
+  const admissionAccountId = ownedAdmissionAccount(request);
   const parsed = draftSchema.safeParse(request.body);
   if (!studentId || !parsed.success) {
     response.status(400).json({ success: false, message: 'Invalid application draft', errors: parsed.success ? [] : parsed.error.issues });
     return;
   }
   const input = parsed.data;
+  try {
+    await ensureDatabaseConnection();
+  } catch (error) {
+    response.status(503).json({ success: false, message: 'The database is temporarily unavailable. Please try saving again.', errors: [] });
+    console.error('Admission draft database health check failed.', error);
+    return;
+  }
   if (!input.id && (!input.admissionSessionId || !input.programAdmissionSessionId)) {
     response.status(400).json({ success: false, message: 'Admission session and programme are required to start a draft', errors: [] });
     return;
@@ -262,7 +267,7 @@ export async function saveDraft(request: Request, response: Response): Promise<v
   if (!input.id) {
     const existing = await AdmissionApplication.findOne({
       where: {
-        studentUserId: studentId,
+        admissionAccountId,
         admissionSessionId: input.admissionSessionId,
         programAdmissionSessionId: input.programAdmissionSessionId,
         applicationStatus: { [Op.ne]: 'DRAFT' },
@@ -274,23 +279,30 @@ export async function saveDraft(request: Request, response: Response): Promise<v
     }
   }
 
-  const transaction = await sequelize.transaction();
-  let transactionOpen = true;
-  const rollback = async () => {
-    if (!transactionOpen) return;
-    transactionOpen = false;
-    await transaction.rollback();
-  };
+  const saveDraftTransaction = async (): Promise<AdmissionApplication | undefined> => {
+    const transaction = await sequelize.transaction();
+    let transactionOpen = true;
+    const rollback = async () => {
+      if (!transactionOpen) return;
+      transactionOpen = false;
+      try {
+        await transaction.rollback();
+      } catch (rollbackError) {
+        console.error('Admission draft rollback could not complete.', {
+          message: rollbackError instanceof Error ? rollbackError.message : String(rollbackError),
+        });
+      }
+    };
   try {
     let application = input.id
       ? await AdmissionApplication.findOne({
-        where: { id: input.id, studentUserId: studentId, applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
+        where: { id: input.id, admissionAccountId, applicationSource: 'ONLINE', applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
         transaction,
         lock: transaction.LOCK.UPDATE,
       })
       : await AdmissionApplication.findOne({
         where: {
-          studentUserId: studentId,
+          admissionAccountId,
           admissionSessionId: input.admissionSessionId,
           programAdmissionSessionId: input.programAdmissionSessionId,
           applicationStatus: 'DRAFT',
@@ -302,11 +314,12 @@ export async function saveDraft(request: Request, response: Response): Promise<v
     if (input.id && !application) {
       await rollback();
       response.status(404).json({ success: false, message: 'Draft application not found', errors: [] });
-      return;
+      return undefined;
     }
 
     if (!application) {
       application = await AdmissionApplication.create({
+        admissionAccountId,
         studentUserId: studentId,
         admissionSessionId: input.admissionSessionId as number,
         programAdmissionSessionId: input.programAdmissionSessionId as number,
@@ -319,7 +332,7 @@ export async function saveDraft(request: Request, response: Response): Promise<v
     } else if ((input.admissionSessionId && application.admissionSessionId !== input.admissionSessionId) || (input.programAdmissionSessionId && application.programAdmissionSessionId !== input.programAdmissionSessionId)) {
       await rollback();
       response.status(409).json({ success: false, message: 'A saved draft cannot change its programme or session. Start a new draft instead.', errors: [] });
-      return;
+      return undefined;
     }
 
     if (input.profile) {
@@ -331,8 +344,8 @@ export async function saveDraft(request: Request, response: Response): Promise<v
         ...(email !== undefined ? { email } : {}),
         ...(phone !== undefined ? { phone } : {}),
       };
-      if (userFields.name) await User.update(userFields, { where: { id: studentId }, transaction });
-      if (email) await AdmissionAccount.update({ email: email.toLowerCase() }, { where: { userId: studentId }, transaction });
+      if (userFields.name) await AdmissionAccount.update({ name: userFields.name }, { where: { id: admissionAccountId }, transaction });
+      if (email) await AdmissionAccount.update({ email: email.toLowerCase() }, { where: { id: admissionAccountId }, transaction });
     }
     if (input.guardian) {
       await application.update({ applicantGuardian: input.guardian }, { transaction });
@@ -343,7 +356,7 @@ export async function saveDraft(request: Request, response: Response): Promise<v
         if (record.obtainedMarks > record.totalMarks) {
           await rollback();
           response.status(400).json({ success: false, message: 'Obtained marks cannot exceed total marks', errors: [] });
-          return;
+          return undefined;
         }
         await AcademicRecord.create({
           ...record,
@@ -361,9 +374,30 @@ export async function saveDraft(request: Request, response: Response): Promise<v
         { model: User, as: 'student', attributes: ['id'], include: [{ model: StudentProfile, as: 'studentProfile' }, { model: StudentGuardian, as: 'guardians' }] },
       ],
     });
-    response.status(201).json({ success: true, message: 'Application draft saved', data: saved });
+    if (!saved) throw new Error('Saved application draft could not be loaded after commit.');
+    return saved;
   } catch (error) {
     await rollback();
+    throw error;
+  }
+  };
+
+  try {
+    const saved = await retryDatabaseOperation(saveDraftTransaction, ensureDatabaseConnection);
+    if (!saved) return;
+    response.status(201).json({ success: true, message: 'Application draft saved', data: saved });
+  } catch (error) {
+    if ((error as { name?: string }).name === 'SequelizeUniqueConstraintError') {
+      response.status(409).json({ success: false, message: 'An application already exists for this programme and session', errors: [] });
+      return;
+    }
+    if (isTransientDatabaseConnectionError(error)) {
+      console.error('Admission draft could not be saved after reconnecting to the database.', {
+        message: error instanceof Error ? error.message : String(error),
+      });
+      response.status(503).json({ success: false, message: 'The database is temporarily unavailable. Please try saving again.', errors: [] });
+      return;
+    }
     throw error;
   }
 }
@@ -378,7 +412,7 @@ export async function uploadDocument(request: Request, response: Response): Prom
   const application = await AdmissionApplication.findOne({
     where: isStaffManualUpload
       ? { id: pathParam(request, 'id'), applicationSource: 'MANUAL', applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } }
-      : { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
+      : { id: pathParam(request, 'id'), admissionAccountId: ownedAdmissionAccount(request), applicationSource: 'ONLINE', applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
   });
   if (!application) {
     response.status(404).json({ success: false, message: 'Draft application not found', errors: [] });
@@ -490,7 +524,7 @@ export async function submitApplication(request: Request, response: Response): P
   try {
     const today = new Date().toISOString().slice(0, 10);
     const application = await AdmissionApplication.findOne({
-      where: { id: pathParam(request, 'id'), studentUserId: owned(request), applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
+      where: { id: pathParam(request, 'id'), admissionAccountId: ownedAdmissionAccount(request), applicationSource: 'ONLINE', applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] } },
       include: [{
         model: ProgramAdmissionSession,
         as: 'programAdmissionSession',
@@ -514,7 +548,7 @@ export async function submitApplication(request: Request, response: Response): P
       response.status(404).json({ success: false, message: 'Draft application not found or already submitted', errors: [] });
       return;
     }
-    const studentId = owned(request);
+    const studentId = request.admissionAccount?.userId;
     const [legacyProfile, legacyGuardian, academics, documents] = await Promise.all([
       StudentProfile.findOne({ where: { userId: studentId }, transaction }),
       StudentGuardian.findOne({ where: { studentUserId: studentId }, transaction }),
@@ -542,9 +576,13 @@ export async function submitApplication(request: Request, response: Response): P
       const record = recordsByQualification.get(level);
       return record && Number(record.get('percentage')) < minimumPercentage;
     });
-    const missingDocuments = requiredDocuments
-      .filter((requirement) => requirement.required)
-      .filter((requirement) => !documents.some((document) => document.documentType === requirement.documentType
+    const requiredDocumentTypes = new Set([
+      'PHOTOGRAPH',
+      'SIGNATURE',
+      ...requiredDocuments.filter((requirement) => requirement.required).map((requirement) => requirement.documentType),
+    ]);
+    const missingDocuments = [...requiredDocumentTypes]
+      .filter((documentType) => !documents.some((document) => document.documentType === documentType
         && document.verificationStatus !== 'REJECTED'
         && document.verificationStatus !== 'CORRECTION_REQUIRED'));
     const invalidMarks = academics.some((record) => Number(record.get('obtainedMarks')) > Number(record.get('totalMarks')));
@@ -557,7 +595,7 @@ export async function submitApplication(request: Request, response: Response): P
         errors: [
           ...(missingQualifications.length ? [{ path: ['academics'], message: `Required qualifications missing: ${missingQualifications.join(', ')}` }] : []),
           ...(belowMinimum ? [{ path: ['academics'], message: `Required academic records must meet the minimum percentage of ${minimumPercentage}` }] : []),
-          ...(missingDocuments.length ? [{ path: ['documents'], message: `Required documents missing: ${missingDocuments.map((item) => item.documentType).join(', ')}` }] : []),
+          ...(missingDocuments.length ? [{ path: ['documents'], message: `Required documents missing: ${missingDocuments.join(', ')}` }] : []),
           ...(invalidMarks ? [{ path: ['academics'], message: 'Obtained marks cannot exceed total marks' }] : []),
         ],
       });
@@ -578,15 +616,22 @@ export async function submitApplication(request: Request, response: Response): P
       remarks: isCorrectionSubmission ? 'Student resubmitted requested corrections' : 'Student submitted online application',
     }, { transaction });
     if (!isCorrectionSubmission) {
-      const fee = Number((application.get('programAdmissionSession') as ProgramAdmissionSession).applicationFee);
-      await AdmissionFeeVoucher.create({
-        applicationId: application.id,
-        voucherNumber: voucherNumber(),
-        amount: fee,
-        issueDate: new Date(),
-        dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-        status: 'UNPAID',
-      }, { transaction });
+      const existingVoucher = await AdmissionFeeVoucher.findOne({
+        where: { applicationId: application.id },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!existingVoucher) {
+        const fee = Number((application.get('programAdmissionSession') as ProgramAdmissionSession).applicationFee);
+        await AdmissionFeeVoucher.create({
+          applicationId: application.id,
+          voucherNumber: voucherNumber(),
+          amount: fee,
+          issueDate: new Date(),
+          dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+          status: 'UNPAID',
+        }, { transaction });
+      }
     }
     await transaction.commit();
     transactionOpen = false;
@@ -846,12 +891,32 @@ export async function reviewDocument(request: Request, response: Response): Prom
       response.status(409).json({ success: false, message: 'Only pending documents can be reviewed', errors: [] });
       return;
     }
+    const application = await AdmissionApplication.findByPk(document.applicationId, {
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!application) {
+      await rollback();
+      response.status(404).json({ success: false, message: 'Application not found for this document', errors: [] });
+      return;
+    }
     await document.update({
       verificationStatus: action === 'verify' ? 'VERIFIED' : 'REJECTED',
       verificationRemarks: parsed.data.reason ?? null,
       verifiedBy: owned(request),
       verifiedAt: new Date(),
     }, { transaction });
+    if (action === 'reject' && ['SUBMITTED', 'UNDER_REVIEW'].includes(application.applicationStatus)) {
+      const previousStatus = application.applicationStatus;
+      await application.update({ applicationStatus: 'NEEDS_CORRECTION' }, { transaction });
+      await AdmissionStatusHistory.create({
+        applicationId: application.id,
+        previousStatus,
+        newStatus: 'NEEDS_CORRECTION',
+        changedBy: owned(request),
+        remarks: parsed.data.reason,
+      }, { transaction });
+    }
     await transaction.commit();
     transactionOpen = false;
     response.json({ success: true, message: 'Document review saved', data: document });
@@ -942,20 +1007,25 @@ export async function rejectPayment(request: Request, response: Response): Promi
     await application.update({ paymentStatus: 'UNPAID' }, { transaction });
     await transaction.commit();
     transactionOpen = false;
-    response.json({ success: true, message: 'Payment rejected; the voucher is available for a new payment reference', data: payment });
+    response.json({ success: true, message: 'Payment rejected; the voucher is now unpaid', data: payment });
   } catch (error) {
     await rollback();
     throw error;
   }
 }
 
-export async function recordPayment(request: Request, response: Response): Promise<void> {
-  const studentId = owned(request);
-  const parsed = paymentSchema.safeParse(request.body);
-  if (!studentId || !parsed.success) {
-    response.status(400).json({ success: false, message: 'Invalid payment details', errors: parsed.success ? [] : parsed.error.issues });
+export async function simulateCardPayment(request: Request, response: Response): Promise<void> {
+  if (!['development', 'test'].includes(config.nodeEnv) || config.payment.provider !== 'none') {
+    response.status(403).json({ success: false, message: 'Simulated card payments are unavailable in this environment', errors: [] });
     return;
   }
+
+  const admissionAccountId = ownedAdmissionAccount(request);
+  if (!admissionAccountId) {
+    response.status(401).json({ success: false, message: 'Admission account authentication required', errors: [] });
+    return;
+  }
+
   const transaction = await sequelize.transaction();
   let transactionOpen = true;
   const rollback = async () => {
@@ -965,43 +1035,76 @@ export async function recordPayment(request: Request, response: Response): Promi
   };
   try {
     const application = await AdmissionApplication.findOne({
-      where: { id: pathParam(request, 'id'), studentUserId: studentId, applicationStatus: { [Op.ne]: 'DRAFT' } },
+      where: {
+        id: pathParam(request, 'id'),
+        admissionAccountId,
+        applicationSource: 'ONLINE',
+        applicationStatus: { [Op.in]: ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_CORRECTION'] },
+      },
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
     if (!application) {
       await rollback();
-      response.status(404).json({ success: false, message: 'Application voucher not found', errors: [] });
+      response.status(404).json({ success: false, message: 'Application payment is unavailable', errors: [] });
       return;
     }
+
     const voucher = await AdmissionFeeVoucher.findOne({
       where: { applicationId: application.id },
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    if (!voucher) {
+    if (application.paymentStatus === 'PAID' && voucher?.status === 'PAID') {
+      const existingPayment = await Payment.findOne({
+        where: { applicationId: application.id, paymentStatus: 'PAID' },
+        transaction,
+      });
+      if (existingPayment) {
+        await transaction.commit();
+        transactionOpen = false;
+        response.json({ success: true, message: 'Simulated payment was already recorded', data: existingPayment });
+        return;
+      }
+    }
+    if (application.paymentStatus !== 'UNPAID' || (voucher && voucher.status !== 'UNPAID')) {
       await rollback();
-      response.status(404).json({ success: false, message: 'Application voucher not found', errors: [] });
+      response.status(409).json({ success: false, message: 'This application payment is not available for simulation', errors: [] });
       return;
     }
-    if (application.paymentStatus !== 'UNPAID' || voucher.status !== 'UNPAID') {
+
+    const offering = await ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, { transaction });
+    if (!offering) {
       await rollback();
-      response.status(409).json({ success: false, message: 'This application payment is not available for submission', errors: [] });
+      response.status(409).json({ success: false, message: 'The application programme is no longer available', errors: [] });
       return;
     }
+
+    const now = new Date();
+    const paidVoucher = voucher ?? await AdmissionFeeVoucher.create({
+      applicationId: application.id,
+      voucherNumber: voucherNumber(),
+      amount: offering.applicationFee,
+      issueDate: now,
+      dueDate: new Date(now.getTime() + 14 * 24 * 60 * 60 * 1000),
+      status: 'UNPAID',
+    }, { transaction });
     const payment = await Payment.create({
       applicationId: application.id,
-      voucherId: voucher.id,
-      amount: voucher.amount,
-      paymentMethod: parsed.data.paymentMethod,
-      transactionReference: parsed.data.transactionReference,
-      paymentStatus: 'PENDING_VERIFICATION',
+      voucherId: paidVoucher.id,
+      amount: paidVoucher.amount,
+      paymentMethod: 'CARD_SIMULATION',
+      transactionReference: `SIM-${randomBytes(12).toString('hex').toUpperCase()}`,
+      paymentStatus: 'PAID',
+      paymentDate: now,
+      verificationRemarks: 'Development simulation only; no funds were transferred.',
     }, { transaction });
-    await application.update({ paymentStatus: 'PENDING_VERIFICATION' }, { transaction });
-    await voucher.update({ status: 'PENDING_VERIFICATION' }, { transaction });
+    await paidVoucher.update({ status: 'PAID' }, { transaction });
+    await application.update({ paymentStatus: 'PAID' }, { transaction });
+
     await transaction.commit();
     transactionOpen = false;
-    response.status(201).json({ success: true, message: 'Payment recorded for administrator verification', data: payment });
+    response.status(201).json({ success: true, message: 'Simulated card payment recorded as paid; no funds were transferred', data: payment });
   } catch (error) {
     await rollback();
     throw error;

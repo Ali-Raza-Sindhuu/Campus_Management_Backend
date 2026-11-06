@@ -21,6 +21,7 @@ export async function dashboard(_request: Request, response: Response): Promise<
     paid,
     pending,
     underReview,
+    pendingOnlineApplications,
     eligible,
     selected,
     rejected,
@@ -37,6 +38,7 @@ export async function dashboard(_request: Request, response: Response): Promise<
     AdmissionApplication.count({ where: { paymentStatus: ['PAID', 'WAIVED'] } }),
     AdmissionApplication.count({ where: { paymentStatus: ['UNPAID', 'PENDING_VERIFICATION'] } }),
     AdmissionApplication.count({ where: { applicationStatus: ['SUBMITTED', 'UNDER_REVIEW'] } }),
+    AdmissionApplication.count({ where: { applicationSource: 'ONLINE', applicationStatus: 'SUBMITTED' } }),
     AdmissionApplication.count({ where: { applicationStatus: 'ELIGIBLE' } }),
     AdmissionApplication.count({ where: { applicationStatus: ['ACCEPTED', 'WAITLISTED'] } }),
     AdmissionApplication.count({ where: { applicationStatus: 'REJECTED' } }),
@@ -84,6 +86,7 @@ export async function dashboard(_request: Request, response: Response): Promise<
         paidApplications: paid,
         pendingPayments: pending,
         underReview,
+        pendingOnlineApplications,
         eligibleApplicants: eligible,
         selectedApplicants: selected,
         rejectedApplicants: rejected,
@@ -101,6 +104,7 @@ export async function dashboard(_request: Request, response: Response): Promise<
 
 const listQuerySchema = z.object({
   search: z.string().trim().max(120).optional(),
+  applicationSource: z.enum(['ONLINE', 'MANUAL']).optional(),
   applicationStatus: z.enum(['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_CORRECTION', 'VERIFIED', 'ELIGIBLE', 'INELIGIBLE', 'ACCEPTED', 'REJECTED', 'WAITLISTED', 'WITHDRAWN', 'ENROLLED']).optional(),
   paymentStatus: z.enum(['UNPAID', 'PENDING_VERIFICATION', 'PAID', 'FAILED', 'REFUNDED', 'WAIVED']).optional(),
   programId: z.coerce.number().int().positive().optional(),
@@ -118,8 +122,9 @@ export async function adminApplications(request: Request, response: Response): P
     return;
   }
 
-  const { search, applicationStatus, paymentStatus, programId, sessionId, dateFrom, dateTo, page, pageSize } = parsed.data;
+  const { search, applicationSource, applicationStatus, paymentStatus, programId, sessionId, dateFrom, dateTo, page, pageSize } = parsed.data;
   const where: Record<string | symbol, unknown> = {};
+  if (applicationSource) where.applicationSource = applicationSource;
   if (applicationStatus) where.applicationStatus = applicationStatus;
   if (paymentStatus) where.paymentStatus = paymentStatus;
   if (sessionId) where.admissionSessionId = sessionId;

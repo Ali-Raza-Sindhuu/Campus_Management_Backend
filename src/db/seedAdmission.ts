@@ -1,3 +1,5 @@
+import { resolve } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { AdmissionSession, Program, ProgramAdmissionSession } from '../models/index.js';
 import { finishDemoSeed, prepareDemoSeed } from './seedSafety.js';
 
@@ -58,7 +60,7 @@ export async function seedAdmissionData(): Promise<{ sessions: number; offerings
   return { sessions: sessions.length, offerings: offerings.length };
 }
 
-if (import.meta.url === `file://${process.argv[1]?.replaceAll('\\', '/')}`) {
+if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   await prepareDemoSeed();
   try { console.log(JSON.stringify(await seedAdmissionData())); } finally { await finishDemoSeed(); }
 }

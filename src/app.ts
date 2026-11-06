@@ -13,7 +13,7 @@ import adminRoutes from './routes/adminRoutes.js';
 const app = express();
 
 app.disable('x-powered-by');
-app.use(helmet());
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
 app.use(cors({ origin: config.frontendOrigin, credentials: true }));
 app.use((request, response, next) => {
   const origin = request.get('origin');
@@ -91,7 +91,11 @@ const errorHandler: ErrorRequestHandler = (error, _request, response, next) => {
     response.status(status).json({ success: false, message: status === 413 ? 'Uploaded file exceeds the configured size limit' : 'Invalid file upload', errors: [] });
     return;
   }
-  console.error('Unhandled API error.', { name: error instanceof Error ? error.name : 'UnknownError' });
+  console.error('Unhandled API error.', {
+    name: error instanceof Error ? error.name : 'UnknownError',
+    message: error instanceof Error ? error.message : String(error),
+    parent: error && typeof error === 'object' && 'parent' in error ? String((error as { parent?: unknown }).parent) : undefined,
+  });
   response.status(500).json({ success: false, message: 'Internal server error' });
 };
 

@@ -12,6 +12,18 @@ import { up as addManualAdmissions } from './migrations/008-manual-admissions.js
 import { up as addManualDocumentAudit } from './migrations/009-manual-document-audit.js';
 import { up as addDatabaseTestRegistry } from './migrations/010-database-test-registry.js';
 import { up as addAdmissionAccounts } from './migrations/011-admission-accounts.js';
+import { up as addAdmissionApplicationOwnership } from './migrations/012-admission-application-ownership.js';
+import { up as createAcademicUnits } from './migrations/013-academic-units.js';
+import { up as addDepartmentAcademicUnit } from './migrations/014-department-academic-unit.js';
+import { up as createDegreeTypes } from './migrations/015-degree-types.js';
+import { up as addDegreeType } from './migrations/016-degree-degree-type.js';
+import { up as createAcademicYears } from './migrations/017-academic-years.js';
+import { up as createSemesters } from './migrations/018-semesters.js';
+import { up as createAcademicCalendarEvents } from './migrations/019-academic-calendar-events.js';
+import { up as createCourseCatalogue } from './migrations/020-course-catalogue.js';
+import { up as addCourseCatalogueIndexes } from './migrations/021-course-catalogue-indexes.js';
+import { up as createCurriculumManagement } from './migrations/022-curriculum-management.js';
+import { up as createGradingAndPolicies } from './migrations/023-grading-and-academic-policies.js';
 
 const migrations = [
   { name: '001-phase2', run: up },
@@ -25,6 +37,18 @@ const migrations = [
   { name: '009-manual-document-audit', run: addManualDocumentAudit },
   { name: '010-database-test-registry', run: addDatabaseTestRegistry },
   { name: '011-admission-accounts', run: addAdmissionAccounts },
+  { name: '012-admission-application-ownership', run: addAdmissionApplicationOwnership },
+  { name: '013-academic-units', run: createAcademicUnits },
+  { name: '014-department-academic-unit', run: addDepartmentAcademicUnit },
+  { name: '015-degree-types', run: createDegreeTypes },
+  { name: '016-degree-degree-type', run: addDegreeType },
+  { name: '017-academic-years', run: createAcademicYears },
+  { name: '018-semesters', run: createSemesters },
+  { name: '019-academic-calendar-events', run: createAcademicCalendarEvents },
+  { name: '020-course-catalogue', run: createCourseCatalogue },
+  { name: '021-course-catalogue-indexes', run: addCourseCatalogueIndexes },
+  { name: '022-curriculum-management', run: createCurriculumManagement },
+  { name: '023-grading-and-academic-policies', run: createGradingAndPolicies },
 ];
 
 export async function runMigrations(): Promise<void> {

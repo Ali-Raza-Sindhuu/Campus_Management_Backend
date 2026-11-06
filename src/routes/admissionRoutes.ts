@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import multer from 'multer';
-import { adminApplicationAction, adminApplications, applicationOptions, getAdminApplication, getAdminDocument, getStudentApplication, getStudentDocument, listStudentApplications, listStudentDocuments, listStudentPayments, listStudentVouchers, recordPayment, rejectPayment, reviewDocument, saveDraft, saveManualApplication, studentApplicationProgress, submitApplication, submitManualApplication, uploadDocument, verifyPayment } from '../controllers/admissionController.js';
+import { adminApplicationAction, adminApplications, applicationOptions, getAdminApplication, getAdminDocument, getStudentApplication, getStudentDocument, listStudentApplications, listStudentDocuments, listStudentPayments, listStudentVouchers, rejectPayment, reviewDocument, saveDraft, saveManualApplication, simulateCardPayment, studentApplicationProgress, submitApplication, submitManualApplication, uploadDocument, verifyPayment } from '../controllers/admissionController.js';
 import { requireAdmissionAuth, requireAuth, requireRoles } from '../middlewares/auth.js';
 import { config } from '../config/env.js';
 
@@ -13,12 +13,13 @@ router.get('/student/applications/:id', requireAdmissionAuth, getStudentApplicat
 router.get('/student/applications/:id/progress', requireAdmissionAuth, studentApplicationProgress);
 router.get('/student/applications/:id/documents', requireAdmissionAuth, listStudentDocuments);
 router.get('/student/applications/:id/documents/:documentId', requireAdmissionAuth, getStudentDocument);
+router.get('/student/applications/documents/:documentId', requireAdmissionAuth, getStudentDocument);
 router.get('/student/applications/:id/vouchers', requireAdmissionAuth, listStudentVouchers);
 router.get('/student/applications/:id/payments', requireAdmissionAuth, listStudentPayments);
 router.post('/student/applications/draft', requireAdmissionAuth, saveDraft);
 router.post('/student/applications/:id/documents', requireAdmissionAuth, upload.single('file'), uploadDocument);
 router.post('/student/applications/:id/submit', requireAdmissionAuth, submitApplication);
-router.post('/student/applications/:id/payments', requireAdmissionAuth, recordPayment);
+router.post('/student/applications/:id/simulated-card-payment', requireAdmissionAuth, simulateCardPayment);
 router.get('/admin/admissions/applications', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), adminApplications);
 router.post('/admin/admissions/manual-applications', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), saveManualApplication);
 router.post('/admin/admissions/manual-applications/:id/submit', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), submitManualApplication);

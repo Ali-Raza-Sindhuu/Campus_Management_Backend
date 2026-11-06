@@ -1,0 +1,10 @@
+import { DataTypes, type QueryInterface } from 'sequelize';
+
+export async function up(queryInterface: QueryInterface): Promise<void> {
+  if (!(await queryInterface.tableExists('academic_calendar_events'))) {
+    await queryInterface.createTable('academic_calendar_events', {
+      id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, academic_year_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, references: { model: 'academic_years', key: 'id' }, onDelete: 'RESTRICT', onUpdate: 'CASCADE' }, semester_id: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, references: { model: 'semesters', key: 'id' }, onDelete: 'RESTRICT', onUpdate: 'CASCADE' }, title: { type: DataTypes.STRING(180), allowNull: false }, description: { type: DataTypes.TEXT, allowNull: true }, event_type: { type: DataTypes.ENUM('ADMISSION_DEADLINE', 'REGISTRATION', 'ORIENTATION', 'CLASSES_BEGIN', 'MIDTERM_EXAM', 'FINAL_EXAM', 'RESULT_ANNOUNCEMENT', 'HOLIDAY', 'UNIVERSITY_EVENT', 'OTHER'), allowNull: false }, starts_at: { type: DataTypes.DATE, allowNull: false }, ends_at: { type: DataTypes.DATE, allowNull: false }, location: { type: DataTypes.STRING(180), allowNull: true }, is_all_day: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, is_published: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false }, visibility: { type: DataTypes.ENUM('PUBLIC', 'STUDENTS', 'STAFF', 'ADMIN'), allowNull: false, defaultValue: 'ADMIN' }, created_by: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, references: { model: 'users', key: 'id' }, onDelete: 'SET NULL', onUpdate: 'CASCADE' }, updated_by: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, references: { model: 'users', key: 'id' }, onDelete: 'SET NULL', onUpdate: 'CASCADE' }, created_at: { type: DataTypes.DATE, allowNull: false }, updated_at: { type: DataTypes.DATE, allowNull: false },
+    });
+  }
+}
+export async function down(queryInterface: QueryInterface): Promise<void> { if (await queryInterface.tableExists('academic_calendar_events')) await queryInterface.dropTable('academic_calendar_events'); }

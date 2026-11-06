@@ -31,6 +31,7 @@
     "src/models/**/*.ts",
     "src/routes/**/*.ts",
     "src/services/authService.ts",
+    "src/services/gradingCalculations.ts",
     "src/types/**/*.d.ts"
   ],
   "exclude": ["node_modules", "dist", "tests", "src/features", "src/pages", "src/components", "src/layouts", "src/store", "src/data", "src/assets", "src/hooks", "src/lib", "src/main.tsx", "src/App.tsx", "src/index.css"]
