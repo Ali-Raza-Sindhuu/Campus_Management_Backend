@@ -24,6 +24,12 @@ import { up as createCourseCatalogue } from './migrations/020-course-catalogue.j
 import { up as addCourseCatalogueIndexes } from './migrations/021-course-catalogue-indexes.js';
 import { up as createCurriculumManagement } from './migrations/022-curriculum-management.js';
 import { up as createGradingAndPolicies } from './migrations/023-grading-and-academic-policies.js';
+import { up as createProgrammeRequirements } from './migrations/024-programme-requirements.js';
+import { up as addProgramAdmissionPathway } from './migrations/025-program-admission-pathway.js';
+import { up as createAdmissionSelectionAndEnrollment } from './migrations/026-admission-selection-and-enrollment.js';
+import { up as enforceDirectAdmissionOnly } from './migrations/027-direct-admission-only.js';
+import { up as createDirectAdmissionLifecycle } from './migrations/028-direct-admission-lifecycle.js';
+import { up as createAdmissionNotifications } from './migrations/029-admission-notifications.js';
 
 const migrations = [
   { name: '001-phase2', run: up },
@@ -49,6 +55,12 @@ const migrations = [
   { name: '021-course-catalogue-indexes', run: addCourseCatalogueIndexes },
   { name: '022-curriculum-management', run: createCurriculumManagement },
   { name: '023-grading-and-academic-policies', run: createGradingAndPolicies },
+  { name: '024-programme-requirements', run: createProgrammeRequirements },
+  { name: '025-program-admission-pathway', run: addProgramAdmissionPathway },
+  { name: '026-admission-selection-and-enrollment', run: createAdmissionSelectionAndEnrollment },
+  { name: '027-direct-admission-only', run: enforceDirectAdmissionOnly },
+  { name: '028-direct-admission-lifecycle', run: createDirectAdmissionLifecycle },
+  { name: '029-admission-notifications', run: createAdmissionNotifications },
 ];
 
 export async function runMigrations(): Promise<void> {

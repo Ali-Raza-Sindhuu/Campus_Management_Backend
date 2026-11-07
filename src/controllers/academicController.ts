@@ -19,6 +19,7 @@ const documentRequirementSchema = z.object({
   required: z.boolean(),
 }).strict();
 const programSessionSchema = z.object({
+  paymentTiming: z.enum(['BEFORE_SUBMISSION', 'AFTER_SUBMISSION']).default('AFTER_SUBMISSION'),
   applicationFee: z.coerce.number().finite().min(0),
   availableSeats: z.coerce.number().int().min(0),
   minimumPercentage: z.coerce.number().min(0).max(100).nullable().optional(),

@@ -1,5 +1,4 @@
 import { randomBytes } from 'node:crypto';
-import { hash } from 'bcryptjs';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Request, Response } from 'express';
@@ -8,6 +7,7 @@ import { z } from 'zod';
 import { ensureDatabaseConnection, sequelize } from '../db/connection.js';
 import { isTransientDatabaseConnectionError, retryDatabaseOperation } from '../db/connectionErrors.js';
 import { config } from '../config/env.js';
+import { evaluateDirectAdmissionReadiness } from '../services/admissionReadiness.js';
 import {
   AcademicRecord,
   AdmissionAccount,
@@ -23,16 +23,15 @@ import {
   ProgramAdmissionSession,
   StudentGuardian,
   StudentProfile,
-  StudentsUser,
   User,
 } from '../models/index.js';
+import { AdmissionDocumentReviewHistory, AdmissionPaymentVerificationHistory } from '../models/admissionWorkflow.js';
 
 const appNumber = () => `APP-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;
 const voucherNumber = () => `VCH-${new Date().getFullYear()}-${randomBytes(4).toString('hex').toUpperCase()}`;
 const pct = (obtained: number, total: number) => Math.round((obtained / total) * 10000) / 100;
 const owned = (request: Request) => request.authenticatedUser?.id;
 const ownedAdmissionAccount = (request: Request) => request.admissionAccount?.id;
-const portalPassword = () => `NB-${randomBytes(6).toString('hex').toUpperCase()}!`;
 const pathParam = (request: Request, name: string): string => {
   const value = request.params[name];
   return Array.isArray(value) ? value[0] ?? '' : value ?? '';
@@ -163,7 +162,12 @@ export async function getStudentApplication(request: Request, response: Response
     response.status(404).json({ success: false, message: 'Application not found', errors: [] });
     return;
   }
-  response.json({ success: true, message: 'Application retrieved', data: row });
+  const offering = row.get('programAdmissionSession') as ProgramAdmissionSession;
+  const records = row.get('academicRecords') as AcademicRecord[];
+  const documents = row.get('documents') as ApplicationDocument[];
+  const requiredQualifications = offering.requiredQualifications ?? [];
+  const readiness = evaluateDirectAdmissionReadiness({ applicationStatus: row.applicationStatus, paymentStatus: row.paymentStatus, paymentTiming: offering.paymentTiming, offeringAvailable: offering.isAvailable, minimumPercentage: offering.minimumPercentage == null ? null : Number(offering.minimumPercentage), requiredQualifications, academicRecords: records.map((record) => ({ qualificationLevel: String(record.get('qualificationLevel')), obtainedMarks: Number(record.get('obtainedMarks')), totalMarks: Number(record.get('totalMarks')) })), requiredDocuments: (offering.requiredDocuments ?? []).map((requirement) => ({ documentType: requirement.documentType, required: requirement.required, verificationStatus: documents.find((document) => document.documentType === requirement.documentType)?.verificationStatus ?? 'MISSING' })) });
+  response.json({ success: true, message: 'Application retrieved', data: { ...row.toJSON(), readiness } });
 }
 
 async function ownedApplication(request: Request): Promise<AdmissionApplication | null> {
@@ -329,6 +333,11 @@ export async function saveDraft(request: Request, response: Response): Promise<v
       applicantProfile: {},
       applicantGuardian: {},
       }, { transaction });
+      const offering = await ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, { transaction });
+      if (offering?.paymentTiming === 'BEFORE_SUBMISSION') {
+        const now = new Date();
+        await AdmissionFeeVoucher.create({ applicationId: application.id, voucherNumber: voucherNumber(), amount: offering.applicationFee, issueDate: now, dueDate: new Date(now.getTime() + 14 * 86400000), status: 'UNPAID' }, { transaction });
+      }
     } else if ((input.admissionSessionId && application.admissionSessionId !== input.admissionSessionId) || (input.programAdmissionSessionId && application.programAdmissionSessionId !== input.programAdmissionSessionId)) {
       await rollback();
       response.status(409).json({ success: false, message: 'A saved draft cannot change its programme or session. Start a new draft instead.', errors: [] });
@@ -364,6 +373,11 @@ export async function saveDraft(request: Request, response: Response): Promise<v
           percentage: pct(record.obtainedMarks, record.totalMarks),
         }, { transaction });
       }
+    }
+    const offeringForVoucher = await ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, { transaction });
+    if (offeringForVoucher?.paymentTiming === 'BEFORE_SUBMISSION' && !(await AdmissionFeeVoucher.findOne({ where: { applicationId: application.id }, transaction, lock: transaction.LOCK.UPDATE }))) {
+      const now = new Date();
+      await AdmissionFeeVoucher.create({ applicationId: application.id, voucherNumber: voucherNumber(), amount: offeringForVoucher.applicationFee, issueDate: now, dueDate: new Date(now.getTime() + 14 * 86400000), status: 'UNPAID' }, { transaction });
     }
     await transaction.commit();
     transactionOpen = false;
@@ -470,6 +484,63 @@ export async function uploadDocument(request: Request, response: Response): Prom
   }
 }
 
+export async function submitBankPaymentEvidence(request: Request, response: Response): Promise<void> {
+  const file = request.file;
+  if (!file || !isValidFile(file.mimetype, file.buffer)) {
+    response.status(400).json({ success: false, message: 'Upload a valid bank payment receipt (PDF, JPEG, or PNG)', errors: [] });
+    return;
+  }
+  const reference = z.string().trim().min(4).max(120).safeParse(request.body.bankReference);
+  if (!reference.success) { response.status(400).json({ success: false, message: 'Enter the bank transaction reference', errors: reference.error.issues }); return; }
+  const isStaff = ['ADMIN', 'SUPER_ADMIN'].includes(request.authenticatedRole?.name ?? '');
+  const transaction = await sequelize.transaction();
+  let writtenFile: string | null = null;
+  try {
+    const application = await AdmissionApplication.findOne({
+      where: isStaff
+        ? { id: pathParam(request, 'id'), applicationSource: 'MANUAL' }
+        : { id: pathParam(request, 'id'), admissionAccountId: ownedAdmissionAccount(request), applicationSource: 'ONLINE' },
+      include: [{ model: ProgramAdmissionSession, as: 'programAdmissionSession' }],
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!application) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Application not found', errors: [] }); return; }
+    const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
+    if (offering.paymentTiming === 'BEFORE_SUBMISSION' && !['DRAFT', 'NEEDS_CORRECTION'].includes(application.applicationStatus)) {
+      await transaction.rollback(); response.status(409).json({ success: false, message: 'This voucher is not available for pre-submission payment', errors: [] }); return;
+    }
+    if (offering.paymentTiming === 'AFTER_SUBMISSION' && ['DRAFT', 'NEEDS_CORRECTION'].includes(application.applicationStatus)) {
+      await transaction.rollback(); response.status(409).json({ success: false, message: 'Submit the application before making this payment', errors: [] }); return;
+    }
+    if (['PAID', 'WAIVED'].includes(application.paymentStatus)) { await transaction.rollback(); response.status(409).json({ success: false, message: 'This application fee is already satisfied', errors: [] }); return; }
+    const voucher = await AdmissionFeeVoucher.findOne({ where: { applicationId: application.id }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!voucher || !['UNPAID', 'EXPIRED'].includes(voucher.status)) { await transaction.rollback(); response.status(409).json({ success: false, message: 'An available unpaid voucher is required', errors: [] }); return; }
+    const pending = await Payment.findOne({ where: { voucherId: voucher.id, paymentStatus: 'PENDING_VERIFICATION' }, transaction, lock: transaction.LOCK.UPDATE });
+    if (pending) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Payment evidence is already awaiting verification', errors: [] }); return; }
+    const extension = file.originalname.toLowerCase().split('.').pop();
+    const extensionByMime: Record<string, string> = { 'application/pdf': 'pdf', 'image/jpeg': 'jpg', 'image/png': 'png' };
+    if (!extension || !['pdf', 'jpg', 'jpeg', 'png'].includes(extension) || !extensionByMime[file.mimetype]) { await transaction.rollback(); response.status(400).json({ success: false, message: 'The file extension does not match an allowed document format', errors: [] }); return; }
+    const relativePath = `${application.id}/${randomBytes(16).toString('hex')}.${extensionByMime[file.mimetype]}`;
+    const baseDirectory = resolve(config.uploads.directory);
+    const filePath = resolve(baseDirectory, relativePath);
+    const relativePathCheck = relative(baseDirectory, filePath);
+    if (isAbsolute(relativePathCheck) || relativePathCheck.startsWith('..')) { await transaction.rollback(); response.status(400).json({ success: false, message: 'Invalid upload path', errors: [] }); return; }
+    await mkdir(resolve(filePath, '..'), { recursive: true });
+    await writeFile(filePath, file.buffer, { flag: 'wx' });
+    writtenFile = filePath;
+    const document = await ApplicationDocument.create({ applicationId: application.id, documentType: 'BANK_PAYMENT_PROOF', filePath: relativePath, originalFilename: file.originalname.slice(0, 255), mimeType: file.mimetype, fileSize: file.size, verificationStatus: 'PENDING', uploadedBy: isStaff ? owned(request) : null }, { transaction });
+    const payment = await Payment.create({ applicationId: application.id, voucherId: voucher.id, amount: voucher.amount, paymentMethod: 'BANK_TRANSFER', transactionReference: reference.data, paymentStatus: 'PENDING_VERIFICATION' }, { transaction });
+    await voucher.update({ status: 'PENDING_VERIFICATION' }, { transaction });
+    await application.update({ paymentStatus: 'PENDING_VERIFICATION' }, { transaction });
+    await transaction.commit();
+    response.status(201).json({ success: true, message: 'Bank payment evidence submitted for verification', data: { documentId: document.id, paymentId: payment.id, paymentStatus: payment.paymentStatus, voucherId: voucher.id } });
+  } catch (error) {
+    await transaction.rollback();
+    if (writtenFile) await unlink(writtenFile).catch(() => undefined);
+    throw error;
+  }
+}
+
 export async function saveManualApplication(request: Request, response: Response): Promise<void> {
   const staffId = owned(request);
   const parsed = manualSchema.safeParse(request.body);
@@ -484,6 +555,10 @@ export async function saveManualApplication(request: Request, response: Response
     else await application.update({ applicantProfile: input.profile, applicantGuardian: input.guardian, updatedBy: staffId }, { transaction });
     await AcademicRecord.destroy({ where: { applicationId: application.id }, transaction });
     for (const record of input.academics ?? []) await AcademicRecord.create({ ...record, applicationId: application.id, percentage: pct(record.obtainedMarks, record.totalMarks) }, { transaction });
+    if (option.paymentTiming === 'BEFORE_SUBMISSION' && !(await AdmissionFeeVoucher.findOne({ where: { applicationId: application.id }, transaction, lock: transaction.LOCK.UPDATE }))) {
+      const now = new Date();
+      await AdmissionFeeVoucher.create({ applicationId: application.id, voucherNumber: voucherNumber(), amount: option.applicationFee, issueDate: now, dueDate: new Date(now.getTime() + 14 * 86400000), status: 'UNPAID' }, { transaction });
+    }
     await transaction.commit();
     response.status(201).json({ success: true, message: 'Manual application draft saved', data: await AdmissionApplication.findByPk(application.id, { include: [...applicationIncludes, { model: AcademicRecord, as: 'academicRecords' }] }) });
   } catch (error) { await transaction.rollback(); throw error; }
@@ -501,6 +576,11 @@ export async function submitManualApplication(request: Request, response: Respon
     if (!application) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Manual draft not found or already submitted', errors: [] }); return; }
     const documents = application.get('documents') as ApplicationDocument[] | undefined;
     const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
+    if (offering.paymentTiming === 'BEFORE_SUBMISSION' && !['PAID', 'WAIVED'].includes(application.paymentStatus)) {
+      await transaction.rollback();
+      response.status(409).json({ success: false, message: 'Pay the admission processing fee before submitting this application', errors: [] });
+      return;
+    }
     const requiredDocuments = (offering.requiredDocuments ?? []).filter((item) => item.required).map((item) => item.documentType);
     const missingDocuments = requiredDocuments.filter((type) => !documents?.some((item) => item.documentType === type && item.verificationStatus !== 'REJECTED'));
     if (!profile?.firstName || !profile?.lastName || !profile?.dateOfBirth || !profile?.cnic || !profile?.address || !guardian?.guardianName || !guardian?.phone || !academics?.length || !documents?.some((item) => item.documentType === 'PHOTOGRAPH') || !documents?.some((item) => item.documentType === 'SIGNATURE') || missingDocuments.length) { await transaction.rollback(); response.status(400).json({ success: false, message: 'Complete required personal, guardian, academic, photograph, signature, and supporting document information before submitting', errors: [{ path: ['documents'], message: `Missing documents: ${['PHOTOGRAPH', 'SIGNATURE', ...missingDocuments].join(', ')}` }] }); return; }
@@ -558,6 +638,11 @@ export async function submitApplication(request: Request, response: Response): P
     const profile = (application.applicantProfile ?? legacyProfile?.toJSON() ?? {}) as Record<string, unknown>;
     const guardian = (application.applicantGuardian ?? legacyGuardian?.toJSON() ?? {}) as Record<string, unknown>;
     const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
+    if (offering.paymentTiming === 'BEFORE_SUBMISSION' && !['PAID', 'WAIVED'].includes(application.paymentStatus)) {
+      await rollback();
+      response.status(409).json({ success: false, message: 'Pay the admission processing fee before submitting this application', errors: [] });
+      return;
+    }
     const requiredQualifications = offering.requiredQualifications ?? [];
     const requiredDocuments = offering.requiredDocuments ?? [];
     if (!requiredQualifications.length) {
@@ -737,7 +822,11 @@ export async function getAdminApplication(request: Request, response: Response):
     response.status(404).json({ success: false, message: 'Application not found', errors: [] });
     return;
   }
-  response.json({ success: true, message: 'Application retrieved', data: row });
+  const offering = row.get('programAdmissionSession') as ProgramAdmissionSession;
+  const records = row.get('academicRecords') as AcademicRecord[];
+  const documents = row.get('documents') as ApplicationDocument[];
+  const readiness = evaluateDirectAdmissionReadiness({ applicationStatus: row.applicationStatus, paymentStatus: row.paymentStatus, paymentTiming: offering.paymentTiming, offeringAvailable: offering.isAvailable, minimumPercentage: offering.minimumPercentage == null ? null : Number(offering.minimumPercentage), requiredQualifications: offering.requiredQualifications ?? [], academicRecords: records.map((record) => ({ qualificationLevel: String(record.get('qualificationLevel')), obtainedMarks: Number(record.get('obtainedMarks')), totalMarks: Number(record.get('totalMarks')) })), requiredDocuments: (offering.requiredDocuments ?? []).map((requirement) => ({ documentType: requirement.documentType, required: requirement.required, verificationStatus: documents.find((document) => document.documentType === requirement.documentType)?.verificationStatus ?? 'MISSING' })) });
+  response.json({ success: true, message: 'Application retrieved', data: { ...row.toJSON(), readiness } });
 }
 
 export async function getAdminDocument(request: Request, response: Response): Promise<void> {
@@ -769,11 +858,10 @@ export async function adminApplicationAction(request: Request, response: Respons
     UNDER_REVIEW: ['NEEDS_CORRECTION', 'VERIFIED'],
     NEEDS_CORRECTION: ['UNDER_REVIEW'],
     VERIFIED: ['ELIGIBLE', 'INELIGIBLE'],
-    ELIGIBLE: ['ACCEPTED', 'REJECTED', 'WAITLISTED'],
   };
   const action = pathParam(request, 'action').toUpperCase();
   const reason = z.string().trim().max(2000).optional().safeParse(request.body?.reason);
-  const reasonRequired = ['NEEDS_CORRECTION', 'INELIGIBLE', 'REJECTED'].includes(action);
+  const reasonRequired = ['NEEDS_CORRECTION', 'INELIGIBLE'].includes(action);
   if (!reason.success || (reasonRequired && !reason.data)) {
     response.status(400).json({ success: false, message: 'Invalid action reason', errors: reason.success ? [] : reason.error.issues });
     return;
@@ -799,49 +887,6 @@ export async function adminApplicationAction(request: Request, response: Respons
     }
     const previousStatus = application.applicationStatus;
     await application.update({ applicationStatus: action }, { transaction });
-    let portalCredentials: { email: string | null; studentNumber: string; temporaryPassword: string } | null = null;
-    if (action === 'ACCEPTED' && application.studentUserId) {
-      const student = await User.findByPk(application.studentUserId, { transaction, lock: transaction.LOCK.UPDATE });
-      if (student) {
-        const applicantProfile = (application.applicantProfile ?? {}) as Record<string, unknown>;
-        const applicantGuardian = (application.applicantGuardian ?? {}) as Record<string, unknown>;
-        const existingProfile = await StudentProfile.findOne({ where: { userId: student.id }, transaction, lock: transaction.LOCK.UPDATE });
-        if (!existingProfile && Object.keys(applicantProfile).length) {
-          await StudentProfile.create({
-            userId: student.id,
-            firstName: applicantProfile.firstName,
-            middleName: applicantProfile.middleName,
-            lastName: applicantProfile.lastName,
-            fatherName: applicantProfile.fatherName,
-            dateOfBirth: applicantProfile.dateOfBirth,
-            gender: applicantProfile.gender,
-            cnic: applicantProfile.cnic,
-            nationality: applicantProfile.nationality,
-            address: applicantProfile.address,
-            permanentAddress: applicantProfile.permanentAddress,
-            city: applicantProfile.city,
-            stateProvince: applicantProfile.stateProvince,
-            postalCode: applicantProfile.postalCode,
-            country: applicantProfile.country,
-          }, { transaction });
-        }
-        if (Object.keys(applicantGuardian).length && applicantGuardian.guardianName && applicantGuardian.relationship && applicantGuardian.phone) {
-          await StudentGuardian.findOrCreate({
-            where: { studentUserId: student.id },
-            defaults: { studentUserId: student.id, guardianName: String(applicantGuardian.guardianName), relationship: String(applicantGuardian.relationship), phone: String(applicantGuardian.phone), occupation: applicantGuardian.occupation ? String(applicantGuardian.occupation) : null, address: applicantGuardian.address ? String(applicantGuardian.address) : null },
-            transaction,
-          });
-        }
-        const existingPortalAccount = await StudentsUser.findOne({ where: { userId: student.id }, transaction, lock: transaction.LOCK.UPDATE });
-        if (!existingPortalAccount) {
-          const temporaryPassword = portalPassword();
-          const studentNumber = `NB-${new Date().getFullYear()}-${String(student.id).padStart(5, '0')}`;
-          await student.update({ passwordHash: await hash(temporaryPassword, 12) }, { transaction });
-          await StudentsUser.create({ userId: student.id, studentNumber, accountStatus: 'ACTIVE' }, { transaction });
-          portalCredentials = { email: student.email, studentNumber, temporaryPassword };
-        }
-      }
-    }
     await AdmissionStatusHistory.create({
       applicationId: application.id,
       previousStatus,
@@ -851,7 +896,7 @@ export async function adminApplicationAction(request: Request, response: Respons
     }, { transaction });
     await transaction.commit();
     transactionOpen = false;
-    response.json({ success: true, message: action === 'ACCEPTED' ? 'Application accepted and student portal account provisioned' : 'Application status updated', data: { application, portalCredentials } });
+    response.json({ success: true, message: 'Application status updated', data: application });
   } catch (error) {
     await rollback();
     throw error;
@@ -900,12 +945,14 @@ export async function reviewDocument(request: Request, response: Response): Prom
       response.status(404).json({ success: false, message: 'Application not found for this document', errors: [] });
       return;
     }
+    const documentStatus = action === 'verify' ? 'VERIFIED' : 'REJECTED';
     await document.update({
-      verificationStatus: action === 'verify' ? 'VERIFIED' : 'REJECTED',
+      verificationStatus: documentStatus,
       verificationRemarks: parsed.data.reason ?? null,
       verifiedBy: owned(request),
       verifiedAt: new Date(),
     }, { transaction });
+    await AdmissionDocumentReviewHistory.create({ documentId: document.id, previousStatus: 'PENDING', newStatus: documentStatus, remarks: parsed.data.reason ?? null, changedBy: owned(request), changedAt: new Date() }, { transaction });
     if (action === 'reject' && ['SUBMITTED', 'UNDER_REVIEW'].includes(application.applicationStatus)) {
       const previousStatus = application.applicationStatus;
       await application.update({ applicationStatus: 'NEEDS_CORRECTION' }, { transaction });
@@ -953,7 +1000,18 @@ export async function verifyPayment(request: Request, response: Response): Promi
       response.status(409).json({ success: false, message: 'Payment does not match an available application voucher', errors: [] });
       return;
     }
+    if (payment.paymentMethod === 'BANK_TRANSFER') {
+      const evidence = await ApplicationDocument.findOne({ where: { applicationId: application.id, documentType: 'BANK_PAYMENT_PROOF', verificationStatus: 'PENDING' }, transaction, lock: transaction.LOCK.UPDATE });
+      if (!evidence) {
+        await rollback();
+        response.status(409).json({ success: false, message: 'Pending bank payment evidence is required before verification', errors: [] });
+        return;
+      }
+      await evidence.update({ verificationStatus: 'VERIFIED', verifiedBy: owned(request), verifiedAt: new Date() }, { transaction });
+      await AdmissionDocumentReviewHistory.create({ documentId: evidence.id, previousStatus: 'PENDING', newStatus: 'VERIFIED', remarks: 'Bank payment verified', changedBy: owned(request), changedAt: new Date() }, { transaction });
+    }
     await payment.update({ paymentStatus: 'PAID', paymentDate: new Date(), verifiedBy: owned(request), verifiedAt: new Date() }, { transaction });
+    await AdmissionPaymentVerificationHistory.create({ paymentId: payment.id, previousStatus: 'PENDING_VERIFICATION', newStatus: 'PAID', changedBy: owned(request), changedAt: new Date(), remarks: null }, { transaction });
     await voucher.update({ status: 'PAID' }, { transaction });
     await application.update({ paymentStatus: 'PAID' }, { transaction });
     await transaction.commit();
@@ -1003,6 +1061,14 @@ export async function rejectPayment(request: Request, response: Response): Promi
       verifiedBy: owned(request),
       verifiedAt: new Date(),
     }, { transaction });
+    await AdmissionPaymentVerificationHistory.create({ paymentId: payment.id, previousStatus: 'PENDING_VERIFICATION', newStatus: 'FAILED', changedBy: owned(request), changedAt: new Date(), remarks: parsed.data.reason }, { transaction });
+    if (payment.paymentMethod === 'BANK_TRANSFER') {
+      const evidence = await ApplicationDocument.findAll({ where: { applicationId: application.id, documentType: 'BANK_PAYMENT_PROOF', verificationStatus: 'PENDING' }, transaction, lock: transaction.LOCK.UPDATE });
+      for (const document of evidence) {
+        await document.update({ verificationStatus: 'REJECTED', verificationRemarks: parsed.data.reason, verifiedBy: owned(request), verifiedAt: new Date() }, { transaction });
+        await AdmissionDocumentReviewHistory.create({ documentId: document.id, previousStatus: 'PENDING', newStatus: 'REJECTED', remarks: parsed.data.reason, changedBy: owned(request), changedAt: new Date() }, { transaction });
+      }
+    }
     await voucher.update({ status: 'UNPAID' }, { transaction });
     await application.update({ paymentStatus: 'UNPAID' }, { transaction });
     await transaction.commit();
@@ -1023,6 +1089,21 @@ export async function simulateCardPayment(request: Request, response: Response):
   const admissionAccountId = ownedAdmissionAccount(request);
   if (!admissionAccountId) {
     response.status(401).json({ success: false, message: 'Admission account authentication required', errors: [] });
+    return;
+  }
+
+  const cardInput = z.object({ cardNumber: z.string().regex(/^\d{15,16}$/), expiry: z.string().regex(/^(0[1-9]|1[0-2])\/\d{2}$/), cvv: z.string().regex(/^\d{3,4}$/), cardholder: z.string().trim().min(1).max(120) }).strict().safeParse(request.body);
+  if (!cardInput.success) {
+    response.status(400).json({ success: false, message: 'Enter valid simulated card details', errors: cardInput.error.issues });
+    return;
+  }
+  const testCards = [
+    { number: '4242424242424242', expiry: '12/34', cvv: '123' },
+    { number: '5555555555554444', expiry: '11/33', cvv: '456' },
+    { number: '378282246310005', expiry: '10/32', cvv: '1234' },
+  ];
+  if (!testCards.some((card) => card.number === cardInput.data.cardNumber && card.expiry === cardInput.data.expiry && card.cvv === cardInput.data.cvv)) {
+    response.status(402).json({ success: false, message: 'Simulated card was declined. Verify the details or select one of the listed test cards.', errors: [] });
     return;
   }
 
@@ -1074,6 +1155,12 @@ export async function simulateCardPayment(request: Request, response: Response):
     }
 
     const offering = await ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, { transaction });
+    if (offering?.paymentTiming === 'AFTER_SUBMISSION' && application.applicationStatus === 'DRAFT') {
+      await rollback();
+      response.status(409).json({ success: false, message: 'This programme requires payment after application submission', errors: [] });
+      return;
+    }
+
     if (!offering) {
       await rollback();
       response.status(409).json({ success: false, message: 'The application programme is no longer available', errors: [] });
