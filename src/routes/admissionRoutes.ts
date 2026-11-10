@@ -4,11 +4,13 @@ import { adminApplicationAction, adminApplications, applicationOptions, getAdmin
 import { requireAdmissionAuth, requireAuth, requireRoles } from '../middlewares/auth.js';
 import { config } from '../config/env.js';
 import '../models/admissionWorkflow.js';
-import { activateStudentAccount, approveEnrollment, createEnrollmentRequest, decideDirectAdmission, getBankInstructions, getStudentEnrollment, issueDirectAdmissionOffer, listAdminEnrollments, listAdminOffers, listStudentOffers, respondToOffer, updateBankInstructions, withdrawOffer } from '../controllers/directAdmissionController.js';
+import { activateManualApplicant, activateStudentAccount, approveEnrollment, createEnrollmentRequest, createManualApplicantActivation, decideDirectAdmission, getBankInstructions, getStudentEnrollment, issueDirectAdmissionOffer, listAdminEnrollments, listAdminOffers, listStudentOffers, rejectEnrollment, respondToOffer, updateBankInstructions, withdrawOffer } from '../controllers/directAdmissionController.js';
+import { listNotifications, markAllNotificationsRead, markNotificationRead } from '../controllers/notificationController.js';
 
 const router = Router();
 const upload = multer({ storage: multer.memoryStorage(), limits: { fileSize: config.uploads.maxFileSize }, fileFilter: (_request, file, callback) => callback(null, ['application/pdf', 'image/jpeg', 'image/png'].includes(file.mimetype)) });
 router.get('/admission/options', applicationOptions);
+router.post('/admission/activate-manual-applicant', activateManualApplicant);
 router.get('/admission/bank-instructions', getBankInstructions);
 router.get('/student/admission/options', requireAdmissionAuth, applicationOptions);
 router.get('/student/applications', requireAdmissionAuth, listStudentApplications);
@@ -29,15 +31,23 @@ router.post('/student/offers/:offerId/respond', requireAdmissionAuth, respondToO
 router.post('/student/offers/:offerId/enrollment', requireAdmissionAuth, createEnrollmentRequest);
 router.get('/student/enrollment', requireAdmissionAuth, getStudentEnrollment);
 router.post('/student/enrollment/activate-account', requireAdmissionAuth, activateStudentAccount);
+router.get('/student/notifications', requireAdmissionAuth, listNotifications);
+router.post('/student/notifications/:id/read', requireAdmissionAuth, markNotificationRead);
+router.post('/student/notifications/read-all', requireAdmissionAuth, markAllNotificationsRead);
+router.get('/student/portal-notifications', requireAuth, requireRoles('STUDENT'), listNotifications);
+router.post('/student/portal-notifications/:id/read', requireAuth, requireRoles('STUDENT'), markNotificationRead);
+router.post('/student/portal-notifications/read-all', requireAuth, requireRoles('STUDENT'), markAllNotificationsRead);
 router.get('/admin/admissions/applications', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), adminApplications);
 router.get('/admin/admissions/bank-instructions', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), getBankInstructions);
 router.put('/admin/admissions/bank-instructions', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), updateBankInstructions);
 router.get('/admin/admissions/offers', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), listAdminOffers);
 router.post('/admin/admissions/applications/:id/decision', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), decideDirectAdmission);
 router.post('/admin/admissions/applications/:id/offers', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), issueDirectAdmissionOffer);
+router.post('/admin/admissions/applications/:id/activation-invitation', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), createManualApplicantActivation);
 router.post('/admin/admissions/offers/:offerId/withdraw', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), withdrawOffer);
 router.get('/admin/admissions/enrollments', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), listAdminEnrollments);
 router.post('/admin/admissions/enrollments/:enrollmentId/approve', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), approveEnrollment);
+router.post('/admin/admissions/enrollments/:enrollmentId/reject', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), rejectEnrollment);
 router.post('/admin/admissions/manual-applications', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), saveManualApplication);
 router.post('/admin/admissions/manual-applications/:id/submit', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), submitManualApplication);
 router.post('/admin/admissions/manual-applications/:id/documents', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), upload.single('file'), uploadDocument);

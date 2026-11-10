@@ -1,4 +1,5 @@
 import cors from 'cors';
+import { ForeignKeyConstraintError, UniqueConstraintError } from 'sequelize';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
@@ -8,6 +9,9 @@ import { isDatabaseReady } from './db/connection.js';
 import authRoutes from './routes/authRoutes.js';
 import academicRoutes from './routes/academicRoutes.js';
 import admissionRoutes from './routes/admissionRoutes.js';
+import admissionManagementRoutes from './routes/admissionManagementRoutes.js';
+import admissionConfigRoutes from './routes/admissionConfigRoutes.js';
+import admissionWorkflowRoutes from './routes/admissionWorkflowRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 
 const app = express();
@@ -70,10 +74,16 @@ app.get('/api/v1/health/ready', (_request, response) => {
 
 app.use('/api/v1', authRoutes);
 app.use('/api/v1', academicRoutes);
+app.use('/api/v1', admissionConfigRoutes);
+app.use('/api/v1', admissionWorkflowRoutes);
+app.use('/api/v1', admissionManagementRoutes);
 app.use('/api/v1', admissionRoutes);
 app.use('/api/v1', adminRoutes);
 app.use('/api', authRoutes);
 app.use('/api', academicRoutes);
+app.use('/api', admissionConfigRoutes);
+app.use('/api', admissionWorkflowRoutes);
+app.use('/api', admissionManagementRoutes);
 app.use('/api', admissionRoutes);
 app.use('/api', adminRoutes);
 
@@ -89,6 +99,14 @@ const errorHandler: ErrorRequestHandler = (error, _request, response, next) => {
   if (error instanceof multer.MulterError) {
     const status = error.code === 'LIMIT_FILE_SIZE' ? 413 : 400;
     response.status(status).json({ success: false, message: status === 413 ? 'Uploaded file exceeds the configured size limit' : 'Invalid file upload', errors: [] });
+    return;
+  }
+  if (error instanceof UniqueConstraintError) {
+    response.status(409).json({ success: false, message: 'A record with the same unique value (such as a code) already exists', errors: [] });
+    return;
+  }
+  if (error instanceof ForeignKeyConstraintError) {
+    response.status(409).json({ success: false, message: 'The record is still referenced by other records, or refers to a record that does not exist', errors: [] });
     return;
   }
   console.error('Unhandled API error.', {

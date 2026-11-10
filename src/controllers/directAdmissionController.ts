@@ -1,3 +1,4 @@
+import { createHash, randomBytes } from 'node:crypto';
 import { hash } from 'bcryptjs';
 import type { Request, Response } from 'express';
 import { Op, type Transaction } from 'sequelize';
@@ -5,13 +6,18 @@ import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
 import { passwordPolicyMessage } from '../lib/passwordPolicy.js';
 import { AdmissionAccount, AdmissionApplication, AdmissionFeeVoucher, AcademicRecord, ApplicationDocument, AdmissionStatusHistory, ProgramAdmissionSession, StudentsUser, StudentProfile, StudentGuardian, User, Role } from '../models/index.js';
-import { AdmissionBankSettings, AdmissionEnrollment, AdmissionOffer, AdmissionOfferHistory, DirectAdmissionDecision, StudentAccountProvisioningHistory } from '../models/admissionWorkflow.js';
+import { AdmissionActivationToken, AdmissionBankSettings, AdmissionEnrollment, AdmissionOffer, AdmissionOfferHistory, DirectAdmissionDecision, StudentAccountProvisioningHistory } from '../models/admissionWorkflow.js';
 import { evaluateDirectAdmissionReadiness } from '../services/admissionReadiness.js';
 import { notifyApplication } from '../services/admissionNotifications.js';
+import { beforeOfferIssue, finalizeEnrollment, onOfferAccepted, onOfferClosed } from '../services/admission/flowService.js';
+import { GateError } from '../services/admission/gateService.js';
+import { AdmissionSettings } from '../models/admissionManagement.js';
+import { SeatUnavailableError } from '../services/admission/seatService.js';
 
 const idParam = (request: Request, key: string): number => Number(request.params[key]);
 const actorId = (request: Request): number | null => request.authenticatedUser?.id ?? null;
 const appProfile = (application: AdmissionApplication) => (application.applicantProfile ?? {}) as Record<string, unknown>;
+const activationTokenHash = (token: string) => createHash('sha256').update(token).digest('hex');
 
 async function readiness(applicationId: number, transaction?: Transaction) {
   const application = await AdmissionApplication.findByPk(applicationId, { include: [{ model: ProgramAdmissionSession, as: 'programAdmissionSession' }, { model: AcademicRecord, as: 'academicRecords' }, { model: ApplicationDocument, as: 'documents' }], transaction });
@@ -51,8 +57,8 @@ export async function decideDirectAdmission(request: Request, response: Response
 }
 
 export async function issueDirectAdmissionOffer(request: Request, response: Response): Promise<void> {
-  const input = z.object({ expiresAt: z.string().datetime() }).strict().safeParse(request.body);
-  if (!input.success || new Date(input.data.expiresAt) <= new Date()) { response.status(400).json({ success: false, message: 'A future offer expiry date is required', errors: input.success ? [] : input.error.issues }); return; }
+  const input = z.object({ expiresAt: z.string().datetime().optional() }).strict().safeParse(request.body);
+  if (!input.success || (input.data.expiresAt && new Date(input.data.expiresAt) <= new Date())) { response.status(400).json({ success: false, message: 'Offer expiry must be a future date', errors: input.success ? [] : input.error.issues }); return; }
   const transaction = await sequelize.transaction();
   try {
     const review = await readiness(idParam(request, 'id'), transaction);
@@ -64,12 +70,16 @@ export async function issueDirectAdmissionOffer(request: Request, response: Resp
     const active = await AdmissionOffer.findOne({ where: { applicationId: application.id, status: { [Op.in]: ['ISSUED', 'ACCEPTED'] } }, transaction, lock: transaction.LOCK.UPDATE });
     if (active) { await transaction.rollback(); response.status(409).json({ success: false, message: 'An active offer already exists', errors: [] }); return; }
     const now = new Date();
-    const offer = await AdmissionOffer.create({ applicationId: application.id, decisionSource: 'DIRECT_DECISION', status: 'ISSUED', expiresAt: new Date(input.data.expiresAt), issuedBy: actorId(request), issuedAt: now }, { transaction });
+    const settings = await AdmissionSettings.findByPk(1, { transaction });
+    const expiresAt = input.data.expiresAt ? new Date(input.data.expiresAt) : new Date(now.getTime() + Number(settings?.defaultOfferValidityDays ?? 7) * 86_400_000);
+    const offer = await AdmissionOffer.create({ applicationId: application.id, decisionSource: 'DIRECT_DECISION', status: 'ISSUED', expiresAt, issuedBy: actorId(request), issuedAt: now }, { transaction });
+    const flow = await beforeOfferIssue({ applicationId: application.id, offerId: offer.id, expiresAt, actorId: actorId(request), transaction });
+    await offer.update({ expiresAt: flow.expiresAt }, { transaction });
     await AdmissionOfferHistory.create({ offerId: offer.id, previousStatus: null, newStatus: 'ISSUED', changedBy: actorId(request), changedAt: now, remarks: null }, { transaction });
     await notifyApplication(application, `offer-issued:${offer.id}`, 'OFFER_CREATED', 'Admission offer issued', `Respond to your offer by ${new Date(offer.expiresAt).toLocaleDateString()}.`, transaction);
     await transaction.commit();
-    response.status(201).json({ success: true, message: 'Admission offer issued', data: offer });
-  } catch (error) { await transaction.rollback(); throw error; }
+    response.status(201).json({ success: true, message: 'Admission offer issued', data: { offer, conditions: flow.conditions } });
+  } catch (error) { await transaction.rollback(); if (error instanceof GateError) { response.status(error.status).json({ success: false, message: error.message, errors: error.blockers }); return; } if (error instanceof SeatUnavailableError) { response.status(409).json({ success: false, message: error.message, errors: [{ waitlistEnabled: error.waitlistEnabled, quotaCode: error.quotaCode }] }); return; } throw error; }
 }
 
 export async function listStudentOffers(request: Request, response: Response): Promise<void> {
@@ -91,6 +101,7 @@ export async function respondToOffer(request: Request, response: Response): Prom
     if (offer.expiresAt <= now) {
       await offer.update({ status: 'EXPIRED', respondedAt: now }, { transaction });
       await AdmissionOfferHistory.create({ offerId: offer.id, previousStatus: 'ISSUED', newStatus: 'EXPIRED', changedAt: now, remarks: 'Expired before applicant response' }, { transaction });
+      await onOfferClosed({ applicationId: offer.applicationId, reason: 'EXPIRED', transaction });
       await transaction.commit();
       response.status(409).json({ success: false, message: 'This offer has expired', errors: [] });
       return;
@@ -104,7 +115,9 @@ export async function respondToOffer(request: Request, response: Response): Prom
       const previousStatus = application.applicationStatus;
       await application.update({ applicationStatus: 'ACCEPTED' }, { transaction });
       await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus, newStatus: 'ACCEPTED', remarks: 'Applicant accepted direct-admission offer', changedBy: null }, { transaction });
+      await onOfferAccepted({ applicationId: application.id, actorId: null, transaction });
     }
+    if (application && status === 'DECLINED') await onOfferClosed({ applicationId: application.id, reason: 'DECLINED', transaction });
     await transaction.commit();
     response.json({ success: true, message: `Offer ${status.toLowerCase()}`, data: offer });
   } catch (error) { await transaction.rollback(); throw error; }
@@ -125,6 +138,7 @@ export async function withdrawOffer(request: Request, response: Response): Promi
     const previousStatus = offer.status; const now = new Date();
     await offer.update({ status: 'WITHDRAWN' }, { transaction });
     await AdmissionOfferHistory.create({ offerId: offer.id, previousStatus, newStatus: 'WITHDRAWN', changedBy: actorId(request), changedAt: now, remarks: reason.data }, { transaction });
+    await onOfferClosed({ applicationId: offer.applicationId, reason: 'WITHDRAWN', transaction });
     await transaction.commit();
     response.json({ success: true, message: 'Offer withdrawn', data: offer });
   } catch (error) { await transaction.rollback(); throw error; }
@@ -137,6 +151,8 @@ export async function createEnrollmentRequest(request: Request, response: Respon
     if (!offer) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Accepted offer not found', errors: [] }); return; }
     const review = await readiness(offer.applicationId, transaction);
     if (!review || !review.result.ready) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Enrollment conditions are not satisfied', errors: review?.result.blockers ?? [] }); return; }
+    const gate = await (await import('../services/admission/gateService.js')).evaluateApplicationGate(offer.applicationId, 'ENROLLMENT', transaction);
+    if (gate?.strict && gate.blockers.length) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Enrollment conditions are not satisfied', errors: gate.blockers }); return; }
     const decision = await DirectAdmissionDecision.findOne({ where: { applicationId: offer.applicationId }, order: [['decidedAt', 'DESC']], transaction, lock: transaction.LOCK.UPDATE });
     if (decision?.decision !== 'APPROVED') { await transaction.rollback(); response.status(409).json({ success: false, message: 'Approved direct admission decision is required', errors: [] }); return; }
     const [enrollment, created] = await AdmissionEnrollment.findOrCreate({ where: { applicationId: offer.applicationId }, defaults: { applicationId: offer.applicationId, offerId: offer.id, status: 'PENDING_APPROVAL' }, transaction });
@@ -176,8 +192,9 @@ export async function approveEnrollment(request: Request, response: Response): P
     if (!user || !studentRole || user.roleId !== studentRole.id) { await transaction.rollback(); response.status(409).json({ success: false, message: 'A valid isolated applicant identity and student role are required', errors: [] }); return; }
     const existing = await StudentsUser.findOne({ where: { userId: user.id }, transaction, lock: transaction.LOCK.UPDATE });
     if (existing) { await transaction.rollback(); response.status(409).json({ success: false, message: 'This account already has a student record', errors: [] }); return; }
-    const studentNumber = `NB-${new Date().getFullYear()}-${String(user.id).padStart(6, '0')}`;
-    await StudentsUser.create({ userId: user.id, studentNumber, accountStatus: 'PENDING_ACTIVATION' }, { transaction });
+    const student = await StudentsUser.create({ userId: user.id, studentNumber: null, accountStatus: 'PENDING_ACTIVATION' }, { transaction });
+    const finalized = await finalizeEnrollment({ applicationId: application.id, enrollment, student, actorId: actorId(request), transaction });
+    const studentNumber = finalized.studentNumber;
     const profile = appProfile(application);
     await StudentProfile.upsert({ userId: user.id, firstName: profile.firstName, middleName: profile.middleName, lastName: profile.lastName, fatherName: profile.fatherName, dateOfBirth: profile.dateOfBirth, cnic: profile.cnic, gender: profile.gender, nationality: profile.nationality, address: profile.address, permanentAddress: profile.permanentAddress, city: profile.city, stateProvince: profile.stateProvince, postalCode: profile.postalCode, country: profile.country }, { transaction });
     const guardian = (application.applicantGuardian ?? {}) as Record<string, unknown>;
@@ -188,7 +205,35 @@ export async function approveEnrollment(request: Request, response: Response): P
     await StudentAccountProvisioningHistory.create({ enrollmentId: enrollment.id, event: 'ACCOUNT_PROVISIONED_PENDING_ACTIVATION', details: `Student number ${studentNumber}; applicant must set separate student credentials`, changedBy: actorId(request), changedAt: now }, { transaction });
     await notifyApplication(application, `enrollment-approved:${enrollment.id}`, 'ENROLLMENT_APPROVED', 'Enrollment approved', 'Your student account is ready for activation.', transaction);
     await transaction.commit();
-    response.json({ success: true, message: 'Enrollment approved; student account is awaiting applicant activation', data: enrollment });
+    response.json({ success: true, message: 'Enrollment approved; student account is awaiting applicant activation', data: { enrollment, studentNumber, admissionRecord: finalized.record } });
+  } catch (error) { await transaction.rollback(); if (error instanceof GateError) { response.status(error.status).json({ success: false, message: error.message, errors: error.blockers }); return; } throw error; }
+}
+
+export async function rejectEnrollment(request: Request, response: Response): Promise<void> {
+  const parsed = z.object({ reason: z.string().trim().min(1).max(2000) }).strict().safeParse(request.body);
+  if (!parsed.success) { response.status(400).json({ success: false, message: 'A rejection reason is required', errors: parsed.error.issues }); return; }
+
+  const transaction = await sequelize.transaction();
+  try {
+    const enrollment = await AdmissionEnrollment.findByPk(idParam(request, 'enrollmentId'), { transaction, lock: transaction.LOCK.UPDATE });
+    if (!enrollment) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Enrollment request not found', errors: [] }); return; }
+    if (enrollment.status !== 'PENDING_APPROVAL') { await transaction.rollback(); response.status(409).json({ success: false, message: 'Enrollment request is not pending approval', errors: [] }); return; }
+
+    const application = await AdmissionApplication.findByPk(enrollment.applicationId, { transaction, lock: transaction.LOCK.UPDATE });
+    const now = new Date();
+    await enrollment.update({ status: 'REJECTED', rejectionReason: parsed.data.reason, rejectedBy: actorId(request), rejectedAt: now }, { transaction });
+    await StudentAccountProvisioningHistory.create({ enrollmentId: enrollment.id, event: 'ENROLLMENT_REJECTED', details: `Enrollment rejected: ${parsed.data.reason}`, changedBy: actorId(request), changedAt: now }, { transaction });
+
+    if (application) {
+      const previousStatus = application.applicationStatus;
+      await application.update({ applicationStatus: 'REJECTED' }, { transaction });
+      await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus, newStatus: 'REJECTED', remarks: `Enrollment rejected: ${parsed.data.reason}`, changedBy: actorId(request), changedAt: now }, { transaction });
+      await notifyApplication(application, `enrollment-rejected:${enrollment.id}`, 'ENROLLMENT_REJECTED', 'Enrollment rejected', parsed.data.reason, transaction);
+      await onOfferClosed({ applicationId: application.id, reason: 'REJECTED', transaction });
+    }
+
+    await transaction.commit();
+    response.json({ success: true, message: 'Enrollment rejected', data: enrollment });
   } catch (error) { await transaction.rollback(); throw error; }
 }
 
@@ -212,6 +257,57 @@ export async function activateStudentAccount(request: Request, response: Respons
     if (application) await notifyApplication(application, `account-activated:${enrollment.id}`, 'STUDENT_ACCOUNT_ACTIVATED', 'Student account activated', 'Your student portal account is active.', transaction);
     await transaction.commit();
     response.json({ success: true, message: 'Student account activated with a separate password', data: { enrollmentNumber: enrollment.enrollmentNumber, studentNumber: studentAccount.studentNumber } });
+  } catch (error) { await transaction.rollback(); throw error; }
+}
+
+export async function createManualApplicantActivation(request: Request, response: Response): Promise<void> {
+  const parsed = z.object({ email: z.string().trim().email().optional() }).strict().safeParse(request.body);
+  if (!parsed.success) { response.status(400).json({ success: false, message: 'A valid applicant email is required', errors: parsed.error.issues }); return; }
+
+  const transaction = await sequelize.transaction();
+  try {
+    const application = await AdmissionApplication.findByPk(idParam(request, 'id'), { transaction, lock: transaction.LOCK.UPDATE });
+    if (!application || application.applicationSource !== 'MANUAL') { await transaction.rollback(); response.status(404).json({ success: false, message: 'Manual application not found', errors: [] }); return; }
+    if (application.admissionAccountId) { await transaction.rollback(); response.status(409).json({ success: false, message: 'This application is already linked to an applicant account', errors: [] }); return; }
+
+    const profile = appProfile(application);
+    const email = (parsed.data.email ?? (typeof profile.email === 'string' ? profile.email : '')).trim().toLowerCase();
+    if (!email) { await transaction.rollback(); response.status(400).json({ success: false, message: 'An applicant email is required before activation can be arranged', errors: [] }); return; }
+    const name = [profile.firstName, profile.middleName, profile.lastName].filter((value): value is string => typeof value === 'string' && value.trim().length > 0).join(' ').trim();
+    if (!name) { await transaction.rollback(); response.status(400).json({ success: false, message: 'Applicant name is required before activation can be arranged', errors: [] }); return; }
+    const existingUser = await User.findOne({ where: { email }, transaction, lock: transaction.LOCK.UPDATE });
+    if (existingUser) { await transaction.rollback(); response.status(409).json({ success: false, message: 'An account already exists for this email. Link it through an approved identity process.', errors: [] }); return; }
+
+    const studentRole = await Role.findOne({ where: { name: 'STUDENT' }, transaction });
+    if (!studentRole) { await transaction.rollback(); response.status(500).json({ success: false, message: 'Student role is not configured', errors: [] }); return; }
+    const shadowPassword = randomBytes(48).toString('hex');
+    const user = await User.create({ name, email, phone: typeof profile.phone === 'string' ? profile.phone : null, passwordHash: await hash(shadowPassword, 12), roleId: studentRole.id, isActive: true }, { transaction });
+    const account = await AdmissionAccount.create({ userId: user.id, name, email, phone: typeof profile.phone === 'string' ? profile.phone : null, passwordHash: await hash(randomBytes(48).toString('hex'), 12), accountStatus: 'PENDING_ACTIVATION' }, { transaction });
+    const rawToken = randomBytes(32).toString('hex');
+    const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    await AdmissionActivationToken.create({ applicationId: application.id, admissionAccountId: account.id, tokenHash: activationTokenHash(rawToken), expiresAt, createdBy: actorId(request) }, { transaction });
+    await application.update({ admissionAccountId: account.id, updatedBy: actorId(request) }, { transaction });
+    await transaction.commit();
+    response.status(201).json({ success: true, message: 'Manual applicant activation invitation created', data: { applicationId: application.id, email, activationToken: rawToken, expiresAt } });
+  } catch (error) { await transaction.rollback(); throw error; }
+}
+
+export async function activateManualApplicant(request: Request, response: Response): Promise<void> {
+  const parsed = z.object({ token: z.string().trim().min(32).max(128), password: z.string().min(6, passwordPolicyMessage).regex(/[A-Z]/, passwordPolicyMessage).regex(/[^A-Za-z0-9\s]/, passwordPolicyMessage), passwordConfirmation: z.string() }).strict().refine((value) => value.password === value.passwordConfirmation, { path: ['passwordConfirmation'], message: 'Passwords do not match' }).safeParse(request.body);
+  if (!parsed.success) { response.status(400).json({ success: false, message: 'Invalid activation details', errors: parsed.error.issues }); return; }
+
+  const transaction = await sequelize.transaction();
+  try {
+    const activation = await AdmissionActivationToken.findOne({ where: { tokenHash: activationTokenHash(parsed.data.token) }, transaction, lock: transaction.LOCK.UPDATE });
+    if (!activation || activation.usedAt || activation.expiresAt <= new Date()) { await transaction.rollback(); response.status(400).json({ success: false, message: 'This activation link is invalid or expired', errors: [] }); return; }
+    const application = await AdmissionApplication.findByPk(activation.applicationId, { transaction, lock: transaction.LOCK.UPDATE });
+    const account = await AdmissionAccount.findByPk(activation.admissionAccountId, { transaction, lock: transaction.LOCK.UPDATE });
+    const user = account ? await User.findByPk(account.userId, { transaction, lock: transaction.LOCK.UPDATE }) : null;
+    if (!application || application.admissionAccountId !== account?.id || application.applicationSource !== 'MANUAL' || !account || !user) { await transaction.rollback(); response.status(400).json({ success: false, message: 'This activation link is no longer valid', errors: [] }); return; }
+    await account.update({ passwordHash: await hash(parsed.data.password, 12), accountStatus: 'ACTIVE' }, { transaction });
+    await activation.update({ usedAt: new Date() }, { transaction });
+    await transaction.commit();
+    response.json({ success: true, message: 'Applicant account activated. You can now sign in and continue the application.', data: { applicationId: application.id, email: account.email } });
   } catch (error) { await transaction.rollback(); throw error; }
 }
 

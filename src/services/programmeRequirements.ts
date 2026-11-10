@@ -26,6 +26,9 @@ export interface RequirementValidationContext {
   hasPublishedGradingVersion: boolean;
   effectiveFrom?: string;
   effectiveUntil?: string | null;
+  hasPublishedPolicy?: boolean;
+  curriculumStatus?: string;
+  curriculumCredits?: number;
 }
 
 export interface RequirementIssue {
@@ -37,7 +40,7 @@ export interface RequirementIssue {
 export function validateRequirementConfiguration(
   requirements: RequirementDefinition[],
   context: RequirementValidationContext,
-): { valid: boolean; errors: RequirementIssue[]; warnings: RequirementIssue[] } {
+): { valid: boolean; errors: RequirementIssue[]; warnings: RequirementIssue[]; summary: { totalRequirements: number; courseMappings: number; electiveGroupMappings: number; requiredCredits: number }; missingConfiguration: string[] } {
   const errors: RequirementIssue[] = [];
   const warnings: RequirementIssue[] = [];
   const codes = new Set<string>();

@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { AcademicUnit, AdmissionSession, Degree, DegreeType, Department, Program, ProgramAdmissionSession, User } from '../models/index.js';
+import { AcademicUnit, AcademicYear, AdmissionSession, Curriculum, CurriculumVersion, Degree, DegreeType, Department, Program, ProgramAdmissionSession, Semester, User } from '../models/index.js';
+import { resolveStructureRule } from '../services/courseOutline.js';
 
 const active = { isActive: true };
 const unitType = z.enum(['FACULTY', 'SCHOOL', 'INSTITUTE', 'COLLEGE', 'CENTER', 'OTHER']);
@@ -10,10 +11,39 @@ const academicUnitSchema = z.object({
   headUserId: z.coerce.number().int().positive().nullable().optional(), contactEmail: z.string().email().max(190).nullable().optional(),
   contactPhone: z.string().trim().max(30).nullable().optional(), establishedOn: z.string().date().nullable().optional(), isActive: z.boolean().optional(),
 }).strict();
-const degreeTypeSchema = z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(2).max(120), description: z.string().trim().max(5000).nullable().optional(), level: z.string().trim().max(40).nullable().optional(), isActive: z.boolean().optional() }).strict();
+const awardLevel = z.enum(['SHORT_COURSE', 'CERTIFICATE', 'DIPLOMA', 'ASSOCIATE_DEGREE', 'BACHELOR', 'POST_GRADUATE_DIPLOMA', 'MASTER', 'MPHIL', 'DOCTORATE']);
+const degreeTypeSchema = z.object({ code: z.string().trim().min(1).max(30), name: z.string().trim().min(2).max(120), description: z.string().trim().max(5000).nullable().optional(), level: z.string().trim().max(40).nullable().optional(), awardLevel: awardLevel.nullable().optional(), isDegreeGranting: z.boolean().optional(), isActive: z.boolean().optional() }).strict();
 const departmentSchema = z.object({ name: z.string().trim().min(2).max(150), code: z.string().trim().min(1).max(30), description: z.string().trim().max(5000).nullable().optional(), academicUnitId: z.coerce.number().int().positive().nullable().optional(), isActive: z.boolean().optional() }).strict();
-const degreeSchema = z.object({ name: z.string().trim().min(2).max(150), abbreviation: z.string().trim().min(1).max(20), description: z.string().trim().max(5000).nullable().optional(), typicalDuration: z.string().trim().max(50).nullable().optional(), degreeTypeId: z.coerce.number().int().positive().nullable().optional(), isActive: z.boolean().optional() }).strict();
-const programSchema = z.object({ departmentId: z.coerce.number().int().positive(), degreeId: z.coerce.number().int().positive(), name: z.string().trim().min(2).max(180), code: z.string().trim().min(1).max(40), description: z.string().trim().max(5000).nullable().optional(), duration: z.string().trim().max(50).nullable().optional(), creditHours: z.coerce.number().int().nonnegative().nullable().optional(), isActive: z.boolean().optional() }).strict();
+const degreeDuration = z.preprocess((value) => typeof value === 'string' ? value.trim().replace(/\s*years?\s*$/i, '') : value, z.string().regex(/^\d+(?:\.\d+)?$/, 'Typical duration must be a positive number of years').refine((value) => Number(value) > 0, 'Typical duration must be greater than zero')).nullable().optional();
+const degreeSchema = z.object({ name: z.string().trim().min(2).max(150), abbreviation: z.string().trim().min(1).max(20), description: z.string().trim().max(5000).nullable().optional(), typicalDuration: degreeDuration, degreeTypeId: z.coerce.number().int().positive().nullable().optional(), isActive: z.boolean().optional() }).strict();
+const nullableCount = (max: number) => z.coerce.number().int().min(0).max(max).nullable().optional();
+const programSchema = z.object({
+  departmentId: z.coerce.number().int().positive(), degreeId: z.coerce.number().int().positive(), name: z.string().trim().min(2).max(180), code: z.string().trim().min(1).max(40), description: z.string().trim().max(5000).nullable().optional(),
+  duration: z.string().trim().max(50).nullable().optional(), creditHours: z.coerce.number().int().nonnegative().nullable().optional(),
+  totalSemesters: nullableCount(60), minimumSemesters: nullableCount(60), maximumSemesters: nullableCount(60), durationValue: z.coerce.number().positive().max(10000).nullable().optional(), durationUnit: z.enum(['YEARS', 'SEMESTERS', 'MONTHS', 'WEEKS', 'HOURS']).nullable().optional(), totalContactHours: nullableCount(100000),
+  isCreditBearing: z.boolean().optional(), entryRequirement: z.string().trim().max(255).nullable().optional(), accreditationBody: z.string().trim().max(80).nullable().optional(),
+  programmeStatus: z.enum(['PLANNED', 'ACTIVE', 'SUSPENDED', 'PHASED_OUT', 'CLOSED']).optional(), deliveryMode: z.enum(['ON_CAMPUS', 'ONLINE', 'HYBRID']).optional(), intakeTerms: z.array(z.enum(['FALL', 'SPRING', 'SUMMER'])).max(3).refine((terms) => new Set(terms).size === terms.length, 'Intake terms must be unique').nullable().optional(),
+  isActive: z.boolean().optional(),
+}).strict();
+/** Internal consistency of the structured programme fields. */
+function programProblem(data: { totalSemesters?: number | null; minimumSemesters?: number | null; maximumSemesters?: number | null; creditHours?: number | null; isCreditBearing?: boolean; durationValue?: number | null; durationUnit?: string | null }): string | null {
+  if (data.minimumSemesters != null && data.maximumSemesters != null && data.minimumSemesters > data.maximumSemesters) return 'Minimum semesters cannot exceed maximum semesters';
+  if (data.totalSemesters != null && data.minimumSemesters != null && data.totalSemesters < data.minimumSemesters) return 'Total semesters cannot be below the minimum semesters';
+  if (data.totalSemesters != null && data.maximumSemesters != null && data.totalSemesters > data.maximumSemesters) return 'Total semesters cannot exceed the maximum semesters';
+  if (data.isCreditBearing === false && data.creditHours) return 'A non-credit programme cannot declare credit hours';
+  if ((data.durationValue == null) !== (data.durationUnit == null)) return 'Duration needs both a value and a unit';
+  return null;
+}
+/** Non-blocking comparison of the programme against the HEC structure rule of its degree type. */
+async function programWarnings(program: Program): Promise<string[]> {
+  const rule = await resolveStructureRule(program); if (!rule) return [];
+  const notes: string[] = [];
+  if (program.totalSemesters != null && rule.minimumRegularSemesters != null && program.totalSemesters < rule.minimumRegularSemesters) notes.push(`${rule.code}: at least ${rule.minimumRegularSemesters} semesters expected, programme declares ${program.totalSemesters}`);
+  if (program.totalSemesters != null && rule.maximumRegularSemesters != null && program.totalSemesters > rule.maximumRegularSemesters) notes.push(`${rule.code}: at most ${rule.maximumRegularSemesters} semesters expected, programme declares ${program.totalSemesters}`);
+  if (program.creditHours != null && rule.minimumCreditHours != null && program.creditHours < rule.minimumCreditHours) notes.push(`${rule.code}: at least ${rule.minimumCreditHours} credit hours expected, programme declares ${program.creditHours}`);
+  if (program.creditHours != null && rule.maximumCreditHours != null && program.creditHours > rule.maximumCreditHours) notes.push(`${rule.code}: at most ${rule.maximumCreditHours} credit hours expected, programme declares ${program.creditHours}`);
+  return notes;
+}
 const documentRequirementSchema = z.object({
   documentType: z.enum(['PHOTOGRAPH', 'SIGNATURE', 'CNIC', 'GUARDIAN_CNIC', 'MATRIC_CERTIFICATE', 'MATRIC_TRANSCRIPT', 'INTERMEDIATE_CERTIFICATE', 'INTERMEDIATE_TRANSCRIPT', 'PREVIOUS_DEGREE', 'ADDITIONAL']),
   required: z.boolean(),
@@ -26,6 +56,7 @@ const programSessionSchema = z.object({
   eligibilityDescription: z.string().trim().max(5000).nullable().optional(),
   requiredQualifications: z.array(z.string().trim().min(1).max(40)).max(10).optional(),
   requiredDocuments: z.array(documentRequirementSchema).max(20).optional(),
+  curriculumVersionId: z.coerce.number().int().positive().nullable().optional(),
   isAvailable: z.boolean().optional(),
 }).strict();
 const sessionSchema = z.object({
@@ -34,6 +65,8 @@ const sessionSchema = z.object({
   sessionType: z.enum(['SPRING', 'FALL', 'SUMMER', 'OTHER']),
   applicationStartDate: z.string().date(),
   applicationEndDate: z.string().date(),
+  academicYearId: z.coerce.number().int().positive().nullable().optional(),
+  intakeSemesterId: z.coerce.number().int().positive().nullable().optional(),
   description: z.string().trim().max(5000).nullable().optional(),
   status: z.enum(['DRAFT', 'UPCOMING', 'OPEN', 'CLOSED', 'ARCHIVED']),
   isActive: z.boolean(),
@@ -69,14 +102,41 @@ export async function createDegreeType(request: Request, response: Response): Pr
 export async function updateDegreeType(request: Request, response: Response): Promise<void> { const row = await DegreeType.findByPk(pathId(request)); if (!row) { response.status(404).json({ success: false, message: 'Degree type not found', errors: [] }); return; } const parsed = degreeTypeSchema.partial().safeParse(request.body); if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) return invalid(response, 'Invalid degree type details', parsed.success ? [] : parsed.error.issues); await row.update({ ...parsed.data, updatedBy: adminId(request) }); response.json({ success: true, message: 'Degree type updated', data: row }); }
 export async function createDepartment(request: Request, response: Response): Promise<void> { const parsed = departmentSchema.safeParse(request.body); if (!parsed.success) return invalid(response, 'Invalid department details', parsed.error.issues); if (parsed.data.academicUnitId && !(await AcademicUnit.findOne({ where: { id: parsed.data.academicUnitId, ...active } }))) return invalid(response, 'Academic unit not found or inactive'); const row = await Department.create(parsed.data); response.status(201).json({ success: true, message: 'Department created', data: row }); }
 export async function createDegree(request: Request, response: Response): Promise<void> { const parsed = degreeSchema.safeParse(request.body); if (!parsed.success) return invalid(response, 'Invalid degree details', parsed.error.issues); if (parsed.data.degreeTypeId && !(await DegreeType.findOne({ where: { id: parsed.data.degreeTypeId, ...active } }))) return invalid(response, 'Degree type not found or inactive'); const row = await Degree.create(parsed.data); response.status(201).json({ success: true, message: 'Degree created', data: row }); }
-export async function createProgram(request: Request, response: Response): Promise<void> { const parsed = programSchema.safeParse(request.body); if (!parsed.success) return invalid(response, 'Invalid program details', parsed.error.issues); if (!(await Department.findByPk(parsed.data.departmentId)) || !(await Degree.findByPk(parsed.data.degreeId))) return invalid(response, 'Program department and degree must exist'); const row = await Program.create(parsed.data); response.status(201).json({ success: true, message: 'Program created', data: row }); }
+export async function createProgram(request: Request, response: Response): Promise<void> { const parsed = programSchema.safeParse(request.body); if (!parsed.success) return invalid(response, 'Invalid program details', parsed.error.issues); if (!(await Department.findByPk(parsed.data.departmentId)) || !(await Degree.findByPk(parsed.data.degreeId))) return invalid(response, 'Program department and degree must exist'); const consistency = programProblem(parsed.data); if (consistency) return invalid(response, consistency); const row = await Program.create(parsed.data); response.status(201).json({ success: true, message: 'Program created', data: row, warnings: await programWarnings(row) }); }
+/** Links an admission session to a structured academic year / intake semester and keeps them consistent. */
+async function sessionLinkProblem(data: { academicYearId?: number | null; intakeSemesterId?: number | null; sessionType?: string }): Promise<{ problem: string | null; academicYearId?: number | null }> {
+  let academicYearId = data.academicYearId;
+  if (data.intakeSemesterId) {
+    const semester = await Semester.findByPk(data.intakeSemesterId); if (!semester) return { problem: 'Intake semester not found' };
+    if (academicYearId && semester.academicYearId !== academicYearId) return { problem: 'The intake semester does not belong to the selected academic year' };
+    academicYearId = semester.academicYearId;
+    if (semester.season && data.sessionType && data.sessionType !== 'OTHER' && semester.season !== data.sessionType) return { problem: `A ${data.sessionType} admission session cannot feed a ${semester.season} semester` };
+  }
+  if (academicYearId && !(await AcademicYear.findByPk(academicYearId))) return { problem: 'Academic year not found' };
+  return { problem: null, academicYearId };
+}
+/** A programme offered in an admission session must use a curriculum version of that programme, and its intake term must be one the programme accepts. */
+async function sessionProgramProblem(programId: number, sessionId: number, curriculumVersionId: number | null | undefined): Promise<string | null> {
+  const program = await Program.findByPk(programId); if (!program) return 'Programme not found';
+  const session = await AdmissionSession.findByPk(sessionId); if (!session) return 'Admission session not found';
+  const sessionSeason = session.sessionType === 'OTHER' ? null : session.sessionType;
+  if (sessionSeason && program.intakeTerms?.length && !program.intakeTerms.includes(sessionSeason)) return `${program.code} accepts intakes in ${program.intakeTerms.join(', ')} only`;
+  if (curriculumVersionId) {
+    const version = await CurriculumVersion.findByPk(curriculumVersionId, { include: [{ model: Curriculum, as: 'curriculum' }] });
+    if (!version || (version.get('curriculum') as Curriculum).programId !== programId) return 'Curriculum version does not belong to this programme';
+    if (!['APPROVED', 'PUBLISHED'].includes(version.status)) return 'An admission offering needs an approved or published curriculum version';
+  }
+  return null;
+}
 export async function createSession(request: Request, response: Response): Promise<void> {
   const parsed = sessionSchema.safeParse(request.body);
   if (!parsed.success || (parsed.success && parsed.data.applicationStartDate > parsed.data.applicationEndDate)) {
     response.status(400).json({ success: false, message: 'Invalid admission session details', errors: parsed.success ? [] : parsed.error.issues });
     return;
   }
-  const row = await AdmissionSession.create(parsed.data);
+  const link = await sessionLinkProblem(parsed.data);
+  if (link.problem) { response.status(400).json({ success: false, message: link.problem, errors: [] }); return; }
+  const row = await AdmissionSession.create({ ...parsed.data, academicYearId: link.academicYearId ?? null });
   response.status(201).json({ success: true, message: 'Admission session created', data: row });
 }
 export async function createSessionProgram(request: Request, response: Response): Promise<void> {
@@ -85,6 +145,9 @@ export async function createSessionProgram(request: Request, response: Response)
     response.status(400).json({ success: false, message: 'Invalid programme admission configuration', errors: parsed.error.issues });
     return;
   }
+  const programId = Number(request.params.programId); const sessionId = Number(request.params.sessionId);
+  const offeringProblem = await sessionProgramProblem(programId, sessionId, parsed.data.curriculumVersionId);
+  if (offeringProblem) { response.status(400).json({ success: false, message: offeringProblem, errors: [] }); return; }
   const row = await ProgramAdmissionSession.create({
     ...parsed.data,
     requiredQualifications: parsed.data.requiredQualifications ?? [],
@@ -111,7 +174,7 @@ export async function adminSessions(_request: Request, response: Response): Prom
 }
 export async function updateDepartment(request: Request, response: Response): Promise<void> { const row = await Department.findByPk(pathId(request)); if (!row) { response.status(404).json({ success: false, message: 'Department not found', errors: [] }); return; } const parsed = departmentSchema.partial().safeParse(request.body); if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) return invalid(response, 'Invalid department details', parsed.success ? [] : parsed.error.issues); if (parsed.data.academicUnitId && !(await AcademicUnit.findOne({ where: { id: parsed.data.academicUnitId, ...active } }))) return invalid(response, 'Academic unit not found or inactive'); await row.update(parsed.data); response.json({ success: true, message: 'Department updated', data: row }); }
 export async function updateDegree(request: Request, response: Response): Promise<void> { const row = await Degree.findByPk(pathId(request)); if (!row) { response.status(404).json({ success: false, message: 'Degree not found', errors: [] }); return; } const parsed = degreeSchema.partial().safeParse(request.body); if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) return invalid(response, 'Invalid degree details', parsed.success ? [] : parsed.error.issues); if (parsed.data.degreeTypeId && !(await DegreeType.findOne({ where: { id: parsed.data.degreeTypeId, ...active } }))) return invalid(response, 'Degree type not found or inactive'); await row.update(parsed.data); response.json({ success: true, message: 'Degree updated', data: row }); }
-export async function updateProgram(request: Request, response: Response): Promise<void> { const row = await Program.findByPk(pathId(request)); if (!row) { response.status(404).json({ success: false, message: 'Program not found', errors: [] }); return; } const parsed = programSchema.partial().safeParse(request.body); if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) return invalid(response, 'Invalid program details', parsed.success ? [] : parsed.error.issues); const departmentId = parsed.data.departmentId ?? row.departmentId; const degreeId = parsed.data.degreeId ?? row.degreeId; if (!(await Department.findByPk(departmentId)) || !(await Degree.findByPk(degreeId))) return invalid(response, 'Program department and degree must exist'); await row.update(parsed.data); response.json({ success: true, message: 'Program updated', data: row }); }
+export async function updateProgram(request: Request, response: Response): Promise<void> { const row = await Program.findByPk(pathId(request)); if (!row) { response.status(404).json({ success: false, message: 'Program not found', errors: [] }); return; } const parsed = programSchema.partial().safeParse(request.body); if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) return invalid(response, 'Invalid program details', parsed.success ? [] : parsed.error.issues); const departmentId = parsed.data.departmentId ?? row.departmentId; const degreeId = parsed.data.degreeId ?? row.degreeId; if (!(await Department.findByPk(departmentId)) || !(await Degree.findByPk(degreeId))) return invalid(response, 'Program department and degree must exist'); const consistency = programProblem({ totalSemesters: row.totalSemesters, minimumSemesters: row.minimumSemesters, maximumSemesters: row.maximumSemesters, creditHours: row.creditHours, isCreditBearing: row.isCreditBearing, durationValue: row.durationValue, durationUnit: row.durationUnit, ...parsed.data }); if (consistency) return invalid(response, consistency); await row.update(parsed.data); response.json({ success: true, message: 'Program updated', data: row, warnings: await programWarnings(row) }); }
 export async function updateSession(request: Request, response: Response): Promise<void> {
   const parsed = sessionSchema.partial().safeParse(request.body);
   if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) {
@@ -134,7 +197,9 @@ export async function updateSession(request: Request, response: Response): Promi
     response.status(400).json({ success: false, message: 'Application opening date must not be after the closing date', errors: [] });
     return;
   }
-  await row.update(parsed.data);
+  const link = await sessionLinkProblem({ academicYearId: parsed.data.academicYearId === undefined ? row.academicYearId : parsed.data.academicYearId, intakeSemesterId: parsed.data.intakeSemesterId === undefined ? row.intakeSemesterId : parsed.data.intakeSemesterId, sessionType: parsed.data.sessionType ?? row.sessionType });
+  if (link.problem) { response.status(400).json({ success: false, message: link.problem, errors: [] }); return; }
+  await row.update({ ...parsed.data, ...(parsed.data.academicYearId !== undefined || parsed.data.intakeSemesterId !== undefined ? { academicYearId: link.academicYearId ?? null } : {}) });
   response.json({ success: true, message: 'Admission session updated', data: row });
 }
 export async function updateSessionProgram(request: Request, response: Response): Promise<void> {
@@ -153,6 +218,10 @@ export async function updateSessionProgram(request: Request, response: Response)
   if (!row) {
     response.status(404).json({ success: false, message: 'Programme admission configuration not found', errors: [] });
     return;
+  }
+  if (parsed.data.curriculumVersionId) {
+    const offeringProblem = await sessionProgramProblem(row.programId, row.admissionSessionId, parsed.data.curriculumVersionId);
+    if (offeringProblem) { response.status(400).json({ success: false, message: offeringProblem, errors: [] }); return; }
   }
   await row.update(parsed.data);
   response.json({ success: true, message: 'Program-session configuration updated', data: row });

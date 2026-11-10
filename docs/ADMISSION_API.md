@@ -1,4 +1,4 @@
-# Admission API
+﻿# Admission API
 
 All routes are available under `/api/v1`. JSON responses use `{ success, message, data, errors }`. Student routes require the HTTP-only authenticated session cookie and the `STUDENT` role. Administrator routes require the session cookie and `ADMIN` or `SUPER_ADMIN` role.
 
@@ -55,3 +55,55 @@ Student ownership is enforced from the authenticated session; no frontend-suppli
 - Only an authorized administrator can verify a manual payment.
 - Submitted applications cannot be edited through the draft endpoint.
 - Application and payment statuses are stored separately.
+
+## Admission management API status (10 November 2026)
+
+The implementation task in `CODEX_1_BACKEND_ADMISSION.md` defines a larger management API. The following routes have been added in `src/routes/admissionManagementRoutes.ts`; all paths below are relative to `/api` (also mounted at `/api/v1`). Responses use `{ success, message, data, errors? }`.
+
+| Method and path | Body/query | Result |
+| --- | --- | --- |
+| `GET /admin/admissions/applications/:id/gate?stage=OFFER\|ENROLLMENT` | Query requires `stage`. | `{ blockers, payment, strict }`; 400 invalid ID/stage, 404 missing application. |
+| `POST /admin/admissions/applications/:id/detect-duplicates` | Empty strict JSON body. | `{ createdFlags }`; writes audit entry. |
+| `GET /admin/admissions/applications/:id/conditions` | None. | Application conditions. |
+| `POST /admin/admissions/applications/:id/conditions/sync` | Empty strict JSON body. | Newly created conditions; writes audit entry. |
+| `GET /admin/admissions/duplicate-flags?status=OPEN\|CLEARED\|CONFIRMED_DUPLICATE` | Optional status filter. | Matching flags. |
+| `GET /admin/admissions/offerings/:offeringId/seats` | None. | Seat availability; 404 if the offering is missing. |
+| `GET /admin/admissions/applications/:id/seat` | None. | `{ seat, waitlistPosition }`. |
+| `GET /admin/admissions/applications/:id/refund-preview?reason=...&effectiveDate=YYYY-MM-DD` | Required refund reason; date optional. | Calculates from verified payments and effective published policy, without writing. 409 if no policy applies. |
+| `GET /student/applications/:id/conditions` | None. | Applicant-safe condition fields; ownership enforced. |
+| `GET /student/applications/:id/refunds` | None. | Own refund requests with payout account and calculation internals excluded. |
+| `POST /student/applications/:id/withdrawal-request` | Strict JSON `{ "reasonType": "VOLUNTARY", "reason": "...", "effectiveDate": "YYYY-MM-DD" }`; date optional. | Creates a `REQUESTED` withdrawal and audit event; 409 for invalid state or duplicate pending request. |
+| `GET /student/applications/:id/international` | None. | Own international details; internal notes excluded. |
+
+Admin routes require the existing `campus_session` cookie and `ADMIN` or `SUPER_ADMIN`. Applicant routes use the existing applicant session and enforce ownership. Invalid IDs/inputs return 400, missing records 404, and state conflicts 409. Gate blockers are returned in `errors`.
+
+### Refund preview example
+
+```http
+GET /api/admin/admissions/applications/42/refund-preview?reason=VOLUNTARY&effectiveDate=2026-11-10
+Cookie: campus_session=...
+```
+
+```json
+{
+  "success": true,
+  "message": "Refund preview calculated; no records were written",
+  "data": {
+    "currency": "PKR",
+    "paidLines": [],
+    "result": { "lines": [], "grossPaid": 0, "refundable": 0, "retained": 0, "credit": 0, "dayOffset": -1 }
+  }
+}
+```
+
+The actual numbers and policy depend on the application's verified payment history. This example only illustrates the shape.
+
+## Flow hooks added; runtime not verified
+
+Existing `POST /admin/admissions/applications/:id/offers` now accepts optional `expiresAt` and returns `{ offer, conditions }`. Offer response/withdrawal, enrollment request/approval, and enrollment rejection invoke strict-mode gate/seat/waitlist hooks. Accepted offers enforce the configured one-acceptance-per-applicant behavior; approval creates an admission record and student number. `strict_admission_controls=false` skips the new gate/seat behavior. These changes have not been tested against a fresh MySQL database, so their runtime behavior and legacy-flow compatibility remain unverified.
+
+## Contract endpoints still outstanding
+
+Configuration CRUD for settings, fee heads, rates, fee structures/items, installment plans, sponsors, scholarship schemes, refund policies, student-ID formats, and quotas is not implemented. Also outstanding are international detail updates and validation; condition create/action; duplicate resolution; document originals-sighted; inquiries; waitlist administration; fee assessments/payments/credits/adjustments/receipts; scholarship applications/review/awards; withdrawal decisions; refunds/review/payout; deferral; credit-transfer decisions; letters and records; maintenance execution/scheduler; reports; and remaining applicant fee, scholarship, withdrawal-status, and letter APIs. Refer to `CODEX_1_BACKEND_ADMISSION.md` for the full request contract.
+
+`npx.cmd tsc --noEmit` completed cleanly after the current edits. `npx.cmd tsx tests/admission-engines.test.ts` could not start test execution because Node 24 failed in `os.userInfo()` with `uv_os_get_passwd returned ENOMEM`. Database-backed `tests/admission-e2e.py` and `tests/academic-e2e.py` have not been run; no migration files were changed.

@@ -576,7 +576,7 @@ export async function submitManualApplication(request: Request, response: Respon
     if (!application) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Manual draft not found or already submitted', errors: [] }); return; }
     const documents = application.get('documents') as ApplicationDocument[] | undefined;
     const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
-    if (offering.paymentTiming === 'BEFORE_SUBMISSION' && !['PAID', 'WAIVED'].includes(application.paymentStatus)) {
+    if (offering.paymentTiming === 'BEFORE_SUBMISSION' && !['PAID', 'WAIVED', 'PENDING_VERIFICATION'].includes(application.paymentStatus)) {
       await transaction.rollback();
       response.status(409).json({ success: false, message: 'Pay the admission processing fee before submitting this application', errors: [] });
       return;

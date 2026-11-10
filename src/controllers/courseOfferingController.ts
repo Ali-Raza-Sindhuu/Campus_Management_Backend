@@ -1,0 +1,135 @@
+import type { Request, Response } from 'express';
+import { Op } from 'sequelize';
+import { z } from 'zod';
+import { Course, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, Department, Program, Semester } from '../models/index.js';
+import { CourseOffering, CourseOfferingSection, ProgrammeCohort } from '../models/academicStructure.js';
+import { actorId, conflict, fail, idSchema, notFound, ok, optionalQueryId, optionalQueryString, paramId, pickKnown } from '../lib/apiHelpers.js';
+import { sequelize } from '../db/connection.js';
+
+const offeringInput = z.object({
+  courseId: idSchema, semesterId: idSchema, offeringPurpose: z.enum(['REGULAR', 'REPEAT', 'REMEDIAL', 'DEFICIENCY', 'ACCELERATED', 'SPECIAL']).optional(), offeringDepartmentId: idSchema.nullable().optional(),
+  status: z.enum(['PLANNED', 'OPEN', 'CLOSED', 'CANCELLED']).optional(), maximumSections: z.coerce.number().int().positive().max(200).nullable().optional(),
+  summerExceptionReason: z.string().trim().max(2000).nullable().optional(), notes: z.string().trim().max(5000).nullable().optional(),
+}).strict();
+const sectionInput = z.object({ sectionCode: z.string().trim().min(1).max(20), capacity: z.coerce.number().int().positive().max(1000), status: z.enum(['OPEN', 'CLOSED', 'CANCELLED']).optional() }).strict();
+const offeringTransitions: Record<string, string[]> = { PLANNED: ['PLANNED', 'OPEN', 'CANCELLED'], OPEN: ['OPEN', 'CLOSED', 'CANCELLED'], CLOSED: ['CLOSED', 'OPEN'], CANCELLED: ['CANCELLED'] };
+const include = [{ model: Course, as: 'course', attributes: ['id', 'code', 'name', 'creditHours', 'theoryCreditHours', 'practicalCreditHours', 'courseType', 'isSummerEligible'] }, { model: Semester, as: 'semester', attributes: ['id', 'code', 'name', 'termType', 'season', 'status'] }, { model: CourseOfferingSection, as: 'sections', required: false }];
+
+/** Business rules that tie an offering to the kind of term it runs in. */
+async function offeringProblem(data: z.infer<typeof offeringInput>, existing?: CourseOffering): Promise<string | null> {
+  const course = await Course.findOne({ where: { id: data.courseId, isActive: true, status: 'ACTIVE' } }); if (!course) return 'Course not found or inactive';
+  const semester = await Semester.findByPk(data.semesterId); if (!semester) return 'Semester not found';
+  if (!existing && ['COMPLETED', 'ARCHIVED'].includes(semester.status)) return 'Courses cannot be offered in a completed or archived semester';
+  if (data.offeringDepartmentId && !(await Department.findOne({ where: { id: data.offeringDepartmentId, isActive: true } }))) return 'Offering department not found or inactive';
+  const purpose = data.offeringPurpose ?? 'REGULAR'; const reason = data.summerExceptionReason?.trim();
+  if (semester.termType === 'SUMMER') {
+    if (!course.isSummerEligible) return `${course.code} is not marked as summer-eligible`;
+    if (purpose === 'REGULAR' && !reason) return 'HEC summer sessions are meant for repeat, remedial or deficiency courses. A regular summer offering needs an exception reason.';
+  } else if (reason) return 'An exception reason only applies to offerings in a summer term';
+  return null;
+}
+export async function listOfferings(request: Request, response: Response): Promise<void> {
+  const semesterId = optionalQueryId(request.query.semesterId); const courseId = optionalQueryId(request.query.courseId); const status = optionalQueryString(request.query.status); const purpose = optionalQueryString(request.query.purpose); const termType = optionalQueryString(request.query.termType);
+  const rows = await CourseOffering.findAll({ where: { ...(semesterId ? { semesterId } : {}), ...(courseId ? { courseId } : {}), ...(status ? { status } : {}), ...(purpose ? { offeringPurpose: purpose } : {}) }, include: termType ? include.map((item) => item.as === 'semester' ? { ...item, where: { termType } } : item) : include, order: [['semesterId', 'DESC'], ['courseId', 'ASC']] });
+  ok(response, 'Course offerings retrieved', rows);
+}
+export async function getOffering(request: Request, response: Response): Promise<void> { const row = await CourseOffering.findByPk(paramId(request), { include }); if (!row) return notFound(response, 'Course offering not found'); ok(response, 'Course offering retrieved', row); }
+export async function createOffering(request: Request, response: Response): Promise<void> {
+  const parsed = offeringInput.safeParse(request.body); if (!parsed.success) return fail(response, 'Invalid course offering', parsed.error.issues);
+  if (parsed.data.status && parsed.data.status !== 'PLANNED') return fail(response, 'A new offering starts as planned; add sections before opening it');
+  const problem = await offeringProblem(parsed.data); if (problem) return fail(response, problem);
+  if (await CourseOffering.findOne({ where: { courseId: parsed.data.courseId, semesterId: parsed.data.semesterId, offeringPurpose: parsed.data.offeringPurpose ?? 'REGULAR' } })) return conflict(response, 'This course is already offered in the semester for the same purpose');
+  ok(response, 'Course offering created', await CourseOffering.create({ ...parsed.data, createdBy: actorId(request), updatedBy: actorId(request) }), {}, 201);
+}
+export async function updateOffering(request: Request, response: Response): Promise<void> {
+  const row = await CourseOffering.findByPk(paramId(request)); if (!row) return notFound(response, 'Course offering not found');
+  const parsed = offeringInput.partial().safeParse(request.body); if (!parsed.success || !Object.keys(parsed.data).length) return fail(response, 'Invalid course offering', parsed.success ? [] : parsed.error.issues);
+  if (row.status === 'CANCELLED') return conflict(response, 'Cancelled offerings cannot be modified');
+  if (row.status !== 'PLANNED' && (parsed.data.courseId || parsed.data.semesterId || parsed.data.offeringPurpose) && (parsed.data.courseId !== row.courseId || parsed.data.semesterId !== row.semesterId || (parsed.data.offeringPurpose ?? row.offeringPurpose) !== row.offeringPurpose)) return conflict(response, 'Course, semester and purpose can only change while an offering is planned');
+  if (parsed.data.status && !(offeringTransitions[row.status] ?? []).includes(parsed.data.status)) return conflict(response, `Invalid offering status transition from ${row.status} to ${parsed.data.status}`);
+  const sections = await CourseOfferingSection.count({ where: { offeringId: row.id, status: { [Op.ne]: 'CANCELLED' } } });
+  if (parsed.data.status === 'OPEN' && sections === 0) return conflict(response, 'Add at least one section before opening the offering');
+  if (parsed.data.maximumSections && parsed.data.maximumSections < sections) return conflict(response, `The offering already has ${sections} sections`);
+  const merged = offeringInput.safeParse({ ...pickKnown(offeringInput, row.toJSON() as Record<string, unknown>), ...parsed.data }); if (!merged.success) return fail(response, 'Invalid course offering', merged.error.issues);
+  const problem = await offeringProblem(merged.data, row); if (problem) return fail(response, problem);
+  if ((parsed.data.courseId || parsed.data.semesterId || parsed.data.offeringPurpose) && await CourseOffering.findOne({ where: { courseId: merged.data.courseId, semesterId: merged.data.semesterId, offeringPurpose: merged.data.offeringPurpose ?? 'REGULAR', id: { [Op.ne]: row.id } } })) return conflict(response, 'This course is already offered in the semester for the same purpose');
+  await row.update({ ...parsed.data, updatedBy: actorId(request) }); ok(response, 'Course offering updated', row);
+}
+export async function deleteOffering(request: Request, response: Response): Promise<void> {
+  const row = await CourseOffering.findByPk(paramId(request)); if (!row) return notFound(response, 'Course offering not found');
+  if (row.status !== 'PLANNED') return conflict(response, 'Only planned offerings can be deleted; cancel an open offering instead');
+  await sequelize.transaction(async (transaction) => { await CourseOfferingSection.destroy({ where: { offeringId: row.id }, transaction }); await row.destroy({ transaction }); });
+  ok(response, 'Course offering removed', null);
+}
+
+export async function createSection(request: Request, response: Response): Promise<void> {
+  const offering = await CourseOffering.findByPk(paramId(request)); if (!offering) return notFound(response, 'Course offering not found');
+  const parsed = sectionInput.safeParse(request.body); if (!parsed.success) return fail(response, 'Invalid section', parsed.error.issues);
+  if (['CLOSED', 'CANCELLED'].includes(offering.status)) return conflict(response, 'Sections cannot be added to a closed or cancelled offering');
+  const active = await CourseOfferingSection.count({ where: { offeringId: offering.id, status: { [Op.ne]: 'CANCELLED' } } });
+  if (offering.maximumSections && active >= offering.maximumSections) return conflict(response, `The offering is limited to ${offering.maximumSections} sections`);
+  if (await CourseOfferingSection.findOne({ where: { offeringId: offering.id, sectionCode: parsed.data.sectionCode } })) return conflict(response, 'Section code already exists for this offering');
+  ok(response, 'Section created', await CourseOfferingSection.create({ ...parsed.data, offeringId: offering.id }), {}, 201);
+}
+export async function updateSection(request: Request, response: Response): Promise<void> {
+  const row = await CourseOfferingSection.findByPk(paramId(request)); if (!row) return notFound(response, 'Section not found');
+  const parsed = sectionInput.partial().safeParse(request.body); if (!parsed.success || !Object.keys(parsed.data).length) return fail(response, 'Invalid section', parsed.success ? [] : parsed.error.issues);
+  if (parsed.data.sectionCode && await CourseOfferingSection.findOne({ where: { offeringId: row.offeringId, sectionCode: parsed.data.sectionCode, id: { [Op.ne]: row.id } } })) return conflict(response, 'Section code already exists for this offering');
+  await row.update(parsed.data); ok(response, 'Section updated', row);
+}
+export async function deleteSection(request: Request, response: Response): Promise<void> {
+  const row = await CourseOfferingSection.findByPk(paramId(request)); if (!row) return notFound(response, 'Section not found');
+  const offering = await CourseOffering.findByPk(row.offeringId);
+  if (offering && offering.status !== 'PLANNED') return conflict(response, 'Sections of an open offering are cancelled, not deleted');
+  await row.destroy(); ok(response, 'Section removed', null);
+}
+
+/* -------------------------------------------------------------- demand derived from cohorts */
+interface Demand { courseId: number; code: string; name: string; credits: number; cohorts: Array<{ cohortId: number; cohortCode: string; programCode: string; curriculumSemesterNumber: number; classification: string; isMandatory: boolean; electiveGroup: string | null }> }
+
+/**
+ * Works out which courses a regular term needs: for each planned or active cohort the term index counted
+ * from its entry semester gives the curriculum semester the cohort is in, and that semester's courses are
+ * the demand. Summer terms are demand-driven (repeat / remedial) and return no curriculum demand.
+ */
+async function deriveDemand(semester: Semester): Promise<Demand[]> {
+  if (semester.termType !== 'REGULAR') return [];
+  const regular = await Semester.findAll({ where: { termType: 'REGULAR' }, order: [['startDate', 'ASC'], ['id', 'ASC']] });
+  const indexById = new Map(regular.map((item, index) => [item.id, index]));
+  const targetIndex = indexById.get(semester.id); if (targetIndex === undefined) return [];
+  const cohorts = await ProgrammeCohort.findAll({ where: { status: ['PLANNED', 'ACTIVE'], entrySemesterId: { [Op.ne]: null } }, include: [{ model: Program, as: 'program', attributes: ['id', 'code'] }] });
+  const demand = new Map<number, Demand>();
+  for (const cohort of cohorts) {
+    const entryIndex = indexById.get(cohort.entrySemesterId as number); if (entryIndex === undefined || targetIndex < entryIndex) continue;
+    const semesterNumber = cohort.entrySemesterNumber + (targetIndex - entryIndex);
+    const planned = await CurriculumSemester.findOne({ where: { curriculumVersionId: cohort.curriculumVersionId, semesterNumber }, include: [{ model: CurriculumCourse, as: 'courses', include: [{ model: Course, as: 'course' }, { model: CurriculumElectiveGroup, as: 'electiveGroup', required: false }] }] });
+    if (!planned) continue;
+    for (const allocation of (planned.get('courses') as CurriculumCourse[] | undefined) ?? []) {
+      const course = allocation.get('course') as Course; const group = allocation.get('electiveGroup') as CurriculumElectiveGroup | null;
+      const entry = demand.get(course.id) ?? { courseId: course.id, code: course.code, name: course.name, credits: course.creditHours, cohorts: [] };
+      entry.cohorts.push({ cohortId: cohort.id, cohortCode: cohort.code, programCode: (cohort.get('program') as Program).code, curriculumSemesterNumber: semesterNumber, classification: allocation.classification, isMandatory: allocation.isMandatory, electiveGroup: group?.code ?? null });
+      demand.set(course.id, entry);
+    }
+  }
+  return [...demand.values()].sort((a, b) => a.code.localeCompare(b.code));
+}
+export async function offeringSuggestions(request: Request, response: Response): Promise<void> {
+  const semester = await Semester.findByPk(paramId(request)); if (!semester) return notFound(response, 'Semester not found');
+  const demand = await deriveDemand(semester);
+  const existing = new Set((await CourseOffering.findAll({ where: { semesterId: semester.id, offeringPurpose: 'REGULAR' }, attributes: ['courseId'] })).map((row) => row.courseId));
+  ok(response, 'Offering suggestions derived from programme cohorts', demand.map((item) => ({ ...item, alreadyOffered: existing.has(item.courseId) })), { note: semester.termType === 'SUMMER' ? 'Summer terms are demand-driven (repeat, remedial, deficiency); add offerings manually.' : undefined });
+}
+export async function generateOfferings(request: Request, response: Response): Promise<void> {
+  const semester = await Semester.findByPk(paramId(request)); if (!semester) return notFound(response, 'Semester not found');
+  if (semester.termType !== 'REGULAR') return conflict(response, 'Offerings are generated for regular terms only; summer offerings are created on demand');
+  if (['COMPLETED', 'ARCHIVED'].includes(semester.status)) return conflict(response, 'Courses cannot be offered in a completed or archived semester');
+  const demand = await deriveDemand(semester); const created: number[] = []; const skipped: number[] = [];
+  await sequelize.transaction(async (transaction) => {
+    for (const item of demand) {
+      const course = await Course.findOne({ where: { id: item.courseId, isActive: true, status: 'ACTIVE' }, transaction });
+      if (!course || await CourseOffering.findOne({ where: { courseId: item.courseId, semesterId: semester.id, offeringPurpose: 'REGULAR' }, transaction })) { skipped.push(item.courseId); continue; }
+      const row = await CourseOffering.create({ courseId: item.courseId, semesterId: semester.id, offeringPurpose: 'REGULAR', status: 'PLANNED', createdBy: actorId(request), updatedBy: actorId(request) }, { transaction }); created.push(row.id);
+    }
+  });
+  ok(response, `${created.length} planned offerings created`, { created, skippedCourseIds: skipped });
+}

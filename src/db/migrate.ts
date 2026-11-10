@@ -30,6 +30,20 @@ import { up as createAdmissionSelectionAndEnrollment } from './migrations/026-ad
 import { up as enforceDirectAdmissionOnly } from './migrations/027-direct-admission-only.js';
 import { up as createDirectAdmissionLifecycle } from './migrations/028-direct-admission-lifecycle.js';
 import { up as createAdmissionNotifications } from './migrations/029-admission-notifications.js';
+import { up as addEnrollmentRejectionFields } from './migrations/030-enrollment-rejection.js';
+import { up as completeAcademicFoundation } from './migrations/031-academic-foundation-completion.js';
+import { up as createManualApplicantActivation } from './migrations/032-manual-applicant-activation.js';
+import { up as createAcademicStructureFoundation } from './migrations/033-academic-structure-foundation.js';
+import { up as createCourseStructureAndTerms } from './migrations/034-course-structure-and-terms.js';
+import { up as createOfferingsCohortsPathways } from './migrations/035-offerings-cohorts-pathways.js';
+import { up as seedHecReferenceData } from './migrations/036-hec-reference-data.js';
+import { up as createAdmissionApplicantIntake } from './migrations/037-admission-applicant-intake.js';
+import { up as createAdmissionSeatsWaitlist } from './migrations/038-admission-seats-waitlist.js';
+import { up as createAdmissionFeesCore } from './migrations/039-admission-fees-core.js';
+import { up as createAdmissionScholarships } from './migrations/040-admission-scholarships.js';
+import { up as createAdmissionRefundsDeferralsTransfersLetters } from './migrations/041-admission-refunds-deferrals-transfers-letters.js';
+import { up as createStudentIdAndAdmissionRecords } from './migrations/042-student-id-and-admission-records.js';
+import { up as seedAdmissionReferenceData } from './migrations/043-admission-reference-data.js';
 
 const migrations = [
   { name: '001-phase2', run: up },
@@ -61,6 +75,20 @@ const migrations = [
   { name: '027-direct-admission-only', run: enforceDirectAdmissionOnly },
   { name: '028-direct-admission-lifecycle', run: createDirectAdmissionLifecycle },
   { name: '029-admission-notifications', run: createAdmissionNotifications },
+  { name: '030-enrollment-rejection', run: addEnrollmentRejectionFields },
+  { name: '031-academic-foundation-completion', run: completeAcademicFoundation },
+  { name: '032-manual-applicant-activation', run: createManualApplicantActivation },
+  { name: '033-academic-structure-foundation', run: createAcademicStructureFoundation },
+  { name: '034-course-structure-and-terms', run: createCourseStructureAndTerms },
+  { name: '035-offerings-cohorts-pathways', run: createOfferingsCohortsPathways },
+  { name: '036-hec-reference-data', run: seedHecReferenceData },
+  { name: '037-admission-applicant-intake', run: createAdmissionApplicantIntake },
+  { name: '038-admission-seats-waitlist', run: createAdmissionSeatsWaitlist },
+  { name: '039-admission-fees-core', run: createAdmissionFeesCore },
+  { name: '040-admission-scholarships', run: createAdmissionScholarships },
+  { name: '041-admission-refunds-deferrals-transfers-letters', run: createAdmissionRefundsDeferralsTransfersLetters },
+  { name: '042-student-id-and-admission-records', run: createStudentIdAndAdmissionRecords },
+  { name: '043-admission-reference-data', run: seedAdmissionReferenceData },
 ];
 
 export async function runMigrations(): Promise<void> {
