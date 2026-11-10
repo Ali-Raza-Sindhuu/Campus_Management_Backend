@@ -44,6 +44,7 @@ import { up as createAdmissionScholarships } from './migrations/040-admission-sc
 import { up as createAdmissionRefundsDeferralsTransfersLetters } from './migrations/041-admission-refunds-deferrals-transfers-letters.js';
 import { up as createStudentIdAndAdmissionRecords } from './migrations/042-student-id-and-admission-records.js';
 import { up as seedAdmissionReferenceData } from './migrations/043-admission-reference-data.js';
+import { up as createStudentCourseRegistrationAndProgression } from './migrations/044-student-course-registration-and-progression.js';
 
 const migrations = [
   { name: '001-phase2', run: up },
@@ -89,6 +90,7 @@ const migrations = [
   { name: '041-admission-refunds-deferrals-transfers-letters', run: createAdmissionRefundsDeferralsTransfersLetters },
   { name: '042-student-id-and-admission-records', run: createStudentIdAndAdmissionRecords },
   { name: '043-admission-reference-data', run: seedAdmissionReferenceData },
+  { name: '044-student-course-registration-and-progression', run: createStudentCourseRegistrationAndProgression },
 ];
 
 export async function runMigrations(): Promise<void> {

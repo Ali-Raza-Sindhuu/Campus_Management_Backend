@@ -433,7 +433,7 @@ export async function uploadDocument(request: Request, response: Response): Prom
     return;
   }
   const documentType = z.string().trim().min(1).max(80).safeParse(request.body.documentType ?? 'ADDITIONAL');
-  const allowedDocumentTypes = new Set(['PHOTOGRAPH', 'SIGNATURE', 'CNIC', 'GUARDIAN_CNIC', 'MATRIC_CERTIFICATE', 'MATRIC_TRANSCRIPT', 'INTERMEDIATE_CERTIFICATE', 'INTERMEDIATE_TRANSCRIPT', 'PREVIOUS_DEGREE', 'ADDITIONAL']);
+  const allowedDocumentTypes = new Set(['PHOTOGRAPH', 'SIGNATURE', 'IDENTITY', 'CNIC', 'GUARDIAN_CNIC', 'MATRIC_CERTIFICATE', 'MATRIC_TRANSCRIPT', 'INTERMEDIATE_CERTIFICATE', 'INTERMEDIATE_TRANSCRIPT', 'PREVIOUS_DEGREE', 'ADDITIONAL']);
   if (!documentType.success || !allowedDocumentTypes.has(documentType.data)) {
     response.status(400).json({ success: false, message: 'Invalid document type', errors: [] });
     return;

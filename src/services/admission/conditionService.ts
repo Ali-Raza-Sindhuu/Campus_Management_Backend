@@ -38,15 +38,15 @@ export async function syncConditions(applicationId: number, actorId: number | nu
 export async function autoResolveFromInternational(applicationId: number, details: Row | null, classesStartDate: string | null, transaction?: Transaction): Promise<void> {
   if (!details) return;
   const open = await AdmissionCondition.findAll({ where: { applicationId, status: { [Op.in]: ['PENDING', 'SUBMITTED'] } }, transaction });
-  const verified = (type: string, ok: boolean, _note: string) => open.filter((row) => row.conditionType === type && ok);
+  const verified = (type: string, ok: boolean) => open.filter((row) => row.conditionType === type && ok);
   const targets: Array<[Row[], string]> = [
-    [verified('EQUIVALENCE_CERTIFICATE', details.equivalenceStatus === 'VERIFIED', 'Equivalence verified'), 'Equivalence certificate verified'],
-    [verified('HEC_NOC', details.hecNocStatus === 'ISSUED', 'HEC NOC issued'), 'HEC NOC issued'],
-    [verified('EMBASSY_NOC', details.embassyNocStatus === 'ISSUED', 'Embassy NOC issued'), 'Embassy NOC issued'],
-    [verified('VISA', details.visaStatus === 'ISSUED' && Boolean(details.visaExpiryDate) && (!classesStartDate || String(details.visaExpiryDate) >= classesStartDate), 'Visa issued'), 'Visa issued and valid at the start of classes'],
-    [verified('MEDICAL_CLEARANCE', details.medicalClearanceStatus === 'VERIFIED', 'Medical verified'), 'Medical clearance verified'],
-    [verified('SIGNED_UNDERTAKING', Boolean(details.undertakingSignedAt), 'Undertaking signed'), 'Undertaking signed'],
-    [verified('ENGLISH_PROFICIENCY', details.englishTestType === 'EXEMPT' && Boolean(details.englishExemptionReason), 'English exempt'), 'English proficiency exemption recorded'],
+    [verified('EQUIVALENCE_CERTIFICATE', details.equivalenceStatus === 'VERIFIED'), 'Equivalence certificate verified'],
+    [verified('HEC_NOC', details.hecNocStatus === 'ISSUED'), 'HEC NOC issued'],
+    [verified('EMBASSY_NOC', details.embassyNocStatus === 'ISSUED'), 'Embassy NOC issued'],
+    [verified('VISA', details.visaStatus === 'ISSUED' && Boolean(details.visaExpiryDate) && (!classesStartDate || String(details.visaExpiryDate) >= classesStartDate)), 'Visa issued and valid at the start of classes'],
+    [verified('MEDICAL_CLEARANCE', details.medicalClearanceStatus === 'VERIFIED'), 'Medical clearance verified'],
+    [verified('SIGNED_UNDERTAKING', Boolean(details.undertakingSignedAt)), 'Undertaking signed'],
+    [verified('ENGLISH_PROFICIENCY', details.englishTestType === 'EXEMPT' && Boolean(details.englishExemptionReason)), 'English proficiency exemption recorded'],
   ];
   for (const [rows, note] of targets) for (const row of rows) await row.update({ status: 'VERIFIED', resolvedAt: new Date(), resolutionNotes: `Auto-verified from applicant details: ${note}` }, { transaction });
 }

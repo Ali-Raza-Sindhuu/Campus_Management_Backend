@@ -13,6 +13,7 @@ import admissionManagementRoutes from './routes/admissionManagementRoutes.js';
 import admissionConfigRoutes from './routes/admissionConfigRoutes.js';
 import admissionWorkflowRoutes from './routes/admissionWorkflowRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
+import courseRegistrationRoutes from './routes/courseRegistrationRoutes.js';
 
 const app = express();
 
@@ -79,6 +80,8 @@ app.use('/api/v1', admissionWorkflowRoutes);
 app.use('/api/v1', admissionManagementRoutes);
 app.use('/api/v1', admissionRoutes);
 app.use('/api/v1', adminRoutes);
+app.use('/api/v1', courseRegistrationRoutes);
+
 app.use('/api', authRoutes);
 app.use('/api', academicRoutes);
 app.use('/api', admissionConfigRoutes);
@@ -86,6 +89,7 @@ app.use('/api', admissionWorkflowRoutes);
 app.use('/api', admissionManagementRoutes);
 app.use('/api', admissionRoutes);
 app.use('/api', adminRoutes);
+app.use('/api', courseRegistrationRoutes);
 
 app.use((_request, response) => {
   response.status(404).json({ success: false, message: 'Route not found' });

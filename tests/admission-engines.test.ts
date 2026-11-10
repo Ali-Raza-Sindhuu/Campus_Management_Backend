@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import { it } from 'vitest';
 import { computeAssessment, computeLateFee, splitIntoChallans, type StructureItem } from '../src/services/admission/feeEngine.js';
 import { calculateRefund, schedulePercent, type RefundPolicyFacts, type PaidLine } from '../src/services/admission/refundEngine.js';
 import { checkStacking, evaluateEligibility, meritAwardPercent, requiredAuthority, type SchemeFacts } from '../src/services/admission/scholarshipEngine.js';
@@ -7,7 +8,7 @@ import { evaluateGates, generateConditions, passportProblem, ageOn, type GateFac
 import { allocate, fromMinor, toMinor } from '../src/services/admission/money.js';
 
 let count = 0;
-const test = (name: string, fn: () => void): void => { fn(); count += 1; console.log(`ok - ${name}`); };
+const test = (name: string, fn: () => void): void => { it(name, fn); count += 1; };
 
 /* ---------------------------------------------------------------- money */
 test('money: minor units avoid float drift', () => { assert.equal(toMinor(0.1 + 0.2), 30); assert.equal(fromMinor(toMinor(1234.565)), 1234.57); assert.deepEqual(allocate(100, [1, 1, 1]), [33, 33, 34]); });

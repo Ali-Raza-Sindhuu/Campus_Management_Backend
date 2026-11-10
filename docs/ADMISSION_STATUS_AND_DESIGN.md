@@ -1,6 +1,6 @@
 # Admission backend: status and design
 
-State reviewed 10 November 2026. The data model, rules engines and most business services are in place. A partial HTTP layer, refund preview/request service, admission flow orchestration, and hooks into the existing offer/enrollment controllers have since been added. The full endpoint contract in `CODEX_1_BACKEND_ADMISSION.md` is **not yet implemented**. See `ADMISSION_API.md` for implemented routes and explicit gaps.
+State reviewed 10 November 2026. The data model, rules engines and admission HTTP layer are in place, including configuration, fees, scholarships, seats, waitlists, refunds, deferrals, credit transfer, letters, records, reports, and maintenance routes. Database-backed end-to-end verification remains outstanding. See `ADMISSION_API.md` for the route summary and known limitations.
 
 ## What the system did before
 
@@ -44,8 +44,8 @@ Seeded reference data: 12 fee heads, a default refund policy, a default student 
 ## Not verified / not built
 
 * The DB-backed services, including the newly added `refundService` and `flowService`, have not been exercised through database-backed HTTP tests.
-* `admissionManagementRoutes.ts` currently includes gate checks, duplicate detection, condition retrieval/sync, seat lookup, refund preview, applicant condition/refund retrieval, international detail retrieval, and applicant withdrawal request creation. Configuration CRUD, fee/payment operations, scholarship review, withdrawal/refund decisions and payout, deferral, credit transfer, letters/records, reports, and many other contract routes remain unimplemented.
-* Flow hooks cover offer preparation, assessment creation after acceptance when a fee structure is found, one-acceptance-per-applicant offer closure, releasing seats and waitlist promotion, student number/admission record creation, and a basic maintenance routine. Enrollment cohort assignment, the complete maintenance workflow/scheduler, and the full notification event set remain incomplete.
+* `admissionManagementRoutes.ts` contains the applicant-safe read/request endpoints. `admissionConfigRoutes.ts` and `admissionWorkflowRoutes.ts` provide configuration, fee/payment, scholarship, withdrawal/refund, deferral, credit-transfer, letters/records, reports, and maintenance operations.
+* Flow hooks cover offer preparation, assessment creation after acceptance when a fee structure is found, one-acceptance-per-applicant offer closure, releasing seats and waitlist promotion, student number/admission record creation, and maintenance. Cohort assignment, scheduler wiring, and some notification events remain incomplete.
 * The legacy-flow compatibility requirement has not been verified by an HTTP E2E run. New gates are guarded by `strict_admission_controls` in the added service paths.
 * No card/online payment gateway exists; `ONLINE_GATEWAY` is a placeholder method.
 * `students_user.account_status` is a `VARCHAR(30)` in the checked-in model/migration rather than a constrained enum; allowed lifecycle values still need university confirmation before implementing withdrawal deactivation.

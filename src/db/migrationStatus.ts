@@ -3,7 +3,52 @@ import { sequelize } from './connection.js';
 import { connectDatabase, disconnectDatabase } from './connection.js';
 import '../models/index.js';
 
-const migrationNames = ['001-phase2', '002-auth-sessions', '003-domain-account-foundation', '004-admission-schema', '005-document-reviewer', '006-admission-wizard-fields', '007-admission-requirements-and-payment-review', '008-manual-admissions', '009-manual-document-audit', '010-database-test-registry', '011-admission-accounts', '012-admission-application-ownership', '013-academic-units', '014-department-academic-unit', '015-degree-types', '016-degree-degree-type', '017-academic-years', '018-semesters', '019-academic-calendar-events', '020-course-catalogue', '021-course-catalogue-indexes', '022-curriculum-management', '023-grading-and-academic-policies', '024-programme-requirements', '025-program-admission-pathway', '026-admission-selection-and-enrollment', '027-direct-admission-only', '028-direct-admission-lifecycle', '029-admission-notifications', '030-enrollment-rejection', '031-academic-foundation-completion', '032-manual-applicant-activation'];
+const migrationNames = [
+  '001-phase2',
+  '002-auth-sessions',
+  '003-domain-account-foundation',
+  '004-admission-schema',
+  '005-document-reviewer',
+  '006-admission-wizard-fields',
+  '007-admission-requirements-and-payment-review',
+  '008-manual-admissions',
+  '009-manual-document-audit',
+  '010-database-test-registry',
+  '011-admission-accounts',
+  '012-admission-application-ownership',
+  '013-academic-units',
+  '014-department-academic-unit',
+  '015-degree-types',
+  '016-degree-degree-type',
+  '017-academic-years',
+  '018-semesters',
+  '019-academic-calendar-events',
+  '020-course-catalogue',
+  '021-course-catalogue-indexes',
+  '022-curriculum-management',
+  '023-grading-and-academic-policies',
+  '024-programme-requirements',
+  '025-program-admission-pathway',
+  '026-admission-selection-and-enrollment',
+  '027-direct-admission-only',
+  '028-direct-admission-lifecycle',
+  '029-admission-notifications',
+  '030-enrollment-rejection',
+  '031-academic-foundation-completion',
+  '032-manual-applicant-activation',
+  '033-academic-structure-foundation',
+  '034-course-structure-and-terms',
+  '035-offerings-cohorts-pathways',
+  '036-hec-reference-data',
+  '037-admission-applicant-intake',
+  '038-admission-seats-waitlist',
+  '039-admission-fees-core',
+  '040-admission-scholarships',
+  '041-admission-refunds-deferrals-transfers-letters',
+  '042-student-id-and-admission-records',
+  '043-admission-reference-data',
+  '044-student-course-registration-and-progression',
+];
 
 try {
   await connectDatabase();
