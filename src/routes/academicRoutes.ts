@@ -1,15 +1,158 @@
 import { Router } from 'express';
-import { adminAcademicUnits, adminDegreeTypes, adminDegrees, adminDepartments, adminPrograms, adminSessions, createAcademicUnit, createDegreeType, createDegree, createDepartment, createProgram, createSession, createSessionProgram, getAcademicUnit, publicDegrees, publicDepartments, publicPrograms, publicSessionPrograms, publicSessions, updateAcademicUnit, updateDegreeType, updateDegree, updateDepartment, updateProgram, updateSession, updateSessionProgram } from '../controllers/academicController.js';
-import { adminAcademicYears, adminCalendarEvents, adminSemesters, createAcademicYear, createCalendarEvent, createSemester, deleteAcademicYear, getAcademicYear, getCalendarEvent, getSemester, publicCalendarEvents, updateAcademicYear, updateCalendarEvent, updateSemester } from '../controllers/academicCalendarController.js';
+import {
+  adminAcademicUnits,
+  adminDegreeTypes,
+  adminDegrees,
+  adminDepartments,
+  adminPrograms,
+  adminSessions,
+  adminSessionPrograms,
+  createAcademicUnit,
+  createDegreeType,
+  createDegree,
+  createDepartment,
+  createProgram,
+  createSession,
+  createSessionProgram,
+  getAcademicUnit,
+  publicDegrees,
+  publicDepartments,
+  publicPrograms,
+  publicSessionPrograms,
+  publicSessions,
+  updateAcademicUnit,
+  updateDegreeType,
+  updateDegree,
+  updateDepartment,
+  updateProgram,
+  updateSession,
+  updateSessionProgram,
+} from '../controllers/academicController.js';
+import {
+  adminAcademicYears,
+  adminCalendarEvents,
+  adminSemesters,
+  createAcademicYear,
+  createCalendarEvent,
+  createSemester,
+  deleteAcademicYear,
+  getAcademicYear,
+  getCalendarEvent,
+  getSemester,
+  publicCalendarEvents,
+  updateAcademicYear,
+  updateCalendarEvent,
+  updateSemester,
+} from '../controllers/academicCalendarController.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
-import { adminCourseCategories, adminCourses, createCourse, createCourseCategory, createCorequisite, createEquivalency, createPrerequisite, deleteCorequisite, deleteEquivalency, deletePrerequisite, getCourse, updateCourse, updateCourseCategory } from '../controllers/courseController.js';
-import { approveVersion, createCurriculum, createCurriculumCourse, createCurriculumSemester, createElectiveGroup, createVersion, deleteCurriculumCourse, deleteCurriculumSemester, deleteElectiveGroup, getCurriculum, getVersion, listCurricula, listVersions, publishVersion, rejectVersion, submitVersion, updateCurriculum, updateCurriculumCourse, updateCurriculumSemester, updateElectiveGroup, updateVersion, cloneVersion, validateCurriculumVersion } from '../controllers/curriculumController.js';
-import { approveGradingVersion, approvePolicyVersion, createGradeScale, createGradingSystem, createGradingVersion, createPolicy, createPolicyVersion, deleteGradeScale, getGradingSystem, getGradingVersion, getPolicy, getPolicyVersion, listGradingSystems, listGradingVersions, listPolicies, listPolicyVersions, rejectVersion as rejectGradingOrPolicyVersion, submitGradingVersion, submitPolicyVersion, updateGradeScale, updateGradingSystem, updatePolicy, publishGradingVersion, publishPolicyVersion } from '../controllers/gradingPolicyController.js';
+import {
+  adminCourseCategories,
+  adminCourses,
+  createCourse,
+  createCourseCategory,
+  createCorequisite,
+  createEquivalency,
+  createPrerequisite,
+  deleteCorequisite,
+  deleteEquivalency,
+  deletePrerequisite,
+  getCourse,
+  updateCourse,
+  updateCourseCategory,
+} from '../controllers/courseController.js';
+import {
+  approveVersion,
+  createCurriculum,
+  createCurriculumCourse,
+  createCurriculumSemester,
+  createElectiveGroup,
+  createVersion,
+  deleteCurriculumCourse,
+  deleteCurriculumSemester,
+  deleteElectiveGroup,
+  getCurriculum,
+  getVersion,
+  listCurricula,
+  listVersions,
+  publishVersion,
+  rejectVersion,
+  submitVersion,
+  updateCurriculum,
+  updateCurriculumCourse,
+  updateCurriculumSemester,
+  updateElectiveGroup,
+  updateVersion,
+  cloneVersion,
+  validateCurriculumVersion,
+} from '../controllers/curriculumController.js';
+import {
+  approveGradingVersion,
+  approvePolicyVersion,
+  createGradeScale,
+  createGradingSystem,
+  createGradingVersion,
+  createPolicy,
+  createPolicyVersion,
+  deleteGradeScale,
+  getGradingSystem,
+  getGradingVersion,
+  getPolicy,
+  getPolicyVersion,
+  listGradingSystems,
+  listGradingVersions,
+  listPolicies,
+  listPolicyVersions,
+  rejectVersion as rejectGradingOrPolicyVersion,
+  submitGradingVersion,
+  submitPolicyVersion,
+  updateGradeScale,
+  updateGradingSystem,
+  updatePolicy,
+  publishGradingVersion,
+  publishPolicyVersion,
+} from '../controllers/gradingPolicyController.js';
 
-import { academicStructureOverview, createCohort, createPathway, createStructureRule, deletePathway, getCohort, getStructureRule, listCohorts, listPathways, listStructureRules, updateCohort, updatePathway, updateStructureRule } from '../controllers/academicStructureController.js';
-import { createOffering, createSection, deleteOffering, deleteSection, generateOfferings, getOffering, listOfferings, offeringSuggestions, updateOffering, updateSection } from '../controllers/courseOfferingController.js';
-import { archiveRequirement, createRequirement, deleteRequirement, listRequirements, publishRequirement, updateRequirement, validateRequirements } from '../controllers/programmeRequirementController.js';
-import { adminCourseOutline, publicCourseOutline, versionHecCompliance } from '../controllers/courseOutlineController.js';
+import {
+  academicStructureOverview,
+  createCohort,
+  createPathway,
+  createStructureRule,
+  deletePathway,
+  getCohort,
+  getStructureRule,
+  listCohorts,
+  listPathways,
+  listStructureRules,
+  updateCohort,
+  updatePathway,
+  updateStructureRule,
+} from '../controllers/academicStructureController.js';
+import {
+  createOffering,
+  createSection,
+  deleteOffering,
+  deleteSection,
+  generateOfferings,
+  getOffering,
+  listOfferings,
+  offeringSuggestions,
+  updateOffering,
+  updateSection,
+} from '../controllers/courseOfferingController.js';
+import {
+  archiveRequirement,
+  createRequirement,
+  deleteRequirement,
+  listRequirements,
+  publishRequirement,
+  updateRequirement,
+  validateRequirements,
+} from '../controllers/programmeRequirementController.js';
+import {
+  adminCourseOutline,
+  publicCourseOutline,
+  versionHecCompliance,
+} from '../controllers/courseOutlineController.js';
 
 const router = Router();
 router.get('/public/departments', publicDepartments);
@@ -105,11 +248,16 @@ router.post('/admin/departments', ...admin, createDepartment);
 router.post('/admin/degrees', ...admin, createDegree);
 router.post('/admin/programs', ...admin, createProgram);
 router.post('/admin/admission-sessions', ...admin, createSession);
-router.post('/admin/admission-sessions/:sessionId/programs/:programId', ...admin, createSessionProgram);
+router.post(
+  '/admin/admission-sessions/:sessionId/programs/:programId',
+  ...admin,
+  createSessionProgram
+);
 router.get('/admin/departments', ...admin, adminDepartments);
 router.get('/admin/degrees', ...admin, adminDegrees);
 router.get('/admin/programs', ...admin, adminPrograms);
 router.get('/admin/admission-sessions', ...admin, adminSessions);
+router.get('/admin/admission-sessions/:sessionId/programs', ...admin, adminSessionPrograms);
 router.patch('/admin/departments/:id', ...admin, updateDepartment);
 router.patch('/admin/degrees/:id', ...admin, updateDegree);
 router.patch('/admin/programs/:id', ...admin, updateProgram);
