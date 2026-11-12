@@ -14,6 +14,7 @@ import admissionConfigRoutes from './routes/admissionConfigRoutes.js';
 import admissionWorkflowRoutes from './routes/admissionWorkflowRoutes.js';
 import adminRoutes from './routes/adminRoutes.js';
 import courseRegistrationRoutes from './routes/courseRegistrationRoutes.js';
+import hrRoutes from './routes/hrRoutes.js';
 
 const app = express();
 
@@ -73,6 +74,7 @@ app.get('/api/v1/health/ready', (_request, response) => {
   });
 });
 
+app.use('/api/v1', hrRoutes);
 app.use('/api/v1', authRoutes);
 app.use('/api/v1', academicRoutes);
 app.use('/api/v1', admissionConfigRoutes);
@@ -82,6 +84,7 @@ app.use('/api/v1', admissionRoutes);
 app.use('/api/v1', adminRoutes);
 app.use('/api/v1', courseRegistrationRoutes);
 
+app.use('/api', hrRoutes);
 app.use('/api', authRoutes);
 app.use('/api', academicRoutes);
 app.use('/api', admissionConfigRoutes);

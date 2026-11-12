@@ -1,0 +1,87 @@
+import { QueryTypes, type Transaction } from 'sequelize';
+import { sequelize } from '../../db/connection.js';
+import { HrPosition, OrgOffice } from '../../models/hr/foundation.js';
+import { HrError } from './hrErrors.js';
+
+/** Returns how many active appointments exist for a position. Returns 0 until section 4 creates the table. */
+export async function getFilledCount(positionId: number, transaction?: Transaction): Promise<number> {
+  const exists = await sequelize.getQueryInterface().tableExists('hr_appointments');
+  if (!exists) return 0;
+  const [row] = await sequelize.query<{ n: number }>(
+    "SELECT COUNT(*) AS n FROM hr_appointments WHERE position_id = :id AND status IN ('ACTIVE','APPROVED','PENDING_APPROVAL')",
+    { replacements: { id: positionId }, type: QueryTypes.SELECT, transaction },
+  );
+  return Number(row?.n ?? 0);
+}
+
+export async function checkGradeInUse(gradeId: number): Promise<void> {
+  const [inDes] = await sequelize.query<{ n: number }>('SELECT COUNT(*) AS n FROM hr_designations WHERE default_grade_id = :id', { replacements: { id: gradeId }, type: QueryTypes.SELECT });
+  if (Number(inDes?.n) > 0) throw new HrError('Grade is in use by one or more designations', 409);
+  const [inPos] = await sequelize.query<{ n: number }>('SELECT COUNT(*) AS n FROM hr_positions WHERE grade_id = :id', { replacements: { id: gradeId }, type: QueryTypes.SELECT });
+  if (Number(inPos?.n) > 0) throw new HrError('Grade is in use by one or more positions', 409);
+  const empTableExists = await sequelize.getQueryInterface().tableExists('hr_appointments');
+  if (empTableExists) {
+    const [inApt] = await sequelize.query<{ n: number }>('SELECT COUNT(*) AS n FROM hr_appointments WHERE grade_id = :id AND status NOT IN (\'CANCELLED\',\'ENDED\')', { replacements: { id: gradeId }, type: QueryTypes.SELECT });
+    if (Number(inApt?.n) > 0) throw new HrError('Grade is referenced by active appointments', 409);
+  }
+}
+
+export async function checkDesignationInUse(designationId: number): Promise<void> {
+  const [inPos] = await sequelize.query<{ n: number }>('SELECT COUNT(*) AS n FROM hr_positions WHERE designation_id = :id', { replacements: { id: designationId }, type: QueryTypes.SELECT });
+  if (Number(inPos?.n) > 0) throw new HrError('Designation is in use by one or more positions', 409);
+  const empTableExists = await sequelize.getQueryInterface().tableExists('hr_appointments');
+  if (empTableExists) {
+    const [inApt] = await sequelize.query<{ n: number }>('SELECT COUNT(*) AS n FROM hr_appointments WHERE designation_id = :id AND status NOT IN (\'CANCELLED\',\'ENDED\')', { replacements: { id: designationId }, type: QueryTypes.SELECT });
+    if (Number(inApt?.n) > 0) throw new HrError('Designation is referenced by active appointments', 409);
+  }
+}
+
+export async function checkOfficeInUse(officeId: number): Promise<void> {
+  const [inPos] = await sequelize.query<{ n: number }>('SELECT COUNT(*) AS n FROM hr_positions WHERE office_id = :id', { replacements: { id: officeId }, type: QueryTypes.SELECT });
+  if (Number(inPos?.n) > 0) throw new HrError('Office is in use by one or more positions', 409);
+  const empTableExists = await sequelize.getQueryInterface().tableExists('hr_employees');
+  if (empTableExists) {
+    const [inEmp] = await sequelize.query<{ n: number }>('SELECT COUNT(*) AS n FROM hr_employees WHERE primary_office_id = :id AND status NOT IN (\'SEPARATED\',\'RETIRED\',\'ARCHIVED\')', { replacements: { id: officeId }, type: QueryTypes.SELECT });
+    if (Number(inEmp?.n) > 0) throw new HrError('Office has active employees assigned to it', 409);
+  }
+}
+
+export async function validatePositionOwner(position: { departmentId?: number | null; academicUnitId?: number | null; officeId?: number | null }): Promise<void> {
+  if (!position.departmentId && !position.academicUnitId && !position.officeId) {
+    throw new HrError('A position must belong to at least one of: department, academic unit, or office', 400);
+  }
+}
+
+export async function getOrgTree(): Promise<unknown> {
+  const [units] = await Promise.all([
+    sequelize.query<{ id: number; name: string; code: string; parent_id: number | null }>(
+      'SELECT id, name, code, parent_id FROM academic_units ORDER BY name',
+      { type: QueryTypes.SELECT },
+    ).catch(() => []),
+  ]);
+  const [departments] = await Promise.all([
+    sequelize.query<{ id: number; name: string; code: string; academic_unit_id: number | null }>(
+      'SELECT id, name, code, academic_unit_id FROM departments ORDER BY name',
+      { type: QueryTypes.SELECT },
+    ).catch(() => []),
+  ]);
+  const offices = await OrgOffice.findAll({ where: { isActive: true }, order: [['name', 'ASC']] });
+  const positions = await HrPosition.findAll({ where: { status: 'APPROVED' }, order: [['code', 'ASC']] });
+  const filled: Record<number, number> = {};
+  for (const pos of positions) {
+    filled[pos.id as number] = await getFilledCount(pos.id as number);
+  }
+  const positionsByDept: Record<number, unknown[]> = {};
+  const positionsByUnit: Record<number, unknown[]> = {};
+  const positionsByOffice: Record<number, unknown[]> = {};
+  for (const pos of positions) {
+    const p = { ...pos.toJSON(), filledCount: filled[pos.id as number] };
+    if (pos.departmentId) { (positionsByDept[pos.departmentId as number] ??= []).push(p); }
+    if (pos.academicUnitId) { (positionsByUnit[pos.academicUnitId as number] ??= []).push(p); }
+    if (pos.officeId) { (positionsByOffice[pos.officeId as number] ??= []).push(p); }
+  }
+  const deptList = departments.map((d) => ({ ...d, positions: positionsByDept[d.id] ?? [] }));
+  const unitList = units.map((u) => ({ ...u, departments: deptList.filter((d) => d.academic_unit_id === u.id), positions: positionsByUnit[u.id] ?? [] }));
+  const officeList = offices.map((o) => ({ ...o.toJSON(), positions: positionsByOffice[o.id as number] ?? [] }));
+  return { academicUnits: unitList, standaloneOffices: officeList };
+}
