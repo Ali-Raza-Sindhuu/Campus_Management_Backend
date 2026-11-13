@@ -35,5 +35,5 @@
     "src/services/**/*.ts",
     "src/types/**/*.d.ts"
   ],
-  "exclude": ["node_modules", "dist", "tests", "src/src", "src/features", "src/pages", "src/components", "src/layouts", "src/store", "src/data", "src/assets", "src/hooks", "src/main.tsx", "src/App.tsx", "src/index.css"]
+  "exclude": ["node_modules", "dist", "tests"]
 }

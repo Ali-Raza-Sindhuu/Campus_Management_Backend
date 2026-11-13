@@ -66,16 +66,13 @@ export async function releaseSeat(applicationId: number, reason: string, transac
   return { offeringId: row.programAdmissionSessionId, quotaCode: row.quotaCode };
 }
 
-/** Appends an application to the waitlist; rank is by merit score (higher first), then by time. */
+/** Appends an application to an explicitly enabled operational queue in first-come order. */
 export async function addToWaitlist(input: { applicationId: number; offeringId: number; quotaCode: string; meritScore: number | null; addedBy: number | null; remarks?: string; transaction: Transaction }): Promise<Row> {
   const { transaction } = input;
   const existing = await AdmissionWaitlistEntry.findOne({ where: { applicationId: input.applicationId }, transaction, lock: transaction.LOCK.UPDATE });
   if (existing && existing.status === 'ACTIVE') return existing;
   const active = await AdmissionWaitlistEntry.findAll({ where: { programAdmissionSessionId: input.offeringId, quotaCode: input.quotaCode, status: 'ACTIVE' }, order: [['rankPosition', 'ASC']], transaction });
-  const score = input.meritScore ?? -1;
-  const insertAt = active.findIndex((entry) => (entry.meritScore == null ? -1 : Number(entry.meritScore)) < score);
-  const position = insertAt === -1 ? active.length + 1 : active[insertAt].rankPosition;
-  for (const entry of active.filter((item) => item.rankPosition >= position)) await entry.update({ rankPosition: entry.rankPosition + 1 }, { transaction });
+  const position = active.length + 1;
   const values = { applicationId: input.applicationId, programAdmissionSessionId: input.offeringId, quotaCode: input.quotaCode, rankPosition: position, meritScore: input.meritScore, status: 'ACTIVE', addedBy: input.addedBy, promotedOfferId: null, remarks: input.remarks ?? null };
   if (existing) { await existing.update(values, { transaction }); return existing; }
   return AdmissionWaitlistEntry.create(values, { transaction });

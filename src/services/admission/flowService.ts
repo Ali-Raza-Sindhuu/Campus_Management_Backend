@@ -10,6 +10,7 @@ import { issueAssessment } from './feeService.js';
 import { issueLetter } from './letterService.js';
 import { confirmSeat, holdSeat, nextWaitlisted, releaseSeat, removeFromWaitlist } from './seatService.js';
 import { generateStudentNumber } from './studentIdService.js';
+import { assignAcademicGrouping } from './academicHandoverService.js';
 
 export async function beforeOfferIssue(input: { applicationId: number; offerId?: number | null; expiresAt?: Date | null; actorId: number | null; transaction: Transaction }): Promise<{ expiresAt: Date; conditions: Row[]; letter: Row | null }> {
   const initial = await evaluateApplicationGate(input.applicationId, 'OFFER', input.transaction);
@@ -114,6 +115,7 @@ export async function finalizeEnrollment(input: { applicationId: number; enrollm
   const issuedAssessment = await (await import('../../models/admissionManagement.js')).FeeAssessment.findOne({ where: { applicationId: input.applicationId, status: 'ISSUED' }, order: [['version', 'DESC']], transaction: input.transaction });
   const application = gate.context.application;
   const record = await StudentAdmissionRecord.create({ studentUserId: input.student.userId, applicationId: input.applicationId, enrollmentId: input.enrollment.id, studentNumber, programId: gate.context.program.id, departmentId: gate.context.program.departmentId, degreeId: gate.context.program.degreeId, curriculumVersionId: gate.context.offering.get('curriculumVersionId') ?? null, cohortId: null, admissionSessionId: gate.context.session.id, entrySemesterId: gate.context.session.intakeSemesterId ?? null, entrySemesterNumber: application.entrySemesterNumber ?? 1, applicantType: application.applicantType, admissionCategory: application.admissionCategory, quotaCode: allocation?.quotaCode ?? null, feeAssessmentId: issuedAssessment?.id ?? null, scholarshipAwardIds: [], admissionDate: new Date().toISOString().slice(0, 10), status: 'ADMITTED' }, { transaction: input.transaction });
+  await assignAcademicGrouping({ record, enrollmentId: input.enrollment.id, actorId: input.actorId, transaction: input.transaction });
   const awards = await ScholarshipAward.findAll({ where: { applicationId: input.applicationId, status: { [Op.in]: ['PENDING_ACCEPTANCE', 'ACTIVE'] } }, transaction: input.transaction });
   for (const award of awards) await award.update({ studentUserId: input.student.userId, status: 'ACTIVE' }, { transaction: input.transaction });
   await record.update({ scholarshipAwardIds: awards.map((award) => award.id) }, { transaction: input.transaction });

@@ -45,6 +45,15 @@ import { up as createAdmissionRefundsDeferralsTransfersLetters } from './migrati
 import { up as createStudentIdAndAdmissionRecords } from './migrations/042-student-id-and-admission-records.js';
 import { up as seedAdmissionReferenceData } from './migrations/043-admission-reference-data.js';
 import { up as createStudentCourseRegistrationAndProgression } from './migrations/044-student-course-registration-and-progression.js';
+import { up as alignAdmissionPolicy } from './migrations/045-admission-policy-alignment.js';
+import { up as createAdmissionFineLedger } from './migrations/046-admission-fine-ledger.js';
+import { up as createAdmissionEmailOutbox } from './migrations/047-admission-email-outbox.js';
+import { up as addStudentUniversityEmail } from './migrations/048-student-university-email.js';
+import { up as createAdmissionAcademicHandover } from './migrations/049-admission-academic-handover.js';
+import { up as completeAcademicStructure } from './migrations/050-academic-structure-completion.js';
+import { up as completeCurriculumCourseManagement } from './migrations/051-curriculum-course-management-completion.js';
+import { up as createStudentAcademicManagement } from './migrations/052-student-academic-management.js';
+import { up as addStudentAcademicSchedule } from './migrations/053-student-academic-schedule.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -92,6 +101,15 @@ const migrations = [
   { name: '042-student-id-and-admission-records', run: createStudentIdAndAdmissionRecords },
   { name: '043-admission-reference-data', run: seedAdmissionReferenceData },
   { name: '044-student-course-registration-and-progression', run: createStudentCourseRegistrationAndProgression },
+  { name: '045-admission-policy-alignment', run: alignAdmissionPolicy },
+  { name: '046-admission-fine-ledger', run: createAdmissionFineLedger },
+  { name: '047-admission-email-outbox', run: createAdmissionEmailOutbox },
+  { name: '048-student-university-email', run: addStudentUniversityEmail },
+  { name: '049-admission-academic-handover', run: createAdmissionAcademicHandover },
+  { name: '050-academic-structure-completion', run: completeAcademicStructure },
+  { name: '051-curriculum-course-management-completion', run: completeCurriculumCourseManagement },
+  { name: '052-student-academic-management', run: createStudentAcademicManagement },
+  { name: '053-student-academic-schedule', run: addStudentAcademicSchedule },
   ...hrMigrations,
 ];
 

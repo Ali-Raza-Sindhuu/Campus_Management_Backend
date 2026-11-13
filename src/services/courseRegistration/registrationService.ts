@@ -1,6 +1,6 @@
 import { Op, type Transaction } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
-import { Course, CourseCorequisite, CourseEquivalency, CoursePrerequisite, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, Program, Semester, User } from '../../models/index.js';
+import { AcademicPolicy, AcademicPolicyVersion, Course, CourseCorequisite, CourseEquivalency, CoursePrerequisite, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, Program, Semester, User } from '../../models/index.js';
 import { CourseOffering, CourseOfferingSection, ProgrammeCohort, ProgrammeStructureRule } from '../../models/academicStructure.js';
 import { StudentAdmissionRecord } from '../../models/admissionManagement.js';
 import { StudentCourseRegistration, StudentSemesterProgression } from '../../models/studentRegistration.js';
@@ -104,6 +104,14 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
     const course = offeringDetails.course;
     if (!semester || !course) {
       throw new RegistrationError(400, 'Offering semester or course details missing');
+    }
+    const today = new Date().toISOString().slice(0, 10);
+    const hasOverride = Boolean(input.overrideApproved && input.actorUserId && input.overrideReason?.trim());
+    if (offering.programId && admissionRecord?.get('programId') !== offering.programId) {
+      throw new RegistrationError(403, 'This course offering is not assigned to the student\'s programme.');
+    }
+    if (!hasOverride && ((offering.registrationStart && today < offering.registrationStart) || (offering.registrationEnd && today > offering.registrationEnd) || (semester.registrationStart && today < semester.registrationStart) || (semester.registrationEnd && today > semester.registrationEnd))) {
+      throw new RegistrationError(400, 'Course registration is outside the permitted registration period.');
     }
     const courseCredits = course.creditHours ?? 3;
 
@@ -269,7 +277,7 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
       maxRegularCredits: regularMax,
       maxOverloadCredits: overloadMax,
       maxSummerCredits: summerMax,
-      isOverrideApproved: Boolean(input.overrideApproved),
+      isOverrideApproved: hasOverride,
       overrideReason: input.overrideReason,
     });
 
@@ -320,9 +328,9 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
       credits: courseCredits,
       waitlistPosition,
       attemptNumber,
-      overrideApproved: Boolean(input.overrideApproved),
-      overrideReason: input.overrideReason ?? null,
-      overrideBy: input.overrideApproved ? (input.actorUserId ?? null) : null,
+      overrideApproved: hasOverride,
+      overrideReason: hasOverride ? input.overrideReason ?? null : null,
+      overrideBy: hasOverride ? (input.actorUserId ?? null) : null,
       registeredAt: new Date(),
       createdBy: input.actorUserId ?? null,
       updatedBy: input.actorUserId ?? null,
@@ -507,6 +515,16 @@ export async function evaluateStudentProgression(studentUserId: number, semester
     const prevProbations = lastProgression?.status === 'PROBATION' ? 1 : 0;
     const semesterNumber = (lastProgression?.semesterNumber ?? 0) + 1;
 
+    const today = new Date().toISOString().slice(0, 10);
+    const policyRows = await AcademicPolicyVersion.findAll({ where: { status: 'PUBLISHED', effectiveFrom: { [Op.lte]: today }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: today } }] }, include: [{ model: AcademicPolicy, as: 'policy', where: { category: { [Op.in]: ['PROMOTION', 'ACADEMIC_PROBATION'] }, isActive: true }, required: true }], order: [['effectiveFrom', 'DESC']], transaction });
+    const promotion = policyRows.find((row) => (row.get('policy') as AcademicPolicy).category === 'PROMOTION');
+    const probation = policyRows.find((row) => (row.get('policy') as AcademicPolicy).category === 'ACADEMIC_PROBATION');
+    const promotionConfig = promotion?.configuration ?? {};
+    const probationConfig = probation?.configuration ?? {};
+    const minimumPassingCgpa = Number(promotionConfig.minimumGpa);
+    const probationThresholdCgpa = Number(probationConfig.gpaThreshold);
+    const suspensionProbationCount = Number(probationConfig.suspensionAfterProbations);
+    if (!promotion || !probation || !Number.isFinite(minimumPassingCgpa) || !Number.isFinite(probationThresholdCgpa) || !Number.isFinite(suspensionProbationCount) || suspensionProbationCount <= 0) throw new RegistrationError(409, 'Published effective PROMOTION and ACADEMIC_PROBATION policies with minimumGpa, gpaThreshold and suspensionAfterProbations are required before progression can be evaluated.');
     const evaluation = evaluateSemesterProgression({
       currentSemesterRegistrations: currentRegs.map((r) => ({
         courseId: r.courseId,
@@ -527,6 +545,10 @@ export async function evaluateStudentProgression(studentUserId: number, semester
         semesterId: r.semesterId,
       })),
       previousConsecutiveProbations: prevProbations,
+      minimumPassingCgpa,
+      probationThresholdCgpa,
+      suspensionProbationCount,
+      repeatedCourseRule: (probationConfig.repeatedCourseRule ?? promotionConfig.repeatedCourseRule) as 'REPLACE' | 'AVERAGE' | 'COUNT_ALL' | undefined,
     });
 
     const admissionRecord = await StudentAdmissionRecord.findOne({ where: { studentUserId }, transaction });

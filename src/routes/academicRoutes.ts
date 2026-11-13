@@ -124,6 +124,11 @@ import {
   listPathways,
   listStructureRules,
   updateCohort,
+  listCohortSections,
+  getCohortSection,
+  createCohortSection,
+  updateCohortSection,
+  deleteCohortSection,
   updatePathway,
   updateStructureRule,
 } from '../controllers/academicStructureController.js';
@@ -280,6 +285,11 @@ router.get('/admin/programme-cohorts', ...admin, listCohorts);
 router.post('/admin/programme-cohorts', ...admin, createCohort);
 router.get('/admin/programme-cohorts/:id', ...admin, getCohort);
 router.patch('/admin/programme-cohorts/:id', ...admin, updateCohort);
+router.get('/admin/programme-cohorts/:cohortId/sections', ...admin, listCohortSections);
+router.post('/admin/programme-cohorts/:cohortId/sections', ...admin, createCohortSection);
+router.get('/admin/programme-cohort-sections/:id', ...admin, getCohortSection);
+router.patch('/admin/programme-cohort-sections/:id', ...admin, updateCohortSection);
+router.delete('/admin/programme-cohort-sections/:id', ...admin, deleteCohortSection);
 router.get('/admin/course-offerings', ...admin, listOfferings);
 router.post('/admin/course-offerings', ...admin, createOffering);
 router.get('/admin/course-offerings/:id', ...admin, getOffering);

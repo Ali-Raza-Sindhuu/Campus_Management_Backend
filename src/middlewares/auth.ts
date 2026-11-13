@@ -31,4 +31,10 @@ export async function requireAuth(request: Request, response: Response, next: Ne
   request.authenticatedUser = user; request.authenticatedRole = role; next();
 }
 
-export function requireRoles(...roles: string[]) { return (request: Request, response: Response, next: NextFunction): void => { if (!request.authenticatedRole || !roles.includes(request.authenticatedRole.name)) { response.status(403).json({ success: false, message: 'Insufficient permissions', errors: [] }); return; } next(); }; }
+export function requireRoles(...roles: string[]) { return (request: Request, response: Response, next: NextFunction): void => {
+  const roleName = request.authenticatedRole?.name;
+  const admissionAliasAllowed = request.path.startsWith('/admin/admissions') && roles.includes('ADMIN') && ['ADMISSION_MANAGER', 'ADMISSION_OFFICER', 'FINANCE_MANAGER'].includes(roleName ?? '');
+  const academicAliasAllowed = (request.path.startsWith('/admin/academic') || request.path.startsWith('/admin/program') || request.path.startsWith('/admin/department') || request.path.startsWith('/admin/degree') || request.path.startsWith('/admin/semester') || request.path.startsWith('/admin/course') || request.path.startsWith('/admin/curricul') || request.path.startsWith('/admin/grading') || request.path.startsWith('/admin/admission-sessions')) && roles.includes('ADMIN') && ['ACADEMIC_MANAGER', 'FACULTY_DEAN', 'DEPARTMENT_HEAD', 'ACADEMIC_OFFICER'].includes(roleName ?? '');
+  if (!roleName || (!roles.includes(roleName) && !admissionAliasAllowed && !academicAliasAllowed)) { response.status(403).json({ success: false, message: 'Insufficient permissions', errors: [] }); return; }
+  next();
+}; }

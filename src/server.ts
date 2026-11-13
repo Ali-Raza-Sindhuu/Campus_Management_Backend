@@ -4,6 +4,7 @@ import { config, validateStartupConfig } from './config/env.js';
 import { connectDatabase, disconnectDatabase, markDatabaseReady } from './db/connection.js';
 import { runMigrations } from './db/migrate.js';
 import { initializeAdmin } from './controllers/authController.js';
+import { deliverPendingAdmissionEmails } from './services/admissionEmailService.js';
 
 const server = http.createServer(app);
 
@@ -35,6 +36,7 @@ server.listen(config.port, () => {
   }).then(() => initializeAdmin(config.admin.name, config.admin.email, config.admin.password)).then(() => {
     markDatabaseReady();
     console.log('Database initialized and ready.');
+    setInterval(() => { void deliverPendingAdmissionEmails().catch((error: unknown) => console.error('Admission email delivery configuration/error:', error instanceof Error ? error.message : String(error))); }, 30000);
   }).catch((error: unknown) => console.error('Database initialization failed. Readiness will remain unavailable.', error));
 });
 

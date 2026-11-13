@@ -2,7 +2,8 @@ import type { Request, Response } from 'express';
 import { Op } from 'sequelize';
 import { z } from 'zod';
 import { AcademicUnit, AcademicYear, AdmissionSession, Course, Curriculum, CurriculumSemester, CurriculumVersion, Degree, DegreeType, Department, Program, Semester } from '../models/index.js';
-import { CourseOffering, ProgrammeCohort, ProgrammePathway, ProgrammeStructureRule } from '../models/academicStructure.js';
+import { CourseOffering, ProgrammeCohort, ProgrammeCohortSection, ProgrammePathway, ProgrammeStructureRule } from '../models/academicStructure.js';
+import { StudentAdmissionRecord } from '../models/admissionManagement.js';
 import { actorId, conflict, dateOnly, fail, idSchema, notFound, nullableUint, ok, optionalQueryId, optionalQueryString, paramId, pickKnown } from '../lib/apiHelpers.js';
 
 /* ------------------------------------------------------------------ structure rules */
@@ -169,6 +170,48 @@ export async function updateCohort(request: Request, response: Response): Promis
   const merged = cohortInput.safeParse({ ...pickKnown(cohortInput, row.toJSON() as Record<string, unknown>), ...parsed.data }); if (!merged.success) return fail(response, 'Invalid programme cohort', merged.error.issues);
   if (row.status === 'PLANNED' || parsed.data.status === 'ACTIVE' || Object.keys(parsed.data).some((key) => cohortStructural.includes(key))) { const problem = await cohortProblem(merged.data); if (problem) return fail(response, problem); }
   await row.update({ ...parsed.data, updatedBy: actorId(request) }); ok(response, 'Programme cohort updated', row);
+}
+
+/* ------------------------------------------------------------------ cohort sections used by admission handover and academic operations */
+const cohortSectionInput = z.object({ sectionCode: z.string().trim().min(1).max(20), sectionName: z.string().trim().min(2).max(120), capacity: z.coerce.number().int().positive().max(100000), status: z.enum(['OPEN', 'CLOSED', 'CANCELLED']).optional() }).strict();
+const sectionRows = async (cohortId: number, request: Request) => {
+  const status = optionalQueryString(request.query.status);
+  const rows = await ProgrammeCohortSection.findAll({ where: { cohortId, ...(status ? { status } : {}) }, order: [['sectionCode', 'ASC']] });
+  const counts = await StudentAdmissionRecord.findAll({ attributes: ['sectionId'], where: { cohortId, status: { [Op.ne]: 'WITHDRAWN' } } });
+  const countMap = new Map<number, number>();
+  for (const row of counts) { const id = Number(row.get('sectionId')); if (id) countMap.set(id, (countMap.get(id) ?? 0) + 1); }
+  return rows.map((row) => ({ ...row.toJSON(), currentEnrollment: countMap.get(row.id) ?? 0 }));
+};
+export async function listCohortSections(request: Request, response: Response): Promise<void> {
+  const cohortId = Number(request.params.cohortId); if (!Number.isSafeInteger(cohortId) || cohortId <= 0) return fail(response, 'Invalid cohort id'); if (!(await ProgrammeCohort.findByPk(cohortId))) return notFound(response, 'Programme cohort not found');
+  ok(response, 'Cohort sections retrieved', await sectionRows(cohortId, request));
+}
+export async function getCohortSection(request: Request, response: Response): Promise<void> {
+  const row = await ProgrammeCohortSection.findByPk(paramId(request)); if (!row) return notFound(response, 'Cohort section not found');
+  const currentEnrollment = await StudentAdmissionRecord.count({ where: { sectionId: row.id, status: { [Op.ne]: 'WITHDRAWN' } } });
+  ok(response, 'Cohort section retrieved', { ...(row.toJSON() as Record<string, unknown>), currentEnrollment });
+}
+export async function createCohortSection(request: Request, response: Response): Promise<void> {
+  const cohortId = Number(request.params.cohortId); const cohort = await ProgrammeCohort.findByPk(cohortId); if (!cohort) return notFound(response, 'Programme cohort not found');
+  const parsed = cohortSectionInput.safeParse(request.body); if (!parsed.success) return fail(response, 'Invalid cohort section', parsed.error.issues);
+  if (parsed.data.status === 'CANCELLED') return fail(response, 'A new cohort section cannot start cancelled');
+  if (await ProgrammeCohortSection.findOne({ where: { cohortId, sectionCode: parsed.data.sectionCode } })) return conflict(response, 'Section code already exists in this cohort');
+  if (cohort.intakeCapacity != null && parsed.data.capacity > cohort.intakeCapacity) return conflict(response, 'Section capacity cannot exceed cohort intake capacity');
+  const row = await ProgrammeCohortSection.create({ ...parsed.data, cohortId });
+  ok(response, 'Cohort section created', { ...(row.toJSON() as Record<string, unknown>), currentEnrollment: 0 }, {}, 201);
+}
+export async function updateCohortSection(request: Request, response: Response): Promise<void> {
+  const row = await ProgrammeCohortSection.findByPk(paramId(request)); if (!row) return notFound(response, 'Cohort section not found');
+  const parsed = cohortSectionInput.partial().safeParse(request.body); if (!parsed.success || !Object.keys(parsed.data).length) return fail(response, 'Invalid cohort section', parsed.success ? [] : parsed.error.issues);
+  if (parsed.data.sectionCode && await ProgrammeCohortSection.findOne({ where: { cohortId: row.cohortId, sectionCode: parsed.data.sectionCode, id: { [Op.ne]: row.id } } })) return conflict(response, 'Section code already exists in this cohort');
+  const current = await StudentAdmissionRecord.count({ where: { sectionId: row.id, status: { [Op.ne]: 'WITHDRAWN' } } });
+  if (parsed.data.capacity != null && parsed.data.capacity < current) return conflict(response, `Section capacity cannot be below current enrollment (${current})`);
+  await row.update(parsed.data); ok(response, 'Cohort section updated', row);
+}
+export async function deleteCohortSection(request: Request, response: Response): Promise<void> {
+  const row = await ProgrammeCohortSection.findByPk(paramId(request)); if (!row) return notFound(response, 'Cohort section not found');
+  const current = await StudentAdmissionRecord.count({ where: { sectionId: row.id } }); if (current) return conflict(response, 'A section with enrolled or historical students cannot be deleted; cancel it instead');
+  await row.destroy(); ok(response, 'Cohort section removed', null);
 }
 
 /* ------------------------------------------------------------------ overview */

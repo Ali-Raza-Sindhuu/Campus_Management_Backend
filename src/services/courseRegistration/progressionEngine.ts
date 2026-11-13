@@ -35,9 +35,10 @@ export interface SemesterProgressionResult {
  * and semester progression eligibility.
  */
 export function evaluateSemesterProgression(input: SemesterEvaluationInput): SemesterProgressionResult {
-  const minCgpa = input.minimumPassingCgpa ?? 2.0;
-  const probationCgpa = input.probationThresholdCgpa ?? 1.7;
-  const suspensionCount = input.suspensionProbationCount ?? 2;
+  if (input.minimumPassingCgpa == null) throw new Error('A published promotion policy is required before progression can be evaluated.');
+  const minCgpa = input.minimumPassingCgpa;
+  const probationCgpa = input.probationThresholdCgpa ?? minCgpa;
+  const suspensionCount = input.suspensionProbationCount ?? Number.MAX_SAFE_INTEGER;
   const prevProbations = input.previousConsecutiveProbations ?? 0;
   const repeatRule = input.repeatedCourseRule ?? 'REPLACE';
 

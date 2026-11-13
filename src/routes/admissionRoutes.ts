@@ -24,8 +24,8 @@ router.get('/student/applications/:id/payments', requireAdmissionAuth, listStude
 router.post('/student/applications/draft', requireAdmissionAuth, saveDraft);
 router.post('/student/applications/:id/documents', requireAdmissionAuth, upload.single('file'), uploadDocument);
 router.post('/student/applications/:id/submit', requireAdmissionAuth, submitApplication);
-router.post('/student/applications/:id/simulated-card-payment', requireAdmissionAuth, simulateCardPayment);
 router.post('/student/applications/:id/bank-payment-evidence', requireAdmissionAuth, upload.single('file'), submitBankPaymentEvidence);
+router.post('/student/applications/:id/simulated-card-payment', requireAdmissionAuth, simulateCardPayment);
 router.get('/student/offers', requireAdmissionAuth, listStudentOffers);
 router.post('/student/offers/:offerId/respond', requireAdmissionAuth, respondToOffer);
 router.post('/student/offers/:offerId/enrollment', requireAdmissionAuth, createEnrollmentRequest);

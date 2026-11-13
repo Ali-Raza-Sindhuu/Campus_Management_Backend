@@ -6,6 +6,8 @@ Copy `.env.example` to `.env`, provide local database credentials, and keep `.en
 
 See the project [README](../README.md) for full XAMPP and Docker instructions. For XAMPP, create the database in phpMyAdmin. For Docker, use the PowerShell Docker CLI script documented in `docs/DATABASE_SETUP.md` and connect from the host to `127.0.0.1` on the published port.
 
+See [`docs/architecture/BACKEND_ARCHITECTURE.md`](docs/architecture/BACKEND_ARCHITECTURE.md) for the backend folder responsibilities, startup flow, migration flow, authentication/RBAC flow, and verification commands.
+
 Install the locked dependencies and run schema setup explicitly:
 
 ```powershell
@@ -64,6 +66,16 @@ Both endpoints return JSON with `success`, `message`, and `data` fields. CORS al
 ```powershell
 Invoke-RestMethod http://localhost:8000/api/v1/health | ConvertTo-Json
 Invoke-RestMethod http://localhost:8000/api/v1/health/ready | ConvertTo-Json
+```
+
+For a production-style build and start:
+
+```powershell
+npm.cmd run type-check
+npm.cmd run lint
+npm.cmd test
+npm.cmd run build
+npm.cmd start
 ```
 
 Admission applications support student drafts, submission, private document uploads, voucher creation, and administrator review. Payment gateway callbacks, identity verification, and the broader merit/enrollment/reporting modules remain future work; an uploaded payment claim is not treated as a confirmed payment.

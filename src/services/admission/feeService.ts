@@ -1,13 +1,14 @@
 import { Op, type Transaction } from 'sequelize';
 import { evaluateVersionCompliance } from '../courseOutline.js';
-import { AdmissionApplication } from '../../models/index.js';
+import { AdmissionApplication, ApplicationDocument } from '../../models/index.js';
 import {
-  ApplicantFeeCredit, ExchangeRate, FeeAdjustment, FeeAssessment, FeeAssessmentLine, FeeChallan, FeeChallanLine, FeeHead, FeePayment, FeeStructure, FeeStructureItem, InstallmentPlan, ScholarshipAward, type Row,
+  AdmissionSeatAllocation, ApplicantFeeCredit, ExchangeRate, FeeAdjustment, FeeAssessment, FeeAssessmentLine, FeeChallan, FeeChallanLine, FeeHead, FeePayment, FeeStructure, FeeStructureItem, InstallmentPlan, ScholarshipAward, type Row,
 } from '../../models/admissionManagement.js';
 import { loadContext, todayIso, type AdmissionContext } from './admissionContext.js';
 import { computeAssessment, computeLateFee, splitIntoChallans, addDays, type AdjustmentInput, type PlanInput, type StructureItem } from './feeEngine.js';
 import { fromMinor, toMinor } from './money.js';
 import { daysBetween } from './refundEngine.js';
+import { accrueLateFeeForChallan, runLateFeeAccrual } from './lateFeeService.js';
 
 /** Raised for business-rule violations; controllers turn it into a 4xx response. */
 export class FeeError extends Error { constructor(message: string, public status = 409, public code?: string) { super(message); } }
@@ -68,6 +69,17 @@ export async function buildAssessment(input: { applicationId: number; actorId: n
   const { transaction } = input;
   const context = await loadContext(input.applicationId, transaction);
   if (!context) throw new FeeError('Application not found', 404);
+  if (!['SELECTED', 'OFFERED', 'ACCEPTED'].includes(context.application.applicationStatus)) throw new FeeError('Selection approval and an admission offer are required before semester fee assessment', 409, 'SELECTION_REQUIRED');
+  if (!['PAID', 'WAIVED'].includes(context.application.paymentStatus)) throw new FeeError('The application fee must be paid before semester fee assessment', 409, 'APPLICATION_FEE_UNPAID');
+  const [offer, seat, documents] = await Promise.all([
+    (await import('../../models/admissionWorkflow.js')).AdmissionOffer.findOne({ where: { applicationId: input.applicationId, status: { [Op.in]: ['ISSUED', 'ACCEPTED'] } }, transaction }),
+    AdmissionSeatAllocation.findOne({ where: { applicationId: input.applicationId, status: { [Op.in]: ['HELD', 'CONFIRMED'] } }, transaction }),
+    ApplicationDocument.findAll({ where: { applicationId: input.applicationId }, transaction }),
+  ]);
+  if (!offer) throw new FeeError('An issued admission offer is required before semester fee assessment', 409, 'OFFER_REQUIRED');
+  if (!seat) throw new FeeError('A seat must be held before semester fee assessment', 409, 'SEAT_REQUIRED');
+  const missingDocuments = ((context.offering.requiredDocuments ?? []) as Array<{ documentType: string; required: boolean }>).filter((item) => item.required && !documents.some((document) => document.documentType === item.documentType && document.verificationStatus === 'VERIFIED'));
+  if (missingDocuments.length) throw new FeeError(`Required documents are not verified: ${missingDocuments.map((item) => item.documentType).join(', ')}`, 409, 'DOCUMENTS_REQUIRED');
   const structure = await resolveStructure(context, transaction);
   if (!structure) throw new FeeError(`No published ${context.application.applicantType.toLowerCase()} fee structure applies to ${context.program.code}`, 409, 'NO_FEE_STRUCTURE');
   if (input.installmentPlanId) { const plan = await InstallmentPlan.findOne({ where: { id: input.installmentPlanId, isActive: true }, transaction }); if (!plan) throw new FeeError('Installment plan not found or inactive', 400); }
@@ -198,6 +210,8 @@ export async function recordPayment(input: PaymentInput): Promise<Row> {
   const { transaction } = input;
   const challan = await FeeChallan.findByPk(input.challanId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!challan) throw new FeeError('Challan not found', 404);
+  await accrueLateFeeForChallan(challan.id, todayIso(), input.actorId, transaction);
+  await challan.reload({ transaction });
   if (['CANCELLED', 'PAID', 'WAIVED', 'REFUNDED'].includes(challan.status)) throw new FeeError(`This challan is ${challan.status.toLowerCase()} and cannot take a payment`);
   if (input.method === 'CREDIT_ADJUSTMENT') throw new FeeError('Use the credit application endpoint to apply a credit', 400);
   if (input.method === 'SPONSOR_PAYMENT' && !input.sponsorId) throw new FeeError('A sponsor payment needs the sponsor', 400);
@@ -237,6 +251,10 @@ export async function reviewPayment(paymentId: number, decision: 'VERIFY' | 'REJ
 
 /* ------------------------------------------------------------------ late fees and overdue handling */
 export async function refreshChallans(asOf: string = todayIso(), transaction?: Transaction): Promise<{ overdue: number; lateFeesUpdated: number }> {
+  if (transaction) {
+    const result = await runLateFeeAccrual(asOf, null, transaction);
+    return { overdue: result.overdue, lateFeesUpdated: result.added };
+  }
   let overdue = 0; let lateFeesUpdated = 0;
   const open = await FeeChallan.findAll({ where: { status: { [Op.in]: ['UNPAID', 'PARTIALLY_PAID', 'OVERDUE', 'PENDING_VERIFICATION'] }, dueDate: { [Op.lt]: asOf } }, transaction });
   for (const challan of open) {

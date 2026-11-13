@@ -7,7 +7,6 @@ import { getOrgTree, checkGradeInUse, checkDesignationInUse, checkOfficeInUse, v
 import { audit } from '../../services/hr/audit.js';
 import { HrError } from '../../services/hr/hrErrors.js';
 import { validateTemplate } from '../../services/hr/employeeNumberTemplate.js';
-import { todayIso } from '../../services/hr/dates.js';
 import { EmployeeNumberFormat, EmployeeNumberRegistry, HrGrade, HrDesignation, HrPosition, OrgOffice } from '../../models/hr/foundation.js';
 import { Op } from 'sequelize';
 
@@ -177,7 +176,8 @@ export async function getPosition(request: Request, response: Response): Promise
   const pos = await HrPosition.findByPk(paramId(request));
   if (!pos) throw new HrError('Position not found', 404);
   const filled = await getFilledCount(pos.id as number);
-  ok(response, 'OK', { ...pos.toJSON(), filledCount: filled });
+  const json = pos.toJSON() as Record<string, unknown>;
+  ok(response, 'OK', { ...json, filledCount: filled });
 }
 export async function patchPosition(request: Request, response: Response): Promise<void> {
   const pos = await HrPosition.findByPk(paramId(request));
@@ -228,7 +228,6 @@ export async function publishNumberFormat(request: Request, response: Response):
   const fmt = await EmployeeNumberFormat.findByPk(paramId(request));
   if (!fmt) throw new HrError('Number format not found', 404);
   if (fmt.status !== 'DRAFT') throw new HrError('Only draft formats can be published', 409);
-  const today = todayIso();
   const overlapping = await EmployeeNumberFormat.findAll({
     where: { status: 'PUBLISHED', id: { [Op.ne]: fmt.id as number }, effectiveFrom: { [Op.lte]: fmt.effectiveUntil ?? '9999-12-31' }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: fmt.effectiveFrom } }] },
   });

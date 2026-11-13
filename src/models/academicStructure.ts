@@ -46,21 +46,21 @@ ProgrammeStructureRule.init({
 }, { sequelize, tableName: 'programme_structure_rules', indexes: [{ unique: true, fields: ['degree_type_id', 'effective_from'] }, { fields: ['degree_type_id', 'status'] }] });
 
 export class CourseOffering extends Model {
-  declare id: number; declare courseId: number; declare semesterId: number; declare offeringPurpose: 'REGULAR' | 'REPEAT' | 'REMEDIAL' | 'DEFICIENCY' | 'ACCELERATED' | 'SPECIAL';
-  declare offeringDepartmentId: number | null; declare status: 'PLANNED' | 'OPEN' | 'CLOSED' | 'CANCELLED'; declare maximumSections: number | null;
+  declare id: number; declare courseId: number; declare programId: number | null; declare curriculumVersionId: number | null; declare admissionSessionId: number | null; declare semesterId: number; declare offeringCode: string | null; declare registrationStart: string | null; declare registrationEnd: string | null; declare offeringPurpose: 'REGULAR' | 'REPEAT' | 'REMEDIAL' | 'DEFICIENCY' | 'ACCELERATED' | 'SPECIAL';
+  declare offeringDepartmentId: number | null; declare status: 'PLANNED' | 'OPEN' | 'CLOSED' | 'CANCELLED' | 'COMPLETED'; declare maximumSections: number | null;
   declare summerExceptionReason: string | null; declare notes: string | null; declare createdBy: number | null; declare updatedBy: number | null;
 }
 CourseOffering.init({
-  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, courseId: uint('course_id', false), semesterId: uint('semester_id', false),
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, courseId: uint('course_id', false), programId: uint('program_id'), curriculumVersionId: uint('curriculum_version_id'), admissionSessionId: uint('admission_session_id'), semesterId: uint('semester_id', false), offeringCode: { type: DataTypes.STRING(80), allowNull: true, unique: true, field: 'offering_code' }, registrationStart: { type: DataTypes.DATEONLY, allowNull: true, field: 'registration_start' }, registrationEnd: { type: DataTypes.DATEONLY, allowNull: true, field: 'registration_end' },
   offeringPurpose: { type: DataTypes.ENUM('REGULAR', 'REPEAT', 'REMEDIAL', 'DEFICIENCY', 'ACCELERATED', 'SPECIAL'), allowNull: false, defaultValue: 'REGULAR', field: 'offering_purpose' },
-  offeringDepartmentId: uint('offering_department_id'), status: { type: DataTypes.ENUM('PLANNED', 'OPEN', 'CLOSED', 'CANCELLED'), allowNull: false, defaultValue: 'PLANNED' },
+  offeringDepartmentId: uint('offering_department_id'), status: { type: DataTypes.ENUM('PLANNED', 'OPEN', 'CLOSED', 'CANCELLED', 'COMPLETED'), allowNull: false, defaultValue: 'PLANNED' },
   maximumSections: uint('maximum_sections'), summerExceptionReason: { type: DataTypes.TEXT, allowNull: true, field: 'summer_exception_reason' }, notes: { type: DataTypes.TEXT, allowNull: true },
   createdBy: uint('created_by'), updatedBy: uint('updated_by'),
 }, { sequelize, tableName: 'course_offerings', indexes: [{ unique: true, fields: ['course_id', 'semester_id', 'offering_purpose'] }, { fields: ['semester_id', 'status'] }] });
 
-export class CourseOfferingSection extends Model { declare id: number; declare offeringId: number; declare sectionCode: string; declare capacity: number; declare status: 'OPEN' | 'CLOSED' | 'CANCELLED'; }
+export class CourseOfferingSection extends Model { declare id: number; declare offeringId: number; declare sectionCode: string; declare sectionName: string; declare capacity: number; declare status: 'OPEN' | 'CLOSED' | 'CANCELLED'; }
 CourseOfferingSection.init({
-  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, offeringId: uint('offering_id', false), sectionCode: { type: DataTypes.STRING(20), allowNull: false, field: 'section_code' },
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, offeringId: uint('offering_id', false), sectionCode: { type: DataTypes.STRING(20), allowNull: false, field: 'section_code' }, sectionName: { type: DataTypes.STRING(120), allowNull: false, field: 'section_name' },
   capacity: uint('capacity', false), status: { type: DataTypes.ENUM('OPEN', 'CLOSED', 'CANCELLED'), allowNull: false, defaultValue: 'OPEN' },
 }, { sequelize, tableName: 'course_offering_sections', indexes: [{ unique: true, fields: ['offering_id', 'section_code'] }] });
 
@@ -76,6 +76,15 @@ ProgrammeCohort.init({
   startDate: { type: DataTypes.DATEONLY, allowNull: true, field: 'start_date' }, endDate: { type: DataTypes.DATEONLY, allowNull: true, field: 'end_date' }, intakeCapacity: uint('intake_capacity'),
   status: { type: DataTypes.ENUM('PLANNED', 'ACTIVE', 'COMPLETED', 'CANCELLED'), allowNull: false, defaultValue: 'PLANNED' }, notes: { type: DataTypes.TEXT, allowNull: true }, createdBy: uint('created_by'), updatedBy: uint('updated_by'),
 }, { sequelize, tableName: 'programme_cohorts', indexes: [{ fields: ['program_id', 'status'] }, { fields: ['entry_semester_id'] }] });
+
+export class ProgrammeCohortSection extends Model {
+  declare id: number; declare cohortId: number; declare sectionCode: string; declare sectionName: string; declare capacity: number; declare status: 'OPEN' | 'CLOSED' | 'CANCELLED';
+}
+ProgrammeCohortSection.init({
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+  cohortId: uint('cohort_id', false), sectionCode: { type: DataTypes.STRING(20), allowNull: false, field: 'section_code' }, sectionName: { type: DataTypes.STRING(120), allowNull: false, field: 'section_name' },
+  capacity: uint('capacity', false), status: { type: DataTypes.ENUM('OPEN', 'CLOSED', 'CANCELLED'), allowNull: false, defaultValue: 'OPEN' },
+}, { sequelize, tableName: 'programme_cohort_sections', indexes: [{ unique: true, fields: ['cohort_id', 'section_code'] }] });
 
 export class ProgrammePathway extends Model {
   declare id: number; declare fromProgramId: number | null; declare fromQualification: string | null; declare toProgramId: number; declare pathwayType: 'ARTICULATION' | 'EXIT_AWARD' | 'LATERAL_ENTRY';
@@ -116,12 +125,17 @@ DegreeType.hasMany(ProgrammeStructureRule, { foreignKey: 'degreeTypeId', as: 'st
 Course.hasMany(CourseOffering, { foreignKey: 'courseId', as: 'offerings' }); CourseOffering.belongsTo(Course, { foreignKey: 'courseId', as: 'course' });
 Semester.hasMany(CourseOffering, { foreignKey: 'semesterId', as: 'courseOfferings' }); CourseOffering.belongsTo(Semester, { foreignKey: 'semesterId', as: 'semester' });
 Department.hasMany(CourseOffering, { foreignKey: 'offeringDepartmentId', as: 'courseOfferings' }); CourseOffering.belongsTo(Department, { foreignKey: 'offeringDepartmentId', as: 'offeringDepartment' });
+Program.hasMany(CourseOffering, { foreignKey: 'programId', as: 'courseOfferings' }); CourseOffering.belongsTo(Program, { foreignKey: 'programId', as: 'program' });
+CurriculumVersion.hasMany(CourseOffering, { foreignKey: 'curriculumVersionId', as: 'courseOfferings' }); CourseOffering.belongsTo(CurriculumVersion, { foreignKey: 'curriculumVersionId', as: 'curriculumVersion' });
+AdmissionSession.hasMany(CourseOffering, { foreignKey: 'admissionSessionId', as: 'courseOfferings' }); CourseOffering.belongsTo(AdmissionSession, { foreignKey: 'admissionSessionId', as: 'admissionSession' });
 CourseOffering.hasMany(CourseOfferingSection, { foreignKey: 'offeringId', as: 'sections' }); CourseOfferingSection.belongsTo(CourseOffering, { foreignKey: 'offeringId', as: 'offering' });
 Program.hasMany(ProgrammeCohort, { foreignKey: 'programId', as: 'cohorts' }); ProgrammeCohort.belongsTo(Program, { foreignKey: 'programId', as: 'program' });
 CurriculumVersion.hasMany(ProgrammeCohort, { foreignKey: 'curriculumVersionId', as: 'cohorts' }); ProgrammeCohort.belongsTo(CurriculumVersion, { foreignKey: 'curriculumVersionId', as: 'curriculumVersion' });
 AdmissionSession.hasMany(ProgrammeCohort, { foreignKey: 'admissionSessionId', as: 'cohorts' }); ProgrammeCohort.belongsTo(AdmissionSession, { foreignKey: 'admissionSessionId', as: 'admissionSession' });
 Semester.hasMany(ProgrammeCohort, { foreignKey: 'entrySemesterId', as: 'enteringCohorts' }); ProgrammeCohort.belongsTo(Semester, { foreignKey: 'entrySemesterId', as: 'entrySemester' });
 ProgrammeCohort.belongsTo(Semester, { foreignKey: 'expectedCompletionSemesterId', as: 'expectedCompletionSemester' });
+ProgrammeCohort.hasMany(ProgrammeCohortSection, { foreignKey: 'cohortId', as: 'sections' });
+ProgrammeCohortSection.belongsTo(ProgrammeCohort, { foreignKey: 'cohortId', as: 'cohort' });
 Program.hasMany(ProgrammePathway, { foreignKey: 'toProgramId', as: 'incomingPathways' }); ProgrammePathway.belongsTo(Program, { foreignKey: 'toProgramId', as: 'toProgram' });
 Program.hasMany(ProgrammePathway, { foreignKey: 'fromProgramId', as: 'outgoingPathways' }); ProgrammePathway.belongsTo(Program, { foreignKey: 'fromProgramId', as: 'fromProgram' });
 AcademicYear.hasMany(AdmissionSession, { foreignKey: 'academicYearId', as: 'admissionSessions' }); AdmissionSession.belongsTo(AcademicYear, { foreignKey: 'academicYearId', as: 'academicYearRecord' });

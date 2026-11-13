@@ -13,6 +13,9 @@ import { beforeOfferIssue, finalizeEnrollment, onOfferAccepted, onOfferClosed } 
 import { GateError } from '../services/admission/gateService.js';
 import { AdmissionSettings } from '../models/admissionManagement.js';
 import { SeatUnavailableError } from '../services/admission/seatService.js';
+import { enrollmentPaymentStatus } from '../services/admission/feeService.js';
+import { config } from '../config/env.js';
+import { queueAdmissionEmail } from '../services/admissionEmailService.js';
 
 const idParam = (request: Request, key: string): number => Number(request.params[key]);
 const actorId = (request: Request): number | null => request.authenticatedUser?.id ?? null;
@@ -38,6 +41,58 @@ async function readiness(applicationId: number, transaction?: Transaction) {
   return { application, offering, result };
 }
 
+export async function ensureEnrollmentRequestAfterPayment(applicationId: number, actor: number | null, transaction: Transaction): Promise<AdmissionEnrollment | null> {
+  const payment = await enrollmentPaymentStatus(applicationId, true, transaction);
+  if (!payment.satisfied) return null;
+  const offer = await AdmissionOffer.findOne({ where: { applicationId, status: 'ACCEPTED' }, transaction, lock: transaction.LOCK.UPDATE });
+  if (!offer) return null;
+  const decision = await DirectAdmissionDecision.findOne({ where: { applicationId }, order: [['decidedAt', 'DESC']], transaction });
+  if (decision?.decision !== 'APPROVED') return null;
+  const [enrollment] = await AdmissionEnrollment.findOrCreate({ where: { applicationId }, defaults: { applicationId, offerId: offer.id, status: 'PENDING_APPROVAL' }, transaction, lock: transaction.LOCK.UPDATE });
+  await StudentAccountProvisioningHistory.findOrCreate({ where: { enrollmentId: enrollment.id, event: 'PAYMENT_GATE_SATISFIED' }, defaults: { enrollmentId: enrollment.id, event: 'PAYMENT_GATE_SATISFIED', details: 'Enrollment payment condition satisfied automatically; provisioning is idempotent.', changedBy: actor, changedAt: new Date() }, transaction });
+  await provisionEnrollment(enrollment, actor, transaction);
+  return enrollment;
+}
+
+async function provisionEnrollment(enrollment: AdmissionEnrollment, actor: number | null, transaction: Transaction): Promise<void> {
+  if (!['PENDING_APPROVAL', 'PROVISIONING_FAILED'].includes(enrollment.status)) return;
+  const review = await readiness(enrollment.applicationId, transaction);
+  const acceptedOffer = await AdmissionOffer.findOne({ where: { id: enrollment.offerId, status: 'ACCEPTED', expiresAt: { [Op.gt]: new Date() } }, transaction, lock: transaction.LOCK.UPDATE });
+  const decision = await DirectAdmissionDecision.findOne({ where: { applicationId: enrollment.applicationId }, order: [['decidedAt', 'DESC']], transaction, lock: transaction.LOCK.UPDATE });
+  if (!acceptedOffer || decision?.decision !== 'APPROVED' || !review?.result.ready) throw new GateError('Accepted offer, approved decision, eligibility, verified documents, and payment are required', []);
+  const application = review.application;
+  if (!application.admissionAccountId) throw new Error('Applicant account is required before student provisioning');
+  const applicantAccount = await AdmissionAccount.findByPk(application.admissionAccountId, { transaction, lock: transaction.LOCK.UPDATE });
+  const user = applicantAccount ? await User.findByPk(applicantAccount.userId, { transaction, lock: transaction.LOCK.UPDATE }) : null;
+  const studentRole = await Role.findOne({ where: { name: 'STUDENT' }, transaction });
+  if (!user || !studentRole || user.roleId !== studentRole.id || !applicantAccount) throw new Error('A valid isolated applicant identity and student role are required');
+  const existing = await StudentsUser.findOne({ where: { userId: user.id }, transaction, lock: transaction.LOCK.UPDATE });
+  if (existing) return;
+  const student = await StudentsUser.create({ userId: user.id, studentNumber: null, accountStatus: 'PENDING_ACTIVATION' }, { transaction });
+  const finalized = await finalizeEnrollment({ applicationId: application.id, enrollment, student, actorId: actor, transaction });
+  if (!config.studentEmailDomain.trim()) throw new Error('Student email provisioning is not configured. Set STUDENT_EMAIL_DOMAIN.');
+  const studentNumber = finalized.studentNumber;
+  const universityEmail = `${studentNumber.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@${config.studentEmailDomain}`;
+  await user.update({ email: universityEmail, passwordHash: await hash(randomBytes(32).toString('base64url'), 12), isActive: false }, { transaction });
+  await student.update({ universityEmail }, { transaction });
+  const rawToken = randomBytes(32).toString('hex');
+  await AdmissionActivationToken.create({ applicationId: application.id, admissionAccountId: applicantAccount.id, tokenHash: activationTokenHash(rawToken), expiresAt: new Date(Date.now() + 48 * 60 * 60 * 1000), createdBy: actor }, { transaction });
+  await queueAdmissionEmail({ eventKey: `student-credentials:${enrollment.id}`, recipient: universityEmail, subject: 'Your university student account', body: `Your university email ID is ${universityEmail}. Use the secure activation link to set your password: ${config.frontendOrigin}/admission/activate-manual-applicant?token=${rawToken}. This link expires in 48 hours.`, transaction });
+  const profile = appProfile(application);
+  await StudentProfile.upsert({ userId: user.id, firstName: profile.firstName, middleName: profile.middleName, lastName: profile.lastName, fatherName: profile.fatherName, dateOfBirth: profile.dateOfBirth, cnic: profile.cnic, gender: profile.gender, nationality: profile.nationality, address: profile.address, permanentAddress: profile.permanentAddress, city: profile.city, stateProvince: profile.stateProvince, postalCode: profile.postalCode, country: profile.country }, { transaction });
+  const guardian = (application.applicantGuardian ?? {}) as Record<string, unknown>;
+  if (guardian.guardianName && guardian.relationship && guardian.phone) await StudentGuardian.findOrCreate({ where: { studentUserId: user.id }, defaults: { studentUserId: user.id, guardianName: String(guardian.guardianName), relationship: String(guardian.relationship), phone: String(guardian.phone), occupation: guardian.occupation ? String(guardian.occupation) : null, address: guardian.address ? String(guardian.address) : null }, transaction });
+  const now = new Date();
+  await enrollment.update({ status: 'PENDING_ACTIVATION', studentUserId: user.id, enrollmentNumber: `ENR-${now.getFullYear()}-${String(enrollment.id).padStart(7, '0')}`, approvedBy: actor, approvedAt: now, provisioningError: null }, { transaction });
+  const previousStatus = application.applicationStatus;
+  if (previousStatus !== 'ENROLLED') {
+    await application.update({ applicationStatus: 'ENROLLED' }, { transaction });
+    await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus, newStatus: 'ENROLLED', changedBy: actor, remarks: 'Automatic enrollment after qualifying semester payment' }, { transaction });
+  }
+  await StudentAccountProvisioningHistory.create({ enrollmentId: enrollment.id, event: 'ACCOUNT_PROVISIONED_PENDING_ACTIVATION', details: `Student number ${studentNumber}; university email ${universityEmail}; password stored as a hash`, changedBy: actor, changedAt: now }, { transaction });
+  await notifyApplication(application, `enrollment-approved:${enrollment.id}`, 'ENROLLMENT_APPROVED', 'Enrollment approved', 'Your student account is ready for activation.', transaction);
+}
+
 export async function decideDirectAdmission(request: Request, response: Response): Promise<void> {
   const input = z.object({ decision: z.enum(['APPROVED', 'REJECTED']), remarks: z.string().trim().max(4000).optional() }).strict().safeParse(request.body);
   if (!input.success || (input.data.decision === 'REJECTED' && !input.data.remarks)) { response.status(400).json({ success: false, message: 'A rejection reason is required', errors: input.success ? [] : input.error.issues }); return; }
@@ -48,8 +103,11 @@ export async function decideDirectAdmission(request: Request, response: Response
     const { application, result } = review;
     if (!['VERIFIED', 'ELIGIBLE'].includes(application.applicationStatus)) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Verify the application before recording an admission decision', errors: [] }); return; }
     if (input.data.decision === 'APPROVED' && !result.ready) { await transaction.rollback(); response.status(409).json({ success: false, message: 'The application is not ready for direct admission approval', errors: result.blockers }); return; }
+    const previousStatus = application.applicationStatus;
+    const nextStatus = input.data.decision === 'APPROVED' ? 'SELECTED' : 'REJECTED';
     const decision = await DirectAdmissionDecision.create({ applicationId: application.id, decision: input.data.decision, remarks: input.data.remarks ?? null, decidedBy: actorId(request), decidedAt: new Date() }, { transaction });
-    await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus: application.applicationStatus, newStatus: application.applicationStatus, changedBy: actorId(request), remarks: `DIRECT_ADMISSION_${input.data.decision}${input.data.remarks ? `: ${input.data.remarks}` : ''}` }, { transaction });
+    await application.update({ applicationStatus: nextStatus, updatedBy: actorId(request) }, { transaction });
+    await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus, newStatus: nextStatus, changedBy: actorId(request), remarks: `DIRECT_ADMISSION_${input.data.decision}${input.data.remarks ? `: ${input.data.remarks}` : ''}` }, { transaction });
     await notifyApplication(application, `direct-decision:${decision.id}`, `DIRECT_ADMISSION_${decision.decision}`, `Direct admission ${decision.decision.toLowerCase()}`, decision.remarks ?? 'Your direct admission decision has been recorded.', transaction);
     await transaction.commit();
     response.status(201).json({ success: true, message: 'Direct admission decision recorded', data: { decision, readiness: result } });
@@ -73,6 +131,9 @@ export async function issueDirectAdmissionOffer(request: Request, response: Resp
     const settings = await AdmissionSettings.findByPk(1, { transaction });
     const expiresAt = input.data.expiresAt ? new Date(input.data.expiresAt) : new Date(now.getTime() + Number(settings?.defaultOfferValidityDays ?? 7) * 86_400_000);
     const offer = await AdmissionOffer.create({ applicationId: application.id, decisionSource: 'DIRECT_DECISION', status: 'ISSUED', expiresAt, issuedBy: actorId(request), issuedAt: now }, { transaction });
+    const previousStatus = application.applicationStatus;
+    await application.update({ applicationStatus: 'OFFERED', updatedBy: actorId(request) }, { transaction });
+    await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus, newStatus: 'OFFERED', changedBy: actorId(request), remarks: 'Admission offer issued' }, { transaction });
     const flow = await beforeOfferIssue({ applicationId: application.id, offerId: offer.id, expiresAt, actorId: actorId(request), transaction });
     await offer.update({ expiresAt: flow.expiresAt }, { transaction });
     await AdmissionOfferHistory.create({ offerId: offer.id, previousStatus: null, newStatus: 'ISSUED', changedBy: actorId(request), changedAt: now, remarks: null }, { transaction });
@@ -195,6 +256,15 @@ export async function approveEnrollment(request: Request, response: Response): P
     const student = await StudentsUser.create({ userId: user.id, studentNumber: null, accountStatus: 'PENDING_ACTIVATION' }, { transaction });
     const finalized = await finalizeEnrollment({ applicationId: application.id, enrollment, student, actorId: actorId(request), transaction });
     const studentNumber = finalized.studentNumber;
+    if (!config.studentEmailDomain.trim()) { await transaction.rollback(); response.status(503).json({ success: false, message: 'Student email provisioning is not configured. Set STUDENT_EMAIL_DOMAIN.', errors: [] }); return; }
+    const universityEmail = `${studentNumber.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@${config.studentEmailDomain}`;
+    const temporaryPassword = randomBytes(32).toString('base64url');
+    await user.update({ email: universityEmail, passwordHash: await hash(temporaryPassword, 12), isActive: false }, { transaction });
+    await student.update({ universityEmail }, { transaction });
+    const rawToken = randomBytes(32).toString('hex');
+    const activationExpiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
+    await AdmissionActivationToken.create({ applicationId: application.id, admissionAccountId: applicantAccount!.id, tokenHash: activationTokenHash(rawToken), expiresAt: activationExpiresAt, createdBy: actorId(request) }, { transaction });
+    await queueAdmissionEmail({ eventKey: `student-credentials:${enrollment.id}`, recipient: universityEmail, subject: 'Your university student account', body: `Your university email ID is ${universityEmail}. Use the secure activation link to set your password: ${config.frontendOrigin}/admission/activate-manual-applicant?token=${rawToken}. This link expires in 48 hours.`, transaction });
     const profile = appProfile(application);
     await StudentProfile.upsert({ userId: user.id, firstName: profile.firstName, middleName: profile.middleName, lastName: profile.lastName, fatherName: profile.fatherName, dateOfBirth: profile.dateOfBirth, cnic: profile.cnic, gender: profile.gender, nationality: profile.nationality, address: profile.address, permanentAddress: profile.permanentAddress, city: profile.city, stateProvince: profile.stateProvince, postalCode: profile.postalCode, country: profile.country }, { transaction });
     const guardian = (application.applicantGuardian ?? {}) as Record<string, unknown>;
@@ -202,10 +272,10 @@ export async function approveEnrollment(request: Request, response: Response): P
     const now = new Date();
     const enrollmentNumber = `ENR-${now.getFullYear()}-${String(enrollment.id).padStart(7, '0')}`;
     await enrollment.update({ status: 'PENDING_ACTIVATION', studentUserId: user.id, enrollmentNumber, approvedBy: actorId(request), approvedAt: now, provisioningError: null }, { transaction });
-    await StudentAccountProvisioningHistory.create({ enrollmentId: enrollment.id, event: 'ACCOUNT_PROVISIONED_PENDING_ACTIVATION', details: `Student number ${studentNumber}; applicant must set separate student credentials`, changedBy: actorId(request), changedAt: now }, { transaction });
+    await StudentAccountProvisioningHistory.create({ enrollmentId: enrollment.id, event: 'ACCOUNT_PROVISIONED_PENDING_ACTIVATION', details: `Student number ${studentNumber}; university email ${universityEmail}; password stored as a hash`, changedBy: actorId(request), changedAt: now }, { transaction });
     await notifyApplication(application, `enrollment-approved:${enrollment.id}`, 'ENROLLMENT_APPROVED', 'Enrollment approved', 'Your student account is ready for activation.', transaction);
     await transaction.commit();
-    response.json({ success: true, message: 'Enrollment approved; student account is awaiting applicant activation', data: { enrollment, studentNumber, admissionRecord: finalized.record } });
+    response.json({ success: true, message: 'Enrollment approved; student account activation details were queued for email delivery', data: { enrollment, studentNumber, universityEmail, admissionRecord: finalized.record } });
   } catch (error) { await transaction.rollback(); if (error instanceof GateError) { response.status(error.status).json({ success: false, message: error.message, errors: error.blockers }); return; } throw error; }
 }
 
@@ -286,9 +356,10 @@ export async function createManualApplicantActivation(request: Request, response
     const rawToken = randomBytes(32).toString('hex');
     const expiresAt = new Date(Date.now() + 48 * 60 * 60 * 1000);
     await AdmissionActivationToken.create({ applicationId: application.id, admissionAccountId: account.id, tokenHash: activationTokenHash(rawToken), expiresAt, createdBy: actorId(request) }, { transaction });
+    await queueAdmissionEmail({ eventKey: `applicant-activation:${application.id}`, recipient: email, subject: 'Activate your university application account', body: `Use this secure activation link within 48 hours: ${config.frontendOrigin}/admission/activate-manual-applicant?token=${rawToken}`, transaction });
     await application.update({ admissionAccountId: account.id, updatedBy: actorId(request) }, { transaction });
     await transaction.commit();
-    response.status(201).json({ success: true, message: 'Manual applicant activation invitation created', data: { applicationId: application.id, email, activationToken: rawToken, expiresAt } });
+    response.status(201).json({ success: true, message: 'Manual applicant activation invitation queued for email delivery', data: { applicationId: application.id, email, expiresAt } });
   } catch (error) { await transaction.rollback(); throw error; }
 }
 
@@ -303,8 +374,11 @@ export async function activateManualApplicant(request: Request, response: Respon
     const application = await AdmissionApplication.findByPk(activation.applicationId, { transaction, lock: transaction.LOCK.UPDATE });
     const account = await AdmissionAccount.findByPk(activation.admissionAccountId, { transaction, lock: transaction.LOCK.UPDATE });
     const user = account ? await User.findByPk(account.userId, { transaction, lock: transaction.LOCK.UPDATE }) : null;
-    if (!application || application.admissionAccountId !== account?.id || application.applicationSource !== 'MANUAL' || !account || !user) { await transaction.rollback(); response.status(400).json({ success: false, message: 'This activation link is no longer valid', errors: [] }); return; }
+    if (!application || application.admissionAccountId !== account?.id || !account || !user) { await transaction.rollback(); response.status(400).json({ success: false, message: 'This activation link is no longer valid', errors: [] }); return; }
+    const student = await StudentsUser.findOne({ where: { userId: user.id }, transaction, lock: transaction.LOCK.UPDATE });
+    await user.update({ passwordHash: await hash(parsed.data.password, 12), isActive: true }, { transaction });
     await account.update({ passwordHash: await hash(parsed.data.password, 12), accountStatus: 'ACTIVE' }, { transaction });
+    if (student) await student.update({ accountStatus: 'ACTIVE' }, { transaction });
     await activation.update({ usedAt: new Date() }, { transaction });
     await transaction.commit();
     response.json({ success: true, message: 'Applicant account activated. You can now sign in and continue the application.', data: { applicationId: application.id, email: account.email } });

@@ -64,13 +64,15 @@ export async function previewRefund(input: { applicationId: number; reason: Refu
       paidLines.push({ feeHeadId: Number(line.feeHeadId), code: String(head?.code ?? ''), category: String(head?.category ?? 'OTHER'), refundClass: String(line.refundClass), description: String(line.description), paid: amount, sponsorFunded: paid.sponsor });
     }
   }
+  const refundablePaidLines = paidLines.filter((line) => line.category !== 'ADMISSION' && line.code !== 'ADMISSION_FEE');
+  if (paidLines.length > 0 && refundablePaidLines.length === 0) throw new RefundError('Application fees are non-refundable under university policy');
   const policyFacts = {
     tuitionSchedule: policy.tuitionSchedule as Array<{ untilDay: number; percent: number }>,
     nonRefundableCategories: (policy.nonRefundableCategories as string[] | null) ?? [],
     failedConditionTuitionPercent: Number(policy.failedConditionTuitionPercent), universityErrorRefundAll: Boolean(policy.universityErrorRefundAll),
     visaRefusalTuitionPercent: Number(policy.visaRefusalTuitionPercent), deferralRetainedCategories: (policy.deferralRetainedCategories as string[] | null) ?? [],
   };
-  return { policy, paidLines, result: calculateRefund({ policy: policyFacts, lines: paidLines, reason, effectiveDate: date, classesStartDate: context.classesStartDate }), currency };
+  return { policy, paidLines: refundablePaidLines, result: calculateRefund({ policy: policyFacts, lines: refundablePaidLines, reason, effectiveDate: date, classesStartDate: context.classesStartDate }), currency };
 }
 
 /** Persist a calculated refund. Preview callers must use previewRefund directly and never call this function. */

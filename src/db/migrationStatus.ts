@@ -48,6 +48,15 @@ const migrationNames = [
   '042-student-id-and-admission-records',
   '043-admission-reference-data',
   '044-student-course-registration-and-progression',
+  '045-admission-policy-alignment',
+  '046-admission-fine-ledger',
+  '047-admission-email-outbox',
+  '048-student-university-email',
+  '049-admission-academic-handover',
+  '050-academic-structure-completion',
+  '051-curriculum-course-management-completion',
+  '052-student-academic-management',
+  '053-student-academic-schedule',
 ];
 
 try {

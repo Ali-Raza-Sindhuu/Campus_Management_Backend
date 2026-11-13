@@ -45,6 +45,17 @@ export const config = {
     maxFileSize: Number(process.env.MAX_FILE_SIZE ?? 5 * 1024 * 1024),
   },
   payment: { provider: process.env.PAYMENT_PROVIDER ?? 'none' },
+  email: {
+    host: process.env.SMTP_HOST ?? '',
+    port: Number(process.env.SMTP_PORT ?? 587),
+    username: process.env.SMTP_USERNAME ?? '',
+    password: process.env.SMTP_PASSWORD ?? '',
+    fromEmail: process.env.SMTP_FROM_EMAIL ?? '',
+    fromName: process.env.SMTP_FROM_NAME ?? 'University Admissions',
+    secure: process.env.SMTP_SECURE === 'true',
+  },
+  studentEmailDomain: process.env.STUDENT_EMAIL_DOMAIN ?? '',
+  admission: { defaultSectionCapacity: Number(process.env.DEFAULT_SECTION_CAPACITY ?? 40) },
   databaseTesting: {
     enabled: process.env.ENABLE_DB_TEST_CONSOLE === 'true',
     environment: process.env.DB_TEST_ENV ?? '',
@@ -74,5 +85,8 @@ export function validateStartupConfig(): void {
   }
   if (config.databaseTesting.enabled && (config.nodeEnv === 'production' || !config.database.name.endsWith('_test') || config.databaseTesting.environment !== 'test')) {
     throw new Error('Database testing console requires DB_TEST_ENV=test, ENABLE_DB_TEST_CONSOLE=true, and a database name ending in _test.');
+  }
+  if (!Number.isInteger(config.email.port) || config.email.port < 1 || config.email.port > 65535) {
+    throw new Error('SMTP_PORT must be a valid TCP port.');
   }
 }

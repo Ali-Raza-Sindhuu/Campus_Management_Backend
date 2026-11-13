@@ -60,6 +60,7 @@ const departmentSchema = z
     code: z.string().trim().min(1).max(30),
     description: z.string().trim().max(5000).nullable().optional(),
     academicUnitId: z.coerce.number().int().positive().nullable().optional(),
+    facultyId: z.coerce.number().int().positive().nullable().optional(),
     isActive: z.boolean().optional(),
   })
   .strict();
@@ -88,6 +89,7 @@ const nullableCount = (max: number) =>
 const programSchema = z
   .object({
     departmentId: z.coerce.number().int().positive(),
+    facultyId: z.coerce.number().int().positive().nullable().optional(),
     degreeId: z.coerce.number().int().positive(),
     name: z.string().trim().min(2).max(180),
     code: z.string().trim().min(1).max(40),
@@ -100,6 +102,8 @@ const programSchema = z
     durationValue: z.coerce.number().positive().max(10000).nullable().optional(),
     durationUnit: z.enum(['YEARS', 'SEMESTERS', 'MONTHS', 'WEEKS', 'HOURS']).nullable().optional(),
     totalContactHours: nullableCount(100000),
+    approvedIntakeCapacity: nullableCount(100000),
+    defaultSectionCapacity: nullableCount(100000),
     isCreditBearing: z.boolean().optional(),
     entryRequirement: z.string().trim().max(255).nullable().optional(),
     accreditationBody: z.string().trim().max(80).nullable().optional(),
@@ -434,12 +438,16 @@ export async function updateDegreeType(request: Request, response: Response): Pr
 export async function createDepartment(request: Request, response: Response): Promise<void> {
   const parsed = departmentSchema.safeParse(request.body);
   if (!parsed.success) return invalid(response, 'Invalid department details', parsed.error.issues);
+  const academicUnitId = parsed.data.facultyId ?? parsed.data.academicUnitId;
+  if (parsed.data.facultyId != null && parsed.data.academicUnitId != null && parsed.data.facultyId !== parsed.data.academicUnitId) return invalid(response, 'facultyId and academicUnitId must identify the same faculty');
   if (
-    parsed.data.academicUnitId &&
-    !(await AcademicUnit.findOne({ where: { id: parsed.data.academicUnitId, ...active } }))
+    academicUnitId &&
+    !(await AcademicUnit.findOne({ where: { id: academicUnitId, unitType: 'FACULTY', ...active } }))
   )
     return invalid(response, 'Academic unit not found or inactive');
-  const row = await Department.create(parsed.data);
+  const { facultyId: _facultyId, ...departmentData } = parsed.data;
+  void _facultyId;
+  const row = await Department.create({ ...departmentData, academicUnitId: academicUnitId ?? null });
   response.status(201).json({ success: true, message: 'Department created', data: row });
 }
 export async function createDegree(request: Request, response: Response): Promise<void> {
@@ -456,14 +464,15 @@ export async function createDegree(request: Request, response: Response): Promis
 export async function createProgram(request: Request, response: Response): Promise<void> {
   const parsed = programSchema.safeParse(request.body);
   if (!parsed.success) return invalid(response, 'Invalid program details', parsed.error.issues);
-  if (
-    !(await Department.findByPk(parsed.data.departmentId)) ||
-    !(await Degree.findByPk(parsed.data.degreeId))
-  )
+  const department = await Department.findOne({ where: { id: parsed.data.departmentId, isActive: true } });
+  if (!department || !(await Degree.findByPk(parsed.data.degreeId)))
     return invalid(response, 'Program department and degree must exist');
+  if (parsed.data.facultyId != null && department.academicUnitId !== parsed.data.facultyId) return invalid(response, 'The selected department does not belong to the selected faculty');
   const consistency = programProblem(parsed.data);
   if (consistency) return invalid(response, consistency);
-  const row = await Program.create(parsed.data);
+  const { facultyId: _facultyId, ...programData } = parsed.data;
+  void _facultyId;
+  const row = await Program.create(programData);
   response.status(201).json({
     success: true,
     message: 'Program created',
@@ -686,12 +695,17 @@ export async function updateDepartment(request: Request, response: Response): Pr
       'Invalid department details',
       parsed.success ? [] : parsed.error.issues
     );
+  const academicUnitId = parsed.data.facultyId ?? parsed.data.academicUnitId;
+  if (parsed.data.facultyId != null && parsed.data.academicUnitId != null && parsed.data.facultyId !== parsed.data.academicUnitId)
+    return invalid(response, 'facultyId and academicUnitId must identify the same faculty');
   if (
-    parsed.data.academicUnitId &&
-    !(await AcademicUnit.findOne({ where: { id: parsed.data.academicUnitId, ...active } }))
+    academicUnitId &&
+    !(await AcademicUnit.findOne({ where: { id: academicUnitId, unitType: 'FACULTY', ...active } }))
   )
     return invalid(response, 'Academic unit not found or inactive');
-  await row.update(parsed.data);
+  const { facultyId: _facultyId, ...departmentData } = parsed.data;
+  void _facultyId;
+  await row.update({ ...departmentData, ...(academicUnitId !== undefined ? { academicUnitId } : {}) });
   response.json({ success: true, message: 'Department updated', data: row });
 }
 export async function updateDegree(request: Request, response: Response): Promise<void> {
@@ -722,8 +736,10 @@ export async function updateProgram(request: Request, response: Response): Promi
     return invalid(response, 'Invalid program details', parsed.success ? [] : parsed.error.issues);
   const departmentId = parsed.data.departmentId ?? row.departmentId;
   const degreeId = parsed.data.degreeId ?? row.degreeId;
-  if (!(await Department.findByPk(departmentId)) || !(await Degree.findByPk(degreeId)))
+  if (!(await Department.findOne({ where: { id: departmentId, isActive: true } })) || !(await Degree.findByPk(degreeId)))
     return invalid(response, 'Program department and degree must exist');
+  const department = await Department.findByPk(departmentId);
+  if (parsed.data.facultyId != null && department?.academicUnitId !== parsed.data.facultyId) return invalid(response, 'The selected department does not belong to the selected faculty');
   const consistency = programProblem({
     totalSemesters: row.totalSemesters,
     minimumSemesters: row.minimumSemesters,
@@ -735,7 +751,9 @@ export async function updateProgram(request: Request, response: Response): Promi
     ...parsed.data,
   });
   if (consistency) return invalid(response, consistency);
-  await row.update(parsed.data);
+  const { facultyId: _facultyId, ...programData } = parsed.data;
+  void _facultyId;
+  await row.update(programData);
   response.json({
     success: true,
     message: 'Program updated',

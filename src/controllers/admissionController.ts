@@ -1813,7 +1813,7 @@ export async function reviewDocument(request: Request, response: Response): Prom
       });
     return;
   }
-  if (!['verify', 'reject'].includes(action) || (action === 'reject' && !parsed.data.reason)) {
+  if (action !== 'verify') {
     response
       .status(400)
       .json({ success: false, message: 'Invalid document review action', errors: [] });
@@ -1854,7 +1854,7 @@ export async function reviewDocument(request: Request, response: Response): Prom
         .json({ success: false, message: 'Application not found for this document', errors: [] });
       return;
     }
-    const documentStatus = action === 'verify' ? 'VERIFIED' : 'REJECTED';
+    const documentStatus = 'VERIFIED';
     await document.update(
       {
         verificationStatus: documentStatus,
@@ -1875,23 +1875,6 @@ export async function reviewDocument(request: Request, response: Response): Prom
       },
       { transaction }
     );
-    if (
-      action === 'reject' &&
-      ['SUBMITTED', 'UNDER_REVIEW'].includes(application.applicationStatus)
-    ) {
-      const previousStatus = application.applicationStatus;
-      await application.update({ applicationStatus: 'NEEDS_CORRECTION' }, { transaction });
-      await AdmissionStatusHistory.create(
-        {
-          applicationId: application.id,
-          previousStatus,
-          newStatus: 'NEEDS_CORRECTION',
-          changedBy: owned(request),
-          remarks: parsed.data.reason,
-        },
-        { transaction }
-      );
-    }
     await transaction.commit();
     transactionOpen = false;
     response.json({ success: true, message: 'Document review saved', data: document });
@@ -2158,10 +2141,7 @@ export async function simulateCardPayment(request: Request, response: Response):
 
   const cardInput = z
     .object({
-      cardNumber: z.string().regex(/^\d{15,16}$/),
-      expiry: z.string().regex(/^(0[1-9]|1[0-2])\/\d{2}$/),
-      cvv: z.string().regex(/^\d{3,4}$/),
-      cardholder: z.string().trim().min(1).max(120),
+      option: z.enum(['DEMO_CARD_SUCCESS', 'DEMO_CARD_FAILURE', 'DEMO_CARD_ERROR']),
     })
     .strict()
     .safeParse(request.body);
@@ -2170,34 +2150,12 @@ export async function simulateCardPayment(request: Request, response: Response):
       .status(400)
       .json({
         success: false,
-        message: 'Enter valid simulated card details',
+        message: 'Select one of the configured demo payment options',
         errors: cardInput.error.issues,
       });
     return;
   }
-  const testCards = [
-    { number: '4242424242424242', expiry: '12/34', cvv: '123' },
-    { number: '5555555555554444', expiry: '11/33', cvv: '456' },
-    { number: '378282246310005', expiry: '10/32', cvv: '1234' },
-  ];
-  if (
-    !testCards.some(
-      (card) =>
-        card.number === cardInput.data.cardNumber &&
-        card.expiry === cardInput.data.expiry &&
-        card.cvv === cardInput.data.cvv
-    )
-  ) {
-    response
-      .status(402)
-      .json({
-        success: false,
-        message:
-          'Simulated card was declined. Verify the details or select one of the listed test cards.',
-        errors: [],
-      });
-    return;
-  }
+  const simulationOutcome = cardInput.data.option === 'DEMO_CARD_SUCCESS' ? 'PAID' : 'FAILED';
 
   const transaction = await sequelize.transaction();
   let transactionOpen = true;
@@ -2212,7 +2170,6 @@ export async function simulateCardPayment(request: Request, response: Response):
         id: pathParam(request, 'id'),
         admissionAccountId,
         applicationSource: 'ONLINE',
-        applicationStatus: { [Op.in]: ['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_CORRECTION'] },
       },
       transaction,
       lock: transaction.LOCK.UPDATE,
@@ -2245,6 +2202,11 @@ export async function simulateCardPayment(request: Request, response: Response):
         });
         return;
       }
+    }
+    if (!['DRAFT', 'SUBMITTED', 'UNDER_REVIEW', 'NEEDS_CORRECTION'].includes(application.applicationStatus)) {
+      await rollback();
+      response.status(409).json({ success: false, message: 'This application is not in a payable state', errors: [] });
+      return;
     }
     if (application.paymentStatus !== 'UNPAID' || (voucher && voucher.status !== 'UNPAID')) {
       await rollback();
@@ -2307,26 +2269,28 @@ export async function simulateCardPayment(request: Request, response: Response):
         applicationId: application.id,
         voucherId: paidVoucher.id,
         amount: paidVoucher.amount,
-        paymentMethod: 'CARD_SIMULATION',
+        paymentMethod: cardInput.data.option,
         transactionReference: `SIM-${randomBytes(12).toString('hex').toUpperCase()}`,
-        paymentStatus: 'PAID',
+        paymentStatus: simulationOutcome,
         paymentDate: now,
-        verificationRemarks: 'Development simulation only; no funds were transferred.',
+        verificationRemarks: `DEMO/SIMULATED transaction. Backend-defined outcome: ${simulationOutcome}; no funds were transferred.`,
       },
       { transaction }
     );
-    await paidVoucher.update({ status: 'PAID' }, { transaction });
-    await application.update({ paymentStatus: 'PAID' }, { transaction });
+    if (simulationOutcome === 'PAID') {
+      await paidVoucher.update({ status: 'PAID' }, { transaction });
+      await application.update({ paymentStatus: 'PAID' }, { transaction });
+    }
 
     await transaction.commit();
     transactionOpen = false;
-    response
-      .status(201)
-      .json({
-        success: true,
-        message: 'Simulated card payment recorded as paid; no funds were transferred',
-        data: payment,
-      });
+    response.status(simulationOutcome === 'PAID' ? 201 : 402).json({
+      success: simulationOutcome === 'PAID',
+      message: simulationOutcome === 'PAID'
+        ? 'Demo payment recorded as paid; no funds were transferred'
+        : 'Demo payment recorded as failed; no enrollment or receipt was created',
+      data: payment,
+    });
   } catch (error) {
     await rollback();
     throw error;

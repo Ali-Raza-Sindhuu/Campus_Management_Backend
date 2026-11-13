@@ -30,10 +30,10 @@ const A = {
 const money = (name: string, allowNull = true, defaultValue?: number) => A.dec(name, 14, 2, allowNull, defaultValue);
 const pct = (name: string, allowNull = true, defaultValue?: number) => A.dec(name, 5, 2, allowNull, defaultValue);
 
-function define(name: string, tableName: string, attributes: ModelAttributes): RowModel {
+function define(name: string, tableName: string, attributes: ModelAttributes, options: Record<string, unknown> = {}): RowModel {
   const model = class extends Model {} as unknown as RowModel;
   Object.defineProperty(model, 'name', { value: name });
-  model.init(attributes, { sequelize, tableName });
+  model.init(attributes, { sequelize, tableName, ...options });
   return model;
 }
 
@@ -132,6 +132,15 @@ export const FeePayment = define('FeePayment', 'fee_payments', {
   reference: A.str(120), bankName: A.str(120), instrumentNumber: A.str(60), instrumentDate: A.date(), depositDate: A.date(), receivedBy: A.uint(), sponsorId: A.uint(), creditId: A.uint(),
   status: A.en(['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED', 'BOUNCED', 'REVERSED'], false, 'PENDING_VERIFICATION'), verifiedBy: A.uint(), verifiedAt: A.dt(), rejectionReason: A.str(500),
 });
+export const FeeFinePolicy = define('FeeFinePolicy', 'fee_fine_policies', {
+  id: A.id, code: A.str(60, false), name: A.str(180, false), fineType: A.en(['FIXED', 'PERCENT'], false), frequency: A.en(['DAILY', 'WEEKLY', 'MONTHLY'], false),
+  graceDays: A.uint(false, 0), rate: money('rate', false), maximumFine: money('maximumFine'), compounding: A.bool(false), admissionSessionId: A.uint(), programId: A.uint(),
+  effectiveFrom: A.date(false), effectiveUntil: A.date(), isActive: A.bool(false), createdBy: A.uint(), updatedBy: A.uint(),
+});
+export const FeeFineLedger = define('FeeFineLedger', 'fee_fine_ledger', {
+  id: A.id, challanId: A.uint(false), applicationId: A.uint(false), policyId: A.uint(false), periodStart: A.date(false), periodEnd: A.date(false),
+  overdueUnits: A.uint(false), baseAmount: money('baseAmount', false), rate: money('rate', false), fineAmount: money('fineAmount', false), source: A.en(['SCHEDULED', 'ON_DEMAND', 'REVERSAL'], false), createdBy: A.uint(),
+});
 
 /* ------------------------------------------------------------------ scholarships and adjustments */
 export const ScholarshipScheme = define('ScholarshipScheme', 'scholarship_schemes', {
@@ -204,7 +213,7 @@ export const StudentIdRegistry = define('StudentIdRegistry', 'student_id_registr
 export const StudentAdmissionRecord = define('StudentAdmissionRecord', 'student_admission_records', {
   id: A.id, studentUserId: A.uint(false), applicationId: A.uint(false), enrollmentId: A.uint(), studentNumber: A.str(60, false), programId: A.uint(false), departmentId: A.uint(), degreeId: A.uint(), curriculumVersionId: A.uint(), cohortId: A.uint(),
   admissionSessionId: A.uint(false), entrySemesterId: A.uint(), entrySemesterNumber: A.uint(false, 1), applicantType: A.str(30, false), admissionCategory: A.str(40, false), quotaCode: A.str(40), feeAssessmentId: A.uint(),
-  scholarshipAwardIds: A.json('scholarshipAwardIds'), admissionDate: A.date(false), status: A.en(['ADMITTED', 'ACTIVE', 'WITHDRAWN', 'DEFERRED'], false, 'ADMITTED'),
+  scholarshipAwardIds: A.json('scholarshipAwardIds'), sectionId: A.uint(), admissionDate: A.date(false), status: A.en(['ADMITTED', 'ACTIVE', 'WITHDRAWN', 'DEFERRED'], false, 'ADMITTED'),
 });
 
 /* ------------------------------------------------------------------ associations used by services and controllers */

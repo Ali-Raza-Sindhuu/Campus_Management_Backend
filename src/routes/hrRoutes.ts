@@ -1,10 +1,28 @@
 import { Router } from 'express';
 import { hrErrorHandler } from '../lib/hrHttp.js';
 import foundationRoutes from './hr/foundationRoutes.js';
+import employeeRoutes from './hr/employeeRoutes.js';
+import qualificationsRoutes from './hr/qualificationsRoutes.js';
+import appointmentRoutes from './hr/appointmentRoutes.js';
+import recruitmentRoutes from './hr/recruitmentRoutes.js';
+import teachingRoutes from './hr/teachingRoutes.js';
+import attendanceRoutes from './hr/attendanceRoutes.js';
+import appraisalRoutes from './hr/appraisalRoutes.js';
+import payrollRoutes from './hr/payrollRoutes.js';
+import reportsRoutes from './hr/reportsRoutes.js';
 
 const router = Router();
 
 router.use(foundationRoutes);
+router.use(employeeRoutes);
+router.use(qualificationsRoutes);
+router.use(appointmentRoutes);
+router.use(recruitmentRoutes);
+router.use(teachingRoutes);
+router.use(attendanceRoutes);
+router.use(appraisalRoutes);
+router.use(payrollRoutes);
+router.use(reportsRoutes);
 
 // Error handler must be last
 router.use(hrErrorHandler);
