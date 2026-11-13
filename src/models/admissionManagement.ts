@@ -145,7 +145,7 @@ export const FeeFineLedger = define('FeeFineLedger', 'fee_fine_ledger', {
 /* ------------------------------------------------------------------ scholarships and adjustments */
 export const ScholarshipScheme = define('ScholarshipScheme', 'scholarship_schemes', {
   id: A.id, code: A.str(50, false), name: A.str(180, false), description: A.text(),
-  category: A.en(['MERIT', 'NEED_BASED', 'ORPHAN', 'HAFIZ_QURAN', 'KINSHIP', 'EMPLOYEE_WARD', 'ARMED_FORCES_WARD', 'SPORTS', 'DISABLED', 'GENDER_TARGETED', 'EXTERNAL', 'INTERNATIONAL', 'OTHER']),
+  category: A.en(['MERIT', 'MERIT_BASED', 'ALUMNI', 'NEED_BASED', 'ORPHAN', 'HAFIZ_QURAN', 'KINSHIP', 'EMPLOYEE_WARD', 'ARMED_FORCES_WARD', 'SPORTS', 'DISABLED', 'GENDER_TARGETED', 'EXTERNAL', 'INTERNATIONAL', 'OTHER']),
   fundingSource: A.en(['UNIVERSITY', 'HEC', 'GOVERNMENT', 'DONOR', 'SPONSOR'], false, 'UNIVERSITY'), sponsorId: A.uint(), benefitType: A.en(['PERCENT', 'FIXED_AMOUNT', 'FULL'], false, 'PERCENT'), benefitValue: money('benefitValue'), maxBenefitValue: money('maxBenefitValue'), currency: A.cur(),
   appliesToCategories: A.json('appliesToCategories'), applicantTypes: A.json('applicantTypes'), degreeAwardLevels: A.json('degreeAwardLevels'), programIds: A.json('programIds'), eligibility: A.json('eligibility'),
   requiresApplication: A.bool(true), autoAward: A.bool(false), durationType: A.en(['ONE_TIME', 'FIRST_SEMESTER', 'STANDARD_DURATION', 'ACADEMIC_YEAR_RENEWABLE'], false, 'STANDARD_DURATION'), durationSemesters: A.uint(), continuation: A.json('continuation'),
