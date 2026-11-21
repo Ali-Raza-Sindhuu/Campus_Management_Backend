@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import type { Request, Response } from 'express';
-import { Op } from 'sequelize';
+import { Op, type Transaction } from 'sequelize';
 import { z } from 'zod';
 import { ensureDatabaseConnection, sequelize } from '../db/connection.js';
 import {
@@ -10,7 +10,11 @@ import {
   retryDatabaseOperation,
 } from '../db/connectionErrors.js';
 import { config } from '../config/env.js';
-import { evaluateDirectAdmissionReadiness } from '../services/admissionReadiness.js';
+import {
+  canAdvanceApplicationToReview,
+  evaluateDirectAdmissionReadiness,
+  isApplicationActionBlockedByFee,
+} from '../services/admissionReadiness.js';
 import {
   AcademicRecord,
   AdmissionAccount,
@@ -45,6 +49,66 @@ const pathParam = (request: Request, name: string): string => {
   const value = request.params[name];
   return Array.isArray(value) ? (value[0] ?? '') : (value ?? '');
 };
+
+async function advanceApplicationToReviewIfReady(
+  application: AdmissionApplication,
+  actorId: number | undefined,
+  transaction: Transaction,
+): Promise<boolean> {
+  if (application.applicationStatus !== 'SUBMITTED') return false;
+
+  const offering = await ProgramAdmissionSession.findByPk(
+    application.programAdmissionSessionId,
+    { transaction },
+  );
+  if (!offering) {
+    throw new Error(`Admission offering not found for application ${application.id}`);
+  }
+
+  const requiredDocumentTypes = [
+    ...new Set([
+      'PHOTOGRAPH',
+      'SIGNATURE',
+      ...(offering.requiredDocuments ?? [])
+        .filter((requirement) => requirement.required)
+        .map((requirement) => requirement.documentType),
+    ]),
+  ];
+  const documents = await ApplicationDocument.findAll({
+    where: {
+      applicationId: application.id,
+      documentType: { [Op.in]: requiredDocumentTypes },
+    },
+    transaction,
+  });
+  if (
+    !canAdvanceApplicationToReview({
+      applicationStatus: application.applicationStatus,
+      applicationFee: offering.applicationFee,
+      paymentStatus: application.paymentStatus,
+      requiredDocumentTypes,
+      documents: documents.map((document) => ({
+        documentType: document.documentType,
+        verificationStatus: document.verificationStatus,
+      })),
+    })
+  ) {
+    return false;
+  }
+
+  await application.update({ applicationStatus: 'UNDER_REVIEW' }, { transaction });
+  await AdmissionStatusHistory.create(
+    {
+      applicationId: application.id,
+      previousStatus: 'SUBMITTED',
+      newStatus: 'UNDER_REVIEW',
+      changedBy: actorId ?? null,
+      remarks: 'Payment and required documents verified; application moved to review',
+    },
+    { transaction },
+  );
+  return true;
+}
 
 const draftSchema = z.object({
   id: z.coerce.number().int().positive().optional(),
@@ -862,9 +926,15 @@ export async function submitBankPaymentEvidence(
       return;
     }
     const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
+    const canResubmitRejectedManualPayment =
+      isStaff &&
+      application.applicationSource === 'MANUAL' &&
+      application.paymentStatus === 'UNPAID' &&
+      ['SUBMITTED', 'UNDER_REVIEW'].includes(application.applicationStatus);
     if (
       offering.paymentTiming === 'BEFORE_SUBMISSION' &&
-      !['DRAFT', 'NEEDS_CORRECTION'].includes(application.applicationStatus)
+      !['DRAFT', 'NEEDS_CORRECTION'].includes(application.applicationStatus) &&
+      !canResubmitRejectedManualPayment
     ) {
       await transaction.rollback();
       response
@@ -1247,17 +1317,24 @@ export async function submitManualApplication(request: Request, response: Respon
       },
       { transaction }
     );
-    await AdmissionFeeVoucher.create(
-      {
-        applicationId: application.id,
-        voucherNumber: voucherNumber(),
-        amount: fee,
-        issueDate: new Date(),
-        dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
-        status: 'UNPAID',
-      },
-      { transaction }
-    );
+    const existingVoucher = await AdmissionFeeVoucher.findOne({
+      where: { applicationId: application.id },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!existingVoucher) {
+      await AdmissionFeeVoucher.create(
+        {
+          applicationId: application.id,
+          voucherNumber: voucherNumber(),
+          amount: fee,
+          issueDate: new Date(),
+          dueDate: new Date(Date.now() + 14 * 24 * 60 * 60 * 1000),
+          status: 'UNPAID',
+        },
+        { transaction }
+      );
+    }
     await transaction.commit();
     response.json({
       success: true,
@@ -1624,6 +1701,7 @@ export async function adminApplications(request: Request, response: Response): P
     include: [
       { model: User, as: 'student', attributes: ['id', 'name', 'email', 'phone'] },
       { model: AdmissionSession, as: 'admissionSession' },
+      { model: AdmissionFeeVoucher, as: 'voucher' },
       {
         model: ProgramAdmissionSession,
         as: 'programAdmissionSession',
@@ -1777,6 +1855,23 @@ export async function adminApplicationAction(request: Request, response: Respons
         .json({ success: false, message: 'Invalid application status transition', errors: [] });
       return;
     }
+    if (['UNDER_REVIEW', 'VERIFIED', 'ELIGIBLE'].includes(action)) {
+      const offering = await ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, {
+        transaction,
+      });
+      if (
+        offering &&
+        isApplicationActionBlockedByFee(action, offering.applicationFee, application.paymentStatus)
+      ) {
+        await rollback();
+        response.status(409).json({
+          success: false,
+          message: 'Verify the application fee payment before progressing admission review',
+          errors: [],
+        });
+        return;
+      }
+    }
     const previousStatus = application.applicationStatus;
     await application.update({ applicationStatus: action }, { transaction });
     await AdmissionStatusHistory.create(
@@ -1875,9 +1970,20 @@ export async function reviewDocument(request: Request, response: Response): Prom
       },
       { transaction }
     );
+    const advancedToReview = await advanceApplicationToReviewIfReady(
+      application,
+      owned(request),
+      transaction,
+    );
     await transaction.commit();
     transactionOpen = false;
-    response.json({ success: true, message: 'Document review saved', data: document });
+    response.json({
+      success: true,
+      message: advancedToReview
+        ? 'Document review saved; payment and required documents are complete, so the application moved to review'
+        : 'Document review saved',
+      data: document,
+    });
   } catch (error) {
     await rollback();
     throw error;
@@ -1987,9 +2093,20 @@ export async function verifyPayment(request: Request, response: Response): Promi
     );
     await voucher.update({ status: 'PAID' }, { transaction });
     await application.update({ paymentStatus: 'PAID' }, { transaction });
+    const advancedToReview = await advanceApplicationToReviewIfReady(
+      application,
+      owned(request),
+      transaction,
+    );
     await transaction.commit();
     transactionOpen = false;
-    response.json({ success: true, message: 'Payment verified', data: payment });
+    response.json({
+      success: true,
+      message: advancedToReview
+        ? 'Payment verified; required documents are complete, so the application moved to review'
+        : 'Payment verified',
+      data: payment,
+    });
   } catch (error) {
     await rollback();
     throw error;
@@ -2141,7 +2258,7 @@ export async function simulateCardPayment(request: Request, response: Response):
 
   const cardInput = z
     .object({
-      option: z.enum(['DEMO_CARD_SUCCESS', 'DEMO_CARD_FAILURE', 'DEMO_CARD_ERROR']),
+      option: z.enum(['DEMO_CARD_SUCCESS', 'DEMO_CARD_FAILURE', 'DEMO_CARD_ERROR', 'DEMO_CARD_PENDING_REVIEW']),
     })
     .strict()
     .safeParse(request.body);
@@ -2155,7 +2272,11 @@ export async function simulateCardPayment(request: Request, response: Response):
       });
     return;
   }
-  const simulationOutcome = cardInput.data.option === 'DEMO_CARD_SUCCESS' ? 'PAID' : 'FAILED';
+  const simulationOutcome = cardInput.data.option === 'DEMO_CARD_SUCCESS'
+    ? 'PAID'
+    : cardInput.data.option === 'DEMO_CARD_PENDING_REVIEW'
+      ? 'PENDING_VERIFICATION'
+      : 'FAILED';
 
   const transaction = await sequelize.transaction();
   let transactionOpen = true;
@@ -2193,11 +2314,28 @@ export async function simulateCardPayment(request: Request, response: Response):
         transaction,
       });
       if (existingPayment) {
+        await advanceApplicationToReviewIfReady(application, undefined, transaction);
         await transaction.commit();
         transactionOpen = false;
         response.json({
           success: true,
           message: 'Simulated payment was already recorded',
+          data: existingPayment,
+        });
+        return;
+      }
+    }
+    if (application.paymentStatus === 'PENDING_VERIFICATION' && voucher?.status === 'PENDING_VERIFICATION') {
+      const existingPayment = await Payment.findOne({
+        where: { applicationId: application.id, paymentStatus: 'PENDING_VERIFICATION' },
+        transaction,
+      });
+      if (existingPayment) {
+        await transaction.commit();
+        transactionOpen = false;
+        response.json({
+          success: true,
+          message: 'Demo payment is already awaiting administrator verification',
           data: existingPayment,
         });
         return;
@@ -2269,26 +2407,32 @@ export async function simulateCardPayment(request: Request, response: Response):
         applicationId: application.id,
         voucherId: paidVoucher.id,
         amount: paidVoucher.amount,
-        paymentMethod: cardInput.data.option,
+        paymentMethod: 'CARD_SIMULATION',
         transactionReference: `SIM-${randomBytes(12).toString('hex').toUpperCase()}`,
         paymentStatus: simulationOutcome,
-        paymentDate: now,
-        verificationRemarks: `DEMO/SIMULATED transaction. Backend-defined outcome: ${simulationOutcome}; no funds were transferred.`,
+        paymentDate: simulationOutcome === 'PAID' ? now : null,
+        verificationRemarks: `DEMO/SIMULATED transaction. Backend-defined outcome: ${simulationOutcome}; no funds were transferred.${simulationOutcome === 'PENDING_VERIFICATION' ? ' Awaiting administrator approval.' : ''}`,
       },
       { transaction }
     );
     if (simulationOutcome === 'PAID') {
       await paidVoucher.update({ status: 'PAID' }, { transaction });
       await application.update({ paymentStatus: 'PAID' }, { transaction });
+      await advanceApplicationToReviewIfReady(application, undefined, transaction);
+    } else if (simulationOutcome === 'PENDING_VERIFICATION') {
+      await paidVoucher.update({ status: 'PENDING_VERIFICATION' }, { transaction });
+      await application.update({ paymentStatus: 'PENDING_VERIFICATION' }, { transaction });
     }
 
     await transaction.commit();
     transactionOpen = false;
-    response.status(simulationOutcome === 'PAID' ? 201 : 402).json({
-      success: simulationOutcome === 'PAID',
+    response.status(simulationOutcome === 'PENDING_VERIFICATION' ? 202 : simulationOutcome === 'PAID' ? 201 : 402).json({
+      success: simulationOutcome !== 'FAILED',
       message: simulationOutcome === 'PAID'
         ? 'Demo payment recorded as paid; no funds were transferred'
-        : 'Demo payment recorded as failed; no enrollment or receipt was created',
+        : simulationOutcome === 'PENDING_VERIFICATION'
+          ? 'Demo card payment submitted for administrator verification; no funds were transferred'
+          : 'Demo payment recorded as failed; no enrollment or receipt was created',
       data: payment,
     });
   } catch (error) {

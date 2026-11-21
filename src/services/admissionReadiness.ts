@@ -11,6 +11,37 @@ export interface DirectAdmissionReadinessInput {
   requiredDocuments: Array<{ documentType: string; required: boolean; verificationStatus: string }>;
 }
 
+export function isApplicationActionBlockedByFee(
+  action: string,
+  applicationFee: number | string | null,
+  paymentStatus: string,
+): boolean {
+  const feeGateActions = new Set(['UNDER_REVIEW', 'VERIFIED', 'ELIGIBLE']);
+  return feeGateActions.has(action)
+    && Number(applicationFee) > 0
+    && !['PAID', 'WAIVED'].includes(paymentStatus);
+}
+
+export function canAdvanceApplicationToReview(input: {
+  applicationStatus: string;
+  applicationFee: number | string | null;
+  paymentStatus: string;
+  requiredDocumentTypes: string[];
+  documents: Array<{ documentType: string; verificationStatus: string }>;
+}): boolean {
+  const paymentSatisfied =
+    Number(input.applicationFee) <= 0 || ['PAID', 'WAIVED'].includes(input.paymentStatus);
+  const requiredDocumentsVerified = input.requiredDocumentTypes.every((documentType) =>
+    input.documents.some(
+      (document) =>
+        document.documentType === documentType && document.verificationStatus === 'VERIFIED',
+    ),
+  );
+  return (
+    input.applicationStatus === 'SUBMITTED' && paymentSatisfied && requiredDocumentsVerified
+  );
+}
+
 export function evaluateDirectAdmissionReadiness(input: DirectAdmissionReadinessInput) {
   const submitted = !['DRAFT', 'WITHDRAWN'].includes(input.applicationStatus);
   const paymentSatisfied = ['PAID', 'WAIVED'].includes(input.paymentStatus);

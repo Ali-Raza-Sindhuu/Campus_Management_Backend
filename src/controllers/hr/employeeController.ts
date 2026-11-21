@@ -27,7 +27,7 @@ import { Op } from 'sequelize';
 
 const hrDocumentStorageDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../storage/private/hr-documents');
 
-function assertEmployeeScope(request: Request, employee: HrEmployee | null): asserts employee is HrEmployee {
+function assertEmployeeScope(request: Request, employee: InstanceType<typeof HrEmployee> | null): asserts employee is InstanceType<typeof HrEmployee> {
   if (!employee || !scopeAllows(request.hrScope!, {
     employeeId: Number(employee.id),
     departmentId: employee.primaryDepartmentId as number | null,

@@ -4,6 +4,7 @@ import {
   AcademicUnit,
   AcademicYear,
   AdmissionSession,
+  Course,
   Curriculum,
   CurriculumVersion,
   Degree,
@@ -18,14 +19,17 @@ import { resolveStructureRule } from '../services/courseOutline.js';
 
 const active = { isActive: true };
 const unitType = z.enum(['FACULTY', 'SCHOOL', 'INSTITUTE', 'COLLEGE', 'CENTER', 'OTHER']);
+const nullablePositiveId = z.union([z.null(), z.coerce.number().int().positive()]).optional();
 const academicUnitSchema = z
   .object({
     code: z.string().trim().min(1).max(40),
     name: z.string().trim().min(2).max(180),
+    shortName: z.string().trim().max(80).nullable().optional(),
     unitType,
-    parentId: z.coerce.number().int().positive().nullable().optional(),
+    parentId: nullablePositiveId,
     description: z.string().trim().max(5000).nullable().optional(),
-    headUserId: z.coerce.number().int().positive().nullable().optional(),
+    headName: z.string().trim().max(150).nullable().optional(),
+    headUserId: nullablePositiveId,
     contactEmail: z.string().email().max(190).nullable().optional(),
     contactPhone: z.string().trim().max(30).nullable().optional(),
     establishedOn: z.string().date().nullable().optional(),
@@ -58,9 +62,13 @@ const departmentSchema = z
   .object({
     name: z.string().trim().min(2).max(150),
     code: z.string().trim().min(1).max(30),
+    shortName: z.string().trim().max(80).nullable().optional(),
     description: z.string().trim().max(5000).nullable().optional(),
-    academicUnitId: z.coerce.number().int().positive().nullable().optional(),
-    facultyId: z.coerce.number().int().positive().nullable().optional(),
+    headName: z.string().trim().max(150).nullable().optional(),
+    establishedOn: z.string().date().nullable().optional(),
+    headEmployeeId: nullablePositiveId,
+    academicUnitId: nullablePositiveId,
+    facultyId: nullablePositiveId,
     isActive: z.boolean().optional(),
   })
   .strict();
@@ -93,6 +101,14 @@ const programSchema = z
     degreeId: z.coerce.number().int().positive(),
     name: z.string().trim().min(2).max(180),
     code: z.string().trim().min(1).max(40),
+    shortName: z.string().trim().max(80).optional(),
+    hecCode: z.string().trim().max(80).optional(),
+    academicLevel: z.string().trim().max(40).optional(),
+    studyMode: z.enum(['Regular', 'Morning', 'Evening', 'Weekend', 'Distance Learning', 'Online']).optional(),
+    minimumPercentage: z.coerce.number().min(0).max(100).optional(),
+    allowedShifts: z.array(z.enum(['Morning', 'Evening', 'Weekend'])).max(3)
+      .refine((shifts) => new Set(shifts).size === shifts.length, 'Admission shifts must be unique')
+      .optional(),
     description: z.string().trim().max(5000).nullable().optional(),
     duration: z.string().trim().max(50).nullable().optional(),
     creditHours: z.coerce.number().int().nonnegative().nullable().optional(),
@@ -399,6 +415,28 @@ export async function updateAcademicUnit(request: Request, response: Response): 
   await row.update({ ...parsed.data, updatedBy: adminId(request) });
   response.json({ success: true, message: 'Academic unit updated', data: row });
 }
+export async function deleteAcademicUnit(request: Request, response: Response): Promise<void> {
+  const row = await AcademicUnit.findByPk(pathId(request));
+  if (!row) {
+    response.status(404).json({ success: false, message: 'Academic unit not found', errors: [] });
+    return;
+  }
+  if (await AcademicUnit.count({ where: { parentId: row.id } })) {
+    response.status(409).json({ success: false, message: 'Academic unit has child units and cannot be deleted', errors: [] });
+    return;
+  }
+  const departments = await Department.findAll({ where: { academicUnitId: row.id }, attributes: ['id'], raw: true });
+  const departmentIds = departments.map((department) => department.id);
+  if (departmentIds.length && await Program.count({ where: { departmentId: departmentIds } })) {
+    response.status(409).json({ success: false, message: 'Academic unit has degree programmes and cannot be deleted', errors: [] });
+    return;
+  }
+  if (departmentIds.length) {
+    await Department.update({ academicUnitId: null }, { where: { academicUnitId: row.id } });
+  }
+  await row.destroy();
+  response.json({ success: true, message: 'Academic unit deleted', data: { id: row.id } });
+}
 export async function adminDegreeTypes(_request: Request, response: Response): Promise<void> {
   response.json({
     success: true,
@@ -438,7 +476,7 @@ export async function updateDegreeType(request: Request, response: Response): Pr
 export async function createDepartment(request: Request, response: Response): Promise<void> {
   const parsed = departmentSchema.safeParse(request.body);
   if (!parsed.success) return invalid(response, 'Invalid department details', parsed.error.issues);
-  const academicUnitId = parsed.data.facultyId ?? parsed.data.academicUnitId;
+  const academicUnitId = parsed.data.facultyId !== undefined ? parsed.data.facultyId : parsed.data.academicUnitId;
   if (parsed.data.facultyId != null && parsed.data.academicUnitId != null && parsed.data.facultyId !== parsed.data.academicUnitId) return invalid(response, 'facultyId and academicUnitId must identify the same faculty');
   if (
     academicUnitId &&
@@ -453,6 +491,10 @@ export async function createDepartment(request: Request, response: Response): Pr
 export async function createDegree(request: Request, response: Response): Promise<void> {
   const parsed = degreeSchema.safeParse(request.body);
   if (!parsed.success) return invalid(response, 'Invalid degree details', parsed.error.issues);
+  if (await Degree.findOne({ where: { abbreviation: parsed.data.abbreviation } })) {
+    response.status(409).json({ success: false, message: 'A degree with this abbreviation already exists', errors: [] });
+    return;
+  }
   if (
     parsed.data.degreeTypeId &&
     !(await DegreeType.findOne({ where: { id: parsed.data.degreeTypeId, ...active } }))
@@ -695,7 +737,7 @@ export async function updateDepartment(request: Request, response: Response): Pr
       'Invalid department details',
       parsed.success ? [] : parsed.error.issues
     );
-  const academicUnitId = parsed.data.facultyId ?? parsed.data.academicUnitId;
+  const academicUnitId = parsed.data.facultyId !== undefined ? parsed.data.facultyId : parsed.data.academicUnitId;
   if (parsed.data.facultyId != null && parsed.data.academicUnitId != null && parsed.data.facultyId !== parsed.data.academicUnitId)
     return invalid(response, 'facultyId and academicUnitId must identify the same faculty');
   if (
@@ -708,6 +750,27 @@ export async function updateDepartment(request: Request, response: Response): Pr
   await row.update({ ...departmentData, ...(academicUnitId !== undefined ? { academicUnitId } : {}) });
   response.json({ success: true, message: 'Department updated', data: row });
 }
+export async function deleteDepartment(request: Request, response: Response): Promise<void> {
+  const row = await Department.findByPk(pathId(request));
+  if (!row) {
+    response.status(404).json({ success: false, message: 'Department not found', errors: [] });
+    return;
+  }
+  const [programmeCount, courseCount] = await Promise.all([
+    Program.count({ where: { departmentId: row.id } }),
+    Course.count({ where: { departmentId: row.id } }),
+  ]);
+  if (programmeCount || courseCount) {
+    response.status(409).json({
+      success: false,
+      message: `Department is in use by ${programmeCount} programme(s) and ${courseCount} course(s); deactivate it instead.`,
+      errors: [],
+    });
+    return;
+  }
+  await row.destroy();
+  response.json({ success: true, message: 'Department deleted', data: { id: row.id } });
+}
 export async function updateDegree(request: Request, response: Response): Promise<void> {
   const row = await Degree.findByPk(pathId(request));
   if (!row) {
@@ -717,6 +780,13 @@ export async function updateDegree(request: Request, response: Response): Promis
   const parsed = degreeSchema.partial().safeParse(request.body);
   if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0)
     return invalid(response, 'Invalid degree details', parsed.success ? [] : parsed.error.issues);
+  if (parsed.data.abbreviation) {
+    const duplicate = await Degree.findOne({ where: { abbreviation: parsed.data.abbreviation } });
+    if (duplicate && duplicate.id !== row.id) {
+      response.status(409).json({ success: false, message: 'A degree with this abbreviation already exists', errors: [] });
+      return;
+    }
+  }
   if (
     parsed.data.degreeTypeId &&
     !(await DegreeType.findOne({ where: { id: parsed.data.degreeTypeId, ...active } }))

@@ -82,6 +82,9 @@ const migrationNames = [
   '120-academic-scheduling',
   '121-access-control-groups',
   '122-access-group-name-unique',
+  '123-admin-module-workspaces',
+  '124-academic-org-display-fields',
+  '125-programme-master-fields',
 ];
 
 try {

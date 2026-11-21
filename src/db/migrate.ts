@@ -60,6 +60,8 @@ import { up as createAcademicScheduling } from './migrations/120-academic-schedu
 import { up as createAccessControlGroups } from './migrations/121-access-control-groups.js';
 import { up as ensureUniqueAccessGroupNames } from './migrations/122-access-group-name-unique.js';
 import { up as createAdminModuleWorkspaces } from './migrations/123-admin-module-workspaces.js';
+import { up as addAcademicOrgDisplayFields } from './migrations/124-academic-org-display-fields.js';
+import { up as addProgrammeMasterFields } from './migrations/125-programme-master-fields.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -123,6 +125,8 @@ const migrations = [
   { name: '121-access-control-groups', run: createAccessControlGroups },
   { name: '122-access-group-name-unique', run: ensureUniqueAccessGroupNames },
   { name: '123-admin-module-workspaces', run: createAdminModuleWorkspaces },
+  { name: '124-academic-org-display-fields', run: addAcademicOrgDisplayFields },
+  { name: '125-programme-master-fields', run: addProgrammeMasterFields },
 ];
 
 export async function runMigrations(): Promise<void> {

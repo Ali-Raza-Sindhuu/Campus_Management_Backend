@@ -8,6 +8,8 @@ import {
   adminSessions,
   adminSessionPrograms,
   createAcademicUnit,
+  deleteAcademicUnit,
+  deleteDepartment,
   createDegreeType,
   createDegree,
   createDepartment,
@@ -267,6 +269,7 @@ router.get('/admin/academic-units', ...admin, adminAcademicUnits);
 router.get('/admin/academic-units/:id', ...admin, getAcademicUnit);
 router.post('/admin/academic-units', ...admin, createAcademicUnit);
 router.patch('/admin/academic-units/:id', ...admin, updateAcademicUnit);
+router.delete('/admin/academic-units/:id', ...admin, deleteAcademicUnit);
 router.get('/admin/degree-types', ...admin, adminDegreeTypes);
 router.post('/admin/degree-types', ...admin, createDegreeType);
 router.patch('/admin/degree-types/:id', ...admin, updateDegreeType);
@@ -285,6 +288,7 @@ router.get('/admin/programs', ...admin, adminPrograms);
 router.get('/admin/admission-sessions', ...admin, adminSessions);
 router.get('/admin/admission-sessions/:sessionId/programs', ...admin, adminSessionPrograms);
 router.patch('/admin/departments/:id', ...admin, updateDepartment);
+router.delete('/admin/departments/:id', ...admin, deleteDepartment);
 router.patch('/admin/degrees/:id', ...admin, updateDegree);
 router.patch('/admin/programs/:id', ...admin, updateProgram);
 router.patch('/admin/admission-sessions/:id', ...admin, updateSession);

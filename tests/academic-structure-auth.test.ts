@@ -30,4 +30,18 @@ describe('academic structure administration contracts', () => {
     expect(response.status).toBe(401);
     expect(response.body.message).toBe('Authentication required');
   });
+
+  it('requires an authenticated user to access the academic workspace snapshot', async () => {
+    const response = await request(app).get('/api/v1/admin/module-workspaces/academic');
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Authentication required');
+  });
+
+  it('requires an authenticated user to update the academic workspace snapshot', async () => {
+    const response = await request(app)
+      .put('/api/v1/admin/module-workspaces/academic')
+      .send({ revision: 0, data: {} });
+    expect(response.status).toBe(401);
+    expect(response.body.message).toBe('Authentication required');
+  });
 });

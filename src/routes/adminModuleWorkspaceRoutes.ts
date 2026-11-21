@@ -1,4 +1,4 @@
-import { Router, type Request } from 'express';
+import { Router, type NextFunction, type Request, type Response } from 'express';
 import { Transaction } from 'sequelize';
 import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
@@ -6,7 +6,12 @@ import { AdminModuleWorkspace, type AdminWorkspaceKey } from '../models/adminMod
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
 
 const router = Router();
-const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
+function requireWorkspaceRole(request: Request, response: Response, next: NextFunction): void {
+  const roleCheck = request.params.workspace === 'academic'
+    ? requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'FACULTY_DEAN', 'DEPARTMENT_HEAD')
+    : requireRoles('SUPER_ADMIN', 'ADMIN');
+  roleCheck(request, response, next);
+}
 const keys = {
   academic: ['erp', 'org', 'batches', 'degrees', 'programMaster', 'sections', 'institution', 'academicSessions', 'grading', 'timetable'],
   sis: ['sis', 'sisRecords', 'sisEnrollment', 'sisAcademicRecords', 'sisProgression', 'sisAttendance', 'sisOperations'],
@@ -18,7 +23,22 @@ const saveSchema = z.object({
 }).strict();
 const actorId = (request: Request): number | null => request.authenticatedUser?.id ?? null;
 
-router.get('/admin/module-workspaces/:workspace', ...admin, async (request, response) => {
+function decodeWorkspaceData(value: unknown): Record<string, unknown> {
+  let decoded = value;
+  if (typeof decoded === 'string') {
+    try {
+      decoded = JSON.parse(decoded) as unknown;
+    } catch {
+      throw new Error('Stored module workspace data is not valid JSON.');
+    }
+  }
+  if (!decoded || typeof decoded !== 'object' || Array.isArray(decoded)) {
+    throw new Error('Stored module workspace data must be a JSON object.');
+  }
+  return decoded as Record<string, unknown>;
+}
+
+router.get('/admin/module-workspaces/:workspace', requireAuth, requireWorkspaceRole, async (request, response) => {
   const parsed = keySchema.safeParse(request.params.workspace);
   if (!parsed.success) {
     response.status(400).json({ success: false, message: 'Unknown module workspace', errors: parsed.error.issues });
@@ -28,11 +48,11 @@ router.get('/admin/module-workspaces/:workspace', ...admin, async (request, resp
   response.json({
     success: true,
     message: 'Module workspace retrieved',
-    data: { data: workspace?.data ?? {}, revision: workspace?.revision ?? 0 },
+    data: { data: workspace ? decodeWorkspaceData(workspace.data) : {}, revision: workspace?.revision ?? 0 },
   });
 });
 
-router.put('/admin/module-workspaces/:workspace', ...admin, async (request, response) => {
+router.put('/admin/module-workspaces/:workspace', requireAuth, requireWorkspaceRole, async (request, response) => {
   const parsedKey = keySchema.safeParse(request.params.workspace);
   const parsedBody = saveSchema.safeParse(request.body);
   if (!parsedKey.success || !parsedBody.success) {
@@ -87,7 +107,7 @@ router.put('/admin/module-workspaces/:workspace', ...admin, async (request, resp
   response.json({
     success: true,
     message: 'Module workspace saved',
-    data: { data: result.data, revision: result.revision },
+    data: { data: decodeWorkspaceData(result.data), revision: result.revision },
   });
 });
 
