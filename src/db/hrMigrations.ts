@@ -17,6 +17,8 @@ import { up as hrPayrollRuns, down as hrPayrollRunsDown } from './migrations/114
 import { up as hrPayrollOutputs, down as hrPayrollOutputsDown } from './migrations/115-hr-payroll-outputs.js';
 import { up as hrReports, down as hrReportsDown } from './migrations/116-hr-reports.js';
 import { up as hrNotifications, down as hrNotificationsDown } from './migrations/117-hr-notifications.js';
+import { up as hrPerformancePlanning, down as hrPerformancePlanningDown } from './migrations/118-hr-performance-planning.js';
+import { up as hrContractTemplates, down as hrContractTemplatesDown } from './migrations/119-hr-contract-templates.js';
 
 export const hrMigrations: Array<{ name: string; run: (queryInterface: QueryInterface) => Promise<void>; down?: (queryInterface: QueryInterface) => Promise<void> }> = [
   { name: '100-hr-foundation', run: hrFoundation, down: hrFoundationDown },
@@ -37,4 +39,6 @@ export const hrMigrations: Array<{ name: string; run: (queryInterface: QueryInte
   { name: '115-hr-payroll-outputs', run: hrPayrollOutputs, down: hrPayrollOutputsDown },
   { name: '116-hr-reports', run: hrReports, down: hrReportsDown },
   { name: '117-hr-notifications', run: hrNotifications, down: hrNotificationsDown },
+  { name: '118-hr-performance-planning', run: hrPerformancePlanning, down: hrPerformancePlanningDown },
+  { name: '119-hr-contract-templates', run: hrContractTemplates, down: hrContractTemplatesDown },
 ];

@@ -54,6 +54,12 @@ import { up as completeAcademicStructure } from './migrations/050-academic-struc
 import { up as completeCurriculumCourseManagement } from './migrations/051-curriculum-course-management-completion.js';
 import { up as createStudentAcademicManagement } from './migrations/052-student-academic-management.js';
 import { up as addStudentAcademicSchedule } from './migrations/053-student-academic-schedule.js';
+import { up as addAdmissionScholarshipTypes } from './migrations/118-admission-scholarship-types.js';
+import { up as addAccessControlApi } from './migrations/119-access-control-api.js';
+import { up as createAcademicScheduling } from './migrations/120-academic-scheduling.js';
+import { up as createAccessControlGroups } from './migrations/121-access-control-groups.js';
+import { up as ensureUniqueAccessGroupNames } from './migrations/122-access-group-name-unique.js';
+import { up as createAdminModuleWorkspaces } from './migrations/123-admin-module-workspaces.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -111,6 +117,12 @@ const migrations = [
   { name: '052-student-academic-management', run: createStudentAcademicManagement },
   { name: '053-student-academic-schedule', run: addStudentAcademicSchedule },
   ...hrMigrations,
+  { name: '118-admission-scholarship-types', run: addAdmissionScholarshipTypes },
+  { name: '119-access-control-api', run: addAccessControlApi },
+  { name: '120-academic-scheduling', run: createAcademicScheduling },
+  { name: '121-access-control-groups', run: createAccessControlGroups },
+  { name: '122-access-group-name-unique', run: ensureUniqueAccessGroupNames },
+  { name: '123-admin-module-workspaces', run: createAdminModuleWorkspaces },
 ];
 
 export async function runMigrations(): Promise<void> {

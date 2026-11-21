@@ -16,6 +16,9 @@ import {
   createShiftHandler,
   recordAttendanceHandler,
   listAttendanceHandler,
+  listRegularizationsHandler,
+  createRegularizationHandler,
+  decideRegularizationHandler,
 } from '../../controllers/hr/attendanceController.js';
 
 const router = Router();
@@ -40,5 +43,8 @@ router.post('/admin/hr/shifts', requireAuth, enforcePasswordChange, requirePermi
 // Attendance
 router.post('/admin/hr/attendance/record', requireAuth, enforcePasswordChange, requirePermission('hr.attendance.manage'), recordAttendanceHandler);
 router.get('/admin/hr/attendance', requireAuth, enforcePasswordChange, requirePermission('hr.attendance.read'), listAttendanceHandler);
+router.get('/admin/hr/attendance/regularizations', requireAuth, enforcePasswordChange, requirePermission('hr.attendance.read'), listRegularizationsHandler);
+router.post('/admin/hr/attendance/regularizations', requireAuth, enforcePasswordChange, requirePermission('hr.attendance.manage'), createRegularizationHandler);
+router.post('/admin/hr/attendance/regularizations/:id/decision', requireAuth, enforcePasswordChange, requirePermission('hr.attendance.manage'), decideRegularizationHandler);
 
 export default router;

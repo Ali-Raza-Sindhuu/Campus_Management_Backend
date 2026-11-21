@@ -6,6 +6,8 @@ import {
   listComponentsHandler,
   createComponentHandler,
   listStructuresHandler,
+  listStatutoryRulesHandler,
+  createStatutoryRuleHandler,
   getCompensationHandler,
   createCompensationHandler,
   listLoansHandler,
@@ -23,6 +25,8 @@ const router = Router();
 router.get('/admin/hr/payroll/components', requireAuth, enforcePasswordChange, requirePermission('hr.payroll.config'), listComponentsHandler);
 router.post('/admin/hr/payroll/components', requireAuth, enforcePasswordChange, requirePermission('hr.payroll.config'), createComponentHandler);
 router.get('/admin/hr/payroll/structures', requireAuth, enforcePasswordChange, requirePermission('hr.payroll.config'), listStructuresHandler);
+router.get('/admin/hr/payroll/statutory-rules', requireAuth, enforcePasswordChange, requirePermission('hr.payroll.config'), listStatutoryRulesHandler);
+router.post('/admin/hr/payroll/statutory-rules', requireAuth, enforcePasswordChange, requirePermission('hr.payroll.config'), createStatutoryRuleHandler);
 
 // Compensations
 router.get('/admin/hr/employees/:id/compensation', requireAuth, enforcePasswordChange, requirePermission('hr.salary.read'), getCompensationHandler);

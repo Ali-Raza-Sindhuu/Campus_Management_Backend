@@ -38,6 +38,16 @@ export const HrContract = define('HrContract', 'hr_contracts', {
   letterId: A.uint(),
 });
 
+export const HrContractTemplate = define('HrContractTemplate', 'hr_contract_templates', {
+  id: A.id,
+  code: A.str(60, false),
+  name: A.str(180, false),
+  employmentType: A.en(['PERMANENT', 'TENURE_TRACK', 'CONTRACT', 'VISITING', 'ADJUNCT', 'PART_TIME', 'PROBATION', 'INTERN']),
+  terms: A.json('terms'),
+  status: A.en(['DRAFT', 'PUBLISHED', 'ARCHIVED'], false, 'DRAFT'),
+  createdBy: A.uint(),
+});
+
 export const HrProbation = define('HrProbation', 'hr_probations', {
   id: A.id,
   appointmentId: A.uint(false),

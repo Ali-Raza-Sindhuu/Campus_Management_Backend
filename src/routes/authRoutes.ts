@@ -2,6 +2,7 @@ import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { adminLogin, admissionLogin, admissionMe, admissionRegister, currentUser, logout, studentLogin, studentRegister, updateStudentProfile } from '../controllers/authController.js';
 import { requireAdmissionAuth, requireAuth, requireRoles } from '../middlewares/auth.js';
+import { ADMIN_ACCESS_ROLES } from '../constants/accessControl.js';
 
 const router = Router();
 const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });
@@ -14,8 +15,8 @@ router.post('/admission/login', loginLimit, admissionLogin);
 router.post('/logout', logout);
 router.post('/admin/auth/logout', logout);
 router.get('/me', requireAuth, currentUser);
-router.get('/admin/me', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), currentUser);
-router.get('/admin/auth/me', requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN'), currentUser);
+router.get('/admin/me', requireAuth, requireRoles(...ADMIN_ACCESS_ROLES), currentUser);
+router.get('/admin/auth/me', requireAuth, requireRoles(...ADMIN_ACCESS_ROLES), currentUser);
 router.get('/student/me', requireAuth, requireRoles('STUDENT'), currentUser);
 router.get('/admission/me', requireAdmissionAuth, admissionMe);
 router.patch('/student/me', requireAuth, requireRoles('STUDENT'), updateStudentProfile);

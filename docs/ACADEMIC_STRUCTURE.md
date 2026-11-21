@@ -33,6 +33,9 @@ erDiagram
   COURSE ||--o{ COURSE_OFFERING : "runs in a term"
   SEMESTER ||--o{ COURSE_OFFERING : "regular or summer"
   COURSE_OFFERING ||--o{ OFFERING_SECTION : sections
+  OFFERING_SECTION ||--o{ SECTION_INSTRUCTOR : "HR teaching assignment"
+  SECTION_INSTRUCTOR ||--o{ ACADEMIC_TIMETABLE_SLOT : teaches
+  ACADEMIC_ROOM ||--o{ ACADEMIC_TIMETABLE_SLOT : hosts
 ```
 
 Reading it top to bottom: a **faculty/school** contains **departments**; a department offers **programmes** and owns **courses**. A programme is an instance of a **degree** (BS, MS, ADP, Diploma …) whose **degree type** carries the **HEC structure rule**. A programme has **curricula**, each with **versions**; a version is a list of **programme semesters 1..N** that allocate courses with a **classification** (general education, domain core, capstone …). The **academic calendar** (year → Fall/Spring/Summer **semesters**) is linked to admission through **admission sessions** (intake year and term). A **cohort** binds *programme + curriculum version + entry term*, and the cohort's progress through the curriculum determines which **course offerings** each term needs. Summer terms hold only repeat/remedial/deficiency offerings unless an exception reason is recorded.
@@ -75,6 +78,8 @@ Seeded as **published, advisory** rules effective 2023‑08‑01. Source notes a
 * **Summer terms**: a `SUMMER` term always has season SUMMER; a course must be summer-eligible; a `REGULAR` summer offering needs an exception reason. Calendar warnings: regular terms under 16 teaching weeks, summer terms outside 8–9 weeks.
 * **Cohorts** need a published curriculum version of the same programme; entering at semester N > 1 needs an active articulation or lateral-entry pathway; the entry term must match the programme's intake terms and the admission session's intake semester.
 * **Offering demand**: `GET /admin/semesters/:id/offering-suggestions` and `POST …/generate-offerings` compute, per cohort, which curriculum semester it is in during that term and plan those courses.
+* **Timetable**: each weekly slot references an HR instructor assignment; its semester and course section are derived from that assignment. Optional cohort-section linkage is checked against the offering programme. Room capacity, instructor availability, and room/instructor/section overlaps are validated. Published slots can only be cancelled, preserving the schedule record.
+* **Institution profile and rooms**: the singleton institution profile and room inventory have database-backed admin APIs. Rooms referenced by active timetable slots cannot be made unavailable, and capacity cannot be reduced below an assigned course section's capacity.
 * **Short courses and diplomas** use the same tables: non-credit programmes, 0-credit courses, one "block" instead of semesters, cohorts with start/end dates.
 * Duplicate codes and foreign-key violations now return `409` instead of `500`.
 
@@ -93,13 +98,16 @@ Admin (SUPER_ADMIN, ADMIN):
 * `GET|POST /admin/course-offerings`, `GET|PATCH|DELETE …/:id`, `POST …/:id/sections`, `PATCH|DELETE /admin/course-offering-sections/:id`
 * `GET /admin/semesters/:id/offering-suggestions`, `POST /admin/semesters/:id/generate-offerings`
 * `GET|POST /admin/programs/:programId/requirements`, `POST …/requirements/validate`, `PATCH|DELETE /admin/programme-requirements/:id`, `POST …/:id/publish|archive`
+* `GET|PUT /admin/institution/profile`
+* `GET|POST /admin/academic/rooms`, `PATCH /admin/academic/rooms/:id`
+* `GET|POST /admin/academic/timetable`, `PATCH|DELETE /admin/academic/timetable/:id`
 
 Existing endpoints accept the new fields: degree types, programmes (response now carries `warnings`), courses, curriculum semesters/classifications, academic semesters (response carries `warnings`), admission sessions and programme offerings.
 
 ## Applying
 
 1. Copy the `src` folder over yours (new files plus nine modified files).
-2. Run migrations (`RUN_MIGRATIONS_ON_STARTUP=true` or `runMigrations`). They are idempotent and safe on existing data: existing courses become `n (n+0)`, sessions link to an academic year with a matching code, and degrees named BS/BBA/BA/BSc/ADP/MS/MSc/MA/MBA/MPhil/PhD are linked to the matching degree type. Anything else is left for you to classify (the overview endpoint lists them).
+2. Run migrations (`RUN_MIGRATIONS_ON_STARTUP=true` or `runMigrations`). They are idempotent and safe on existing data: existing courses become `n (n+0)`, sessions link to an academic year with a matching code, and degrees named BS/BBA/BA/BSc/ADP/MS/MSc/MA/MBA/MPhil/PhD are linked to the matching degree type. Migration 120 adds the institution profile, academic rooms, and timetable slots without changing existing records. Anything else is left for you to classify (the overview endpoint lists them).
 3. Classify your degrees (`degreeTypeId`) and set `totalSemesters` on programmes; the overview endpoint's `attention` list shows what is still missing.
 
 Verified: type-check clean (the original had 6 errors), migrations upgraded a database holding legacy rows, and 257 end-to-end checks passed against MySQL.

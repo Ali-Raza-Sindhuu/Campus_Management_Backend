@@ -158,6 +158,17 @@ import {
   publicCourseOutline,
   versionHecCompliance,
 } from '../controllers/courseOutlineController.js';
+import {
+  cancelTimetableSlot,
+  createAcademicRoom,
+  createTimetableSlot,
+  getInstitutionProfile,
+  listAcademicRooms,
+  listTimetableSlots,
+  updateAcademicRoom,
+  updateInstitutionProfile,
+  updateTimetableSlot,
+} from '../controllers/academicSchedulingController.js';
 
 const router = Router();
 router.get('/public/departments', publicDepartments);
@@ -167,6 +178,16 @@ router.get('/public/admission-sessions', publicSessions);
 router.get('/public/admission-sessions/:id/programs', publicSessionPrograms);
 router.get('/public/academic-calendar-events', publicCalendarEvents);
 const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
+const academicAdmin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'FACULTY_DEAN', 'DEPARTMENT_HEAD')];
+router.get('/admin/institution/profile', ...admin, getInstitutionProfile);
+router.put('/admin/institution/profile', ...admin, updateInstitutionProfile);
+router.get('/admin/academic/rooms', ...academicAdmin, listAcademicRooms);
+router.post('/admin/academic/rooms', ...academicAdmin, createAcademicRoom);
+router.patch('/admin/academic/rooms/:id', ...academicAdmin, updateAcademicRoom);
+router.get('/admin/academic/timetable', ...academicAdmin, listTimetableSlots);
+router.post('/admin/academic/timetable', ...academicAdmin, createTimetableSlot);
+router.patch('/admin/academic/timetable/:id', ...academicAdmin, updateTimetableSlot);
+router.delete('/admin/academic/timetable/:id', ...academicAdmin, cancelTimetableSlot);
 router.get('/admin/academic-years', ...admin, adminAcademicYears);
 router.get('/admin/academic-years/:id', ...admin, getAcademicYear);
 router.post('/admin/academic-years', ...admin, createAcademicYear);

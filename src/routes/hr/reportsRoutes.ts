@@ -4,6 +4,7 @@ import { enforcePasswordChange } from '../../middlewares/enforcePasswordChange.j
 import { requirePermission } from '../../middlewares/hrPermissions.js';
 import {
   listReportCatalogueHandler,
+  listHrAuditLogHandler,
   runReportByKeyHandler,
   listSavedReportsHandler,
   createSavedReportHandler,
@@ -20,6 +21,8 @@ import {
 } from '../../controllers/hr/reportsController.js';
 
 const router = Router();
+
+router.get('/admin/hr/audit-log', requireAuth, enforcePasswordChange, requirePermission('hr.report.read'), listHrAuditLogHandler);
 
 // Report catalogue & execution
 router.get('/admin/hr/reports', requireAuth, enforcePasswordChange, requirePermission('hr.report.read'), listReportCatalogueHandler);

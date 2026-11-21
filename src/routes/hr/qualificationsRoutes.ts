@@ -10,6 +10,8 @@ import {
   createExperienceHandler,
   listPublicationsHandler,
   createPublicationHandler,
+  getResearchProfileHandler,
+  putResearchProfileHandler,
   listRegistrationsHandler,
   createRegistrationHandler,
   getEligibilityHandler,
@@ -32,6 +34,8 @@ router.post('/admin/hr/employees/:id/experiences', requireAuth, enforcePasswordC
 // Publications
 router.get('/admin/hr/employees/:id/publications', requireAuth, enforcePasswordChange, requirePermission('hr.qualification.manage'), listPublicationsHandler);
 router.post('/admin/hr/employees/:id/publications', requireAuth, enforcePasswordChange, requirePermission('hr.qualification.manage'), createPublicationHandler);
+router.get('/admin/hr/employees/:id/research-profile', requireAuth, enforcePasswordChange, requirePermission('hr.qualification.manage'), getResearchProfileHandler);
+router.put('/admin/hr/employees/:id/research-profile', requireAuth, enforcePasswordChange, requirePermission('hr.qualification.manage'), putResearchProfileHandler);
 
 // Registrations
 router.get('/admin/hr/employees/:id/registrations', requireAuth, enforcePasswordChange, requirePermission('hr.qualification.manage'), listRegistrationsHandler);

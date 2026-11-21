@@ -1,4 +1,6 @@
 import type { Request, Response } from 'express';
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../../db/connection.js';
 import { z } from 'zod';
 import { ok, created, parseBody, paramId, optionalQueryId } from '../../lib/hrHttp.js';
 import {
@@ -30,6 +32,24 @@ function toCsv(rows: Record<string, unknown>[]): string {
 }
 
 // ---- REPORT CATALOGUE ----
+export async function listHrAuditLogHandler(request: Request, response: Response): Promise<void> {
+  const limit = Math.min(Math.max(Number.parseInt(String(request.query.limit ?? '50'), 10) || 50, 1), 200);
+  const offset = Math.max(Number.parseInt(String(request.query.offset ?? '0'), 10) || 0, 0);
+  const rows = await sequelize.query<{
+    id: number;
+    actor_user_id: number | null;
+    action: string;
+    entity_type: string;
+    entity_id: string | null;
+    metadata: unknown;
+    created_at: Date;
+  }>(
+    'SELECT id, actor_user_id, action, entity_type, entity_id, metadata, created_at FROM audit_logs ORDER BY created_at DESC LIMIT :limit OFFSET :offset',
+    { replacements: { limit, offset }, type: QueryTypes.SELECT },
+  );
+  ok(response, 'Audit log retrieved', rows);
+}
+
 export async function listReportCatalogueHandler(_request: Request, response: Response): Promise<void> {
   ok(response, 'OK', REPORT_KEYS.map((key) => ({ key })));
 }

@@ -9,9 +9,11 @@ import {
   HrPayrollPeriod,
   HrPayrollRunEmployee,
   HrPayslip,
+  HrStatutoryRuleSet,
 } from '../../models/hr/payroll.js';
 import { calculatePayrollRun, lockPayrollRun } from '../../services/hr/payrollService.js';
 import { HrError } from '../../services/hr/hrErrors.js';
+import { audit } from '../../services/hr/audit.js';
 
 // ---- SALARY COMPONENTS ----
 export async function listComponentsHandler(_request: Request, response: Response): Promise<void> {
@@ -40,6 +42,27 @@ export async function createComponentHandler(request: Request, response: Respons
 export async function listStructuresHandler(_request: Request, response: Response): Promise<void> {
   const rows = await HrSalaryStructure.findAll();
   ok(response, 'OK', rows.map((r) => r.toJSON()));
+}
+
+export async function listStatutoryRulesHandler(_request: Request, response: Response): Promise<void> {
+  const rows = await HrStatutoryRuleSet.findAll({ order: [['effectiveFrom', 'DESC']] });
+  ok(response, 'OK', rows.map((row) => row.toJSON()));
+}
+
+export async function createStatutoryRuleHandler(request: Request, response: Response): Promise<void> {
+  const data = parseBody(z.object({
+    ruleType: z.enum(['INCOME_TAX', 'SOCIAL_SECURITY', 'EOBI', 'PROVIDENT_FUND', 'GRATUITY', 'MINIMUM_WAGE']),
+    name: z.string().trim().min(1).max(150),
+    effectiveFrom: z.string().date(),
+    effectiveUntil: z.string().date().nullable().optional(),
+    status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
+    enforcementMode: z.enum(['ADVISORY', 'STRICT']).optional(),
+    sourceNote: z.string().max(2000).nullable().optional(),
+    config: z.record(z.string(), z.unknown()),
+  }).strict(), request.body);
+  const row = await HrStatutoryRuleSet.create(data);
+  await audit(request.authenticatedUser?.id ?? null, 'HR_STATUTORY_RULE_CREATED', 'HrStatutoryRuleSet', row.id as number, { ruleType: data.ruleType, effectiveFrom: data.effectiveFrom });
+  created(response, 'Statutory rule created', row.toJSON());
 }
 
 // ---- COMPENSATIONS ----

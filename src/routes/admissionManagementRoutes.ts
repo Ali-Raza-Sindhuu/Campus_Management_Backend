@@ -1,7 +1,9 @@
 import { Router, type Request, type Response } from 'express';
+import rateLimit from 'express-rate-limit';
+import { randomUUID } from 'node:crypto';
 import { z } from 'zod';
 import { AdmissionApplication } from '../models/index.js';
-import { AdmissionCondition, AdmissionDuplicateFlag, AdmissionSeatAllocation, AdmissionWaitlistEntry, InternationalApplicantDetails } from '../models/admissionManagement.js';
+import { AdmissionCondition, AdmissionDuplicateFlag, AdmissionInquiry, AdmissionSeatAllocation, AdmissionWaitlistEntry, InternationalApplicantDetails } from '../models/admissionManagement.js';
 import { requireAdmissionAuth, requireAuth, requireRoles } from '../middlewares/auth.js';
 import { sequelize } from '../db/connection.js';
 import { evaluateApplicationGate } from '../services/admission/gateService.js';
@@ -13,13 +15,92 @@ import { audit } from '../services/admission/auditLog.js';
 
 const router = Router();
 const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
+const publicInquiryLimit = rateLimit({
+  windowMs: 15 * 60 * 1000,
+  limit: 10,
+  standardHeaders: true,
+  legacyHeaders: false,
+  message: { success: false, message: 'Too many inquiry submissions. Please try again later.', errors: [] },
+});
 const id = z.string().regex(/^\d+$/).transform(Number).refine((value) => Number.isSafeInteger(value) && value > 0, 'Expected a positive integer id');
 const reason = z.enum(['VOLUNTARY', 'FAILED_CONDITIONS', 'VISA_REFUSED', 'UNIVERSITY_ERROR', 'DISCIPLINARY', 'NON_PAYMENT', 'DEATH_OR_ILLNESS', 'DUPLICATE', 'OTHER']);
+const inquiryStatus = z.enum(['NEW', 'CONTACTED', 'FOLLOW_UP', 'LOST']);
+const publicInquirySchema = z.object({
+  name: z.string().trim().min(2).max(100),
+  email: z.string().trim().email().max(190),
+  subject: z.string().trim().min(3).max(150),
+  message: z.string().trim().min(10).max(2000),
+}).strict();
 const actorId = (request: Request): number | null => request.authenticatedUser?.id ?? null;
 const adminError = (response: Response, error: unknown): void => {
   if (error instanceof RefundError) { response.status(error.status).json({ success: false, message: error.message, errors: [] }); return; }
   throw error;
 };
+
+router.post('/admission/inquiries', publicInquiryLimit, async (request, response) => {
+  const parsed = publicInquirySchema.safeParse(request.body);
+  if (!parsed.success) {
+    response.status(400).json({ success: false, message: 'Invalid inquiry details', errors: parsed.error.issues });
+    return;
+  }
+  const { name, email, subject, message } = parsed.data;
+  const inquiry = await AdmissionInquiry.create({
+    reference: `WEB-${randomUUID().replace(/-/g, '').slice(0, 20).toUpperCase()}`,
+    fullName: name,
+    email,
+    source: 'EMAIL',
+    notes: `Subject: ${subject}\n\n${message}`,
+    status: 'NEW',
+  });
+  response.status(201).json({
+    success: true,
+    message: 'Your inquiry has been received',
+    data: { id: inquiry.get('id'), reference: inquiry.get('reference'), status: inquiry.get('status') },
+  });
+});
+
+router.get('/admin/admissions/inquiries', ...admin, async (request, response) => {
+  const status = z.enum(['NEW', 'CONTACTED', 'FOLLOW_UP', 'CONVERTED', 'LOST']).optional().safeParse(request.query.status);
+  if (!status.success) {
+    response.status(400).json({ success: false, message: 'Invalid inquiry status filter', errors: status.error.issues });
+    return;
+  }
+  const inquiries = await AdmissionInquiry.findAll({
+    where: status.data ? { status: status.data } : {},
+    order: [['createdAt', 'DESC']],
+    limit: 200,
+  });
+  response.json({ success: true, message: 'Admission inquiries retrieved', data: inquiries });
+});
+
+router.patch('/admin/admissions/inquiries/:id', ...admin, async (request, response) => {
+  const parsedId = id.safeParse(request.params.id);
+  const body = z.object({
+    status: inquiryStatus,
+    nextFollowUpAt: z.string().date().nullable().optional(),
+  }).strict().safeParse(request.body);
+  if (!parsedId.success || !body.success) {
+    response.status(400).json({
+      success: false,
+      message: 'Invalid inquiry update',
+      errors: [...(parsedId.success ? [] : parsedId.error.issues), ...(body.success ? [] : body.error.issues)],
+    });
+    return;
+  }
+  const inquiry = await AdmissionInquiry.findByPk(parsedId.data);
+  if (!inquiry) {
+    response.status(404).json({ success: false, message: 'Admission inquiry not found', errors: [] });
+    return;
+  }
+  await inquiry.update({
+    status: body.data.status,
+    handledBy: actorId(request),
+    ...(body.data.nextFollowUpAt !== undefined
+      ? { nextFollowUpAt: body.data.nextFollowUpAt ? new Date(`${body.data.nextFollowUpAt}T12:00:00.000Z`) : null }
+      : {}),
+  });
+  response.json({ success: true, message: 'Admission inquiry updated', data: inquiry });
+});
 
 router.get('/admin/admissions/applications/:id/gate', ...admin, async (request, response) => {
   const parsed = id.safeParse(request.params.id); const stage = z.enum(['OFFER', 'ENROLLMENT']).safeParse(request.query.stage);

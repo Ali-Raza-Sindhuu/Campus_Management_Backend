@@ -1,5 +1,6 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
+import { Op } from 'sequelize';
 import { ok, created, parseBody, paramId } from '../../lib/hrHttp.js';
 import {
   HrAppointment,
@@ -7,8 +8,11 @@ import {
   HrProbation,
   HrRoleAssignment,
   HrLetter,
+  HrPromotion,
+  HrContractTemplate,
 } from '../../models/hr/appointments.js';
 import { createAppointment, approveAppointment, syncRoleAssignment } from '../../services/hr/appointmentService.js';
+import { audit } from '../../services/hr/audit.js';
 import { HrError } from '../../services/hr/hrErrors.js';
 
 // ---- APPOINTMENTS ----
@@ -80,6 +84,39 @@ export async function createContractHandler(request: Request, response: Response
   created(response, 'Contract created', contract.toJSON());
 }
 
+export async function listContractTemplatesHandler(_request: Request, response: Response): Promise<void> {
+  const rows = await HrContractTemplate.findAll({ order: [['name', 'ASC']] });
+  ok(response, 'Contract templates retrieved', rows.map((row) => row.toJSON()));
+}
+
+export async function createContractTemplateHandler(request: Request, response: Response): Promise<void> {
+  const data = parseBody(z.object({
+    code: z.string().trim().min(1).max(60),
+    name: z.string().trim().min(1).max(180),
+    employmentType: z.enum(['PERMANENT', 'TENURE_TRACK', 'CONTRACT', 'VISITING', 'ADJUNCT', 'PART_TIME', 'PROBATION', 'INTERN']).nullable().optional(),
+    terms: z.record(z.string(), z.unknown()),
+    status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
+  }).strict(), request.body);
+  const template = await HrContractTemplate.create({ ...data, createdBy: request.authenticatedUser?.id ?? null });
+  await audit(request.authenticatedUser?.id ?? null, 'HR_CONTRACT_TEMPLATE_CREATED', 'HrContractTemplate', template.id as number, { code: data.code });
+  created(response, 'Contract template created', template.toJSON());
+}
+
+export async function patchContractTemplateHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request);
+  const template = await HrContractTemplate.findByPk(id);
+  if (!template) throw new HrError('Contract template not found', 404);
+  const data = parseBody(z.object({
+    name: z.string().trim().min(1).max(180).optional(),
+    employmentType: z.enum(['PERMANENT', 'TENURE_TRACK', 'CONTRACT', 'VISITING', 'ADJUNCT', 'PART_TIME', 'PROBATION', 'INTERN']).nullable().optional(),
+    terms: z.record(z.string(), z.unknown()).optional(),
+    status: z.enum(['DRAFT', 'PUBLISHED', 'ARCHIVED']).optional(),
+  }).strict(), request.body);
+  await template.update(data);
+  await audit(request.authenticatedUser?.id ?? null, 'HR_CONTRACT_TEMPLATE_UPDATED', 'HrContractTemplate', id, { status: data.status });
+  ok(response, 'Contract template updated', template.toJSON());
+}
+
 // ---- PROBATIONS ----
 export async function listProbationsHandler(_request: Request, response: Response): Promise<void> {
   const rows = await HrProbation.findAll({ where: { status: 'RUNNING' }, order: [['endDate', 'ASC']] });
@@ -109,6 +146,48 @@ export async function decideProbationHandler(request: Request, response: Respons
   });
 
   ok(response, `Probation ${decision.toLowerCase()}`, prob.toJSON());
+}
+
+export async function listPromotionsHandler(request: Request, response: Response): Promise<void> {
+  const employeeId = request.query.employeeId ? Number(request.query.employeeId) : undefined;
+  const rows = await HrPromotion.findAll({ where: employeeId ? { employeeId } : {}, order: [['createdAt', 'DESC']] });
+  ok(response, 'Promotion requests retrieved', rows.map((row) => row.toJSON()));
+}
+
+export async function createPromotionHandler(request: Request, response: Response): Promise<void> {
+  const employeeId = paramId(request);
+  const data = parseBody(z.object({
+    fromRank: z.string().trim().min(1).max(60),
+    toRank: z.string().trim().min(1).max(60),
+    effectiveDate: z.string().date(),
+    committeeNotes: z.string().max(5000).optional(),
+  }).strict(), request.body);
+  if (data.fromRank === data.toRank) throw new HrError('Promotion target rank must differ from the current rank', 400);
+  const pending = await HrPromotion.findOne({ where: { employeeId, status: { [Op.in]: ['DRAFT', 'REQUESTED', 'UNDER_REVIEW'] } } });
+  if (pending) throw new HrError('This employee already has a pending promotion request', 409);
+  const promotion = await HrPromotion.create({ ...data, employeeId, status: 'REQUESTED', requestedBy: request.authenticatedUser?.id ?? null });
+  await audit(request.authenticatedUser?.id ?? null, 'HR_PROMOTION_REQUESTED', 'HrPromotion', promotion.id as number, { employeeId, fromRank: data.fromRank, toRank: data.toRank });
+  created(response, 'Promotion request submitted', promotion.toJSON());
+}
+
+export async function decidePromotionHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request);
+  const { decision, committeeNotes } = parseBody(z.object({
+    decision: z.enum(['RECOMMENDED', 'APPROVED', 'REJECTED']),
+    committeeNotes: z.string().max(5000).optional(),
+  }).strict(), request.body);
+  const promotion = await HrPromotion.findByPk(id);
+  if (!promotion) throw new HrError('Promotion request not found', 404);
+  if (!['REQUESTED', 'UNDER_REVIEW', 'RECOMMENDED'].includes(String(promotion.status))) throw new HrError('Promotion request has already been decided', 409);
+  if (decision === 'APPROVED' && promotion.requestedBy === request.authenticatedUser?.id) throw new HrError('The requester cannot approve their own promotion', 403);
+  await promotion.update({
+    status: decision,
+    committeeNotes: committeeNotes ?? promotion.committeeNotes,
+    decidedBy: decision === 'RECOMMENDED' ? null : request.authenticatedUser?.id ?? null,
+    decidedAt: decision === 'RECOMMENDED' ? null : new Date(),
+  });
+  await audit(request.authenticatedUser?.id ?? null, 'HR_PROMOTION_DECIDED', 'HrPromotion', id, { decision });
+  ok(response, `Promotion ${decision.toLowerCase()}`, promotion.toJSON());
 }
 
 // ---- ROLE ASSIGNMENTS ----

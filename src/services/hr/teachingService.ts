@@ -21,7 +21,7 @@ export async function getEmployeeWorkload(
   if (!employee) throw new HrError('Employee not found', 404);
 
   // 1. Sum teaching credit shares
-  const semesterSections = await sequelize.query<{ id: number }>(`SELECT cos.id FROM course_offering_sections cos JOIN course_offerings co ON co.id = cos.course_offering_id WHERE co.semester_id = :semesterId`, { replacements: { semesterId }, type: QueryTypes.SELECT });
+  const semesterSections = await sequelize.query<{ id: number }>(`SELECT cos.id FROM course_offering_sections cos JOIN course_offerings co ON co.id = cos.offering_id WHERE co.semester_id = :semesterId`, { replacements: { semesterId }, type: QueryTypes.SELECT });
   const assignments = semesterSections.length ? await SectionInstructor.findAll({ where: { employeeId, sectionId: semesterSections.map((row) => row.id), status: { [Op.in]: ['PLANNED', 'CONFIRMED'] } } }) : [];
   const teachingCredits = assignments.reduce((sum, a) => sum + Number(a.creditShare), 0);
 
@@ -85,7 +85,7 @@ export async function assignSectionInstructor(input: {
     const employee = await HrEmployee.findByPk(input.employeeId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!employee) throw new HrError('Employee not found', 404);
     if (employee.status !== 'ACTIVE' || employee.category !== 'FACULTY') throw new HrError(`Cannot assign teaching to employee in ${employee.status} ${employee.category} status`, 409);
-    const sectionRows = await sequelize.query<{ course_id: number; semester_id: number }>(`SELECT co.course_id, co.semester_id FROM course_offering_sections cos JOIN course_offerings co ON co.id = cos.course_offering_id WHERE cos.id = :sectionId AND cos.status <> 'CANCELLED' LIMIT 1 FOR UPDATE`, { replacements: { sectionId: input.sectionId }, type: QueryTypes.SELECT, transaction });
+    const sectionRows = await sequelize.query<{ course_id: number; semester_id: number }>(`SELECT co.course_id, co.semester_id FROM course_offering_sections cos JOIN course_offerings co ON co.id = cos.offering_id WHERE cos.id = :sectionId AND cos.status <> 'CANCELLED' LIMIT 1 FOR UPDATE`, { replacements: { sectionId: input.sectionId }, type: QueryTypes.SELECT, transaction });
     const section = sectionRows[0];
     if (!section) throw new HrError('Course offering section not found or cancelled', 404);
     const duplicate = await SectionInstructor.findOne({ where: { sectionId: input.sectionId, employeeId: input.employeeId, role: input.role, status: { [Op.in]: ['PLANNED', 'CONFIRMED'] } }, transaction, lock: transaction.LOCK.UPDATE });

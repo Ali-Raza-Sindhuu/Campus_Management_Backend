@@ -9,9 +9,12 @@ import {
   HrInterviewScore,
   HrOffer,
   HrStaffingNorm,
+  HrOnboardingTask,
+  HrOnboardingTemplate,
 } from '../../models/hr/recruitment.js';
 import { checkStaffingNorm, hireCandidate } from '../../services/hr/recruitmentService.js';
 import { HrError } from '../../services/hr/hrErrors.js';
+import { audit } from '../../services/hr/audit.js';
 
 // ---- STAFFING NORMS ----
 export async function listStaffingNormsHandler(_request: Request, response: Response): Promise<void> {
@@ -178,6 +181,14 @@ export async function scheduleInterviewRoundHandler(request: Request, response: 
   created(response, 'Interview scheduled', round.toJSON());
 }
 
+export async function listInterviewRoundsHandler(request: Request, response: Response): Promise<void> {
+  const candidateId = request.query.candidateId ? Number(request.query.candidateId) : undefined;
+  const where: Record<string, unknown> = {};
+  if (candidateId) where.candidateId = candidateId;
+  const rounds = await HrInterviewRound.findAll({ where, order: [['scheduledAt', 'DESC']] });
+  ok(response, 'OK', rounds.map((round) => round.toJSON()));
+}
+
 export async function submitInterviewScoreHandler(request: Request, response: Response): Promise<void> {
   const roundId = paramId(request, 'roundId');
   const data = parseBody(
@@ -210,6 +221,14 @@ export async function submitInterviewScoreHandler(request: Request, response: Re
 }
 
 // ---- OFFERS ----
+export async function listOffersHandler(request: Request, response: Response): Promise<void> {
+  const candidateId = request.query.candidateId ? Number(request.query.candidateId) : undefined;
+  const where: Record<string, unknown> = {};
+  if (candidateId) where.candidateId = candidateId;
+  const offers = await HrOffer.findAll({ where, order: [['createdAt', 'DESC']] });
+  ok(response, 'OK', offers.map((offer) => offer.toJSON()));
+}
+
 export async function createOfferHandler(request: Request, response: Response): Promise<void> {
   const candidateId = paramId(request);
   const data = parseBody(
@@ -257,4 +276,56 @@ export async function hireCandidateHandler(request: Request, response: Response)
   );
 
   created(response, 'Candidate hired successfully', result);
+}
+
+export async function listOnboardingTasksHandler(request: Request, response: Response): Promise<void> {
+  const employeeId = request.query.employeeId ? Number(request.query.employeeId) : undefined;
+  const rows = await HrOnboardingTask.findAll({
+    where: employeeId ? { employeeId } : {},
+    order: [['dueDate', 'ASC']],
+  });
+  ok(response, 'Onboarding tasks retrieved', rows.map((row) => row.toJSON()));
+}
+
+export async function createOnboardingTaskHandler(request: Request, response: Response): Promise<void> {
+  const data = parseBody(z.object({
+    employeeId: z.number().int().positive(),
+    task: z.string().trim().min(1).max(255),
+    ownerRole: z.string().trim().min(1).max(60),
+    dueDate: z.string().date().nullable().optional(),
+  }).strict(), request.body);
+  const task = await HrOnboardingTask.create({ ...data, status: 'PENDING' });
+  await audit(request.authenticatedUser?.id ?? null, 'HR_ONBOARDING_TASK_CREATED', 'HrOnboardingTask', task.id as number, { employeeId: data.employeeId });
+  created(response, 'Onboarding task created', task.toJSON());
+}
+
+export async function updateOnboardingTaskHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request);
+  const { status } = parseBody(z.object({ status: z.enum(['PENDING', 'DONE', 'WAIVED']) }).strict(), request.body);
+  const task = await HrOnboardingTask.findByPk(id);
+  if (!task) throw new HrError('Onboarding task not found', 404);
+  if (task.status === status) throw new HrError('Onboarding task already has that status', 409);
+  await task.update({
+    status,
+    completedBy: status === 'DONE' ? request.authenticatedUser?.id ?? null : null,
+    completedAt: status === 'DONE' ? new Date() : null,
+  });
+  await audit(request.authenticatedUser?.id ?? null, 'HR_ONBOARDING_TASK_STATUS_UPDATED', 'HrOnboardingTask', id, { status });
+  ok(response, 'Onboarding task updated', task.toJSON());
+}
+
+export async function listOnboardingTemplatesHandler(_request: Request, response: Response): Promise<void> {
+  const rows = await HrOnboardingTemplate.findAll({ order: [['name', 'ASC']] });
+  ok(response, 'Onboarding templates retrieved', rows.map((row) => row.toJSON()));
+}
+
+export async function createOnboardingTemplateHandler(request: Request, response: Response): Promise<void> {
+  const data = parseBody(z.object({
+    code: z.string().trim().min(1).max(60),
+    name: z.string().trim().min(1).max(150),
+    items: z.array(z.object({ task: z.string().trim().min(1).max(255), ownerRole: z.string().trim().min(1).max(60), dueDays: z.number().int().min(0).optional() }).strict()).min(1),
+  }).strict(), request.body);
+  const template = await HrOnboardingTemplate.create(data);
+  await audit(request.authenticatedUser?.id ?? null, 'HR_ONBOARDING_TEMPLATE_CREATED', 'HrOnboardingTemplate', template.id as number, { code: data.code });
+  created(response, 'Onboarding template created', template.toJSON());
 }

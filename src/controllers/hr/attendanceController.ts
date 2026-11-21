@@ -9,12 +9,15 @@ import {
   HrShift,
   HrAttendance,
   HrEmployeeShift,
+  HrAttendanceRegularization,
 } from '../../models/hr/attendance.js';
 import { HrEmployee } from '../../models/hr/employee.js';
 import { Op } from 'sequelize';
+import { sequelize } from '../../db/connection.js';
 import { applyForLeave, approveLeaveRequest, getEmployeeLeaveBalance } from '../../services/hr/leaveService.js';
 import { determineAttendanceStatus } from '../../services/hr/attendanceEngine.js';
 import { HrError } from '../../services/hr/hrErrors.js';
+import { audit } from '../../services/hr/audit.js';
 
 // ---- LEAVE TYPES & POLICIES ----
 export async function listLeaveTypesHandler(_request: Request, response: Response): Promise<void> {
@@ -184,4 +187,81 @@ export async function listAttendanceHandler(request: Request, response: Response
   if (employeeId) where.employeeId = employeeId;
   const rows = await HrAttendance.findAll({ where, order: [['attendanceDate', 'DESC']] });
   ok(response, 'OK', rows.map((r) => r.toJSON()));
+}
+
+export async function listRegularizationsHandler(request: Request, response: Response): Promise<void> {
+  const employeeId = request.query.employeeId ? Number(request.query.employeeId) : undefined;
+  const rows = await HrAttendanceRegularization.findAll({
+    where: employeeId ? { employeeId } : {},
+    order: [['attendanceDate', 'DESC']],
+  });
+  ok(response, 'Attendance regularization requests retrieved', rows.map((row) => row.toJSON()));
+}
+
+export async function createRegularizationHandler(request: Request, response: Response): Promise<void> {
+  const data = parseBody(z.object({
+    employeeId: z.number().int().positive(),
+    attendanceDate: z.string().date(),
+    requestedCheckIn: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+    requestedCheckOut: z.string().regex(/^\d{2}:\d{2}$/).nullable().optional(),
+    reason: z.string().trim().min(3).max(2000),
+  }).strict(), request.body);
+  const transaction = await sequelize.transaction();
+  let row: Awaited<ReturnType<typeof HrAttendanceRegularization.create>>;
+  try {
+    const employee = await HrEmployee.findByPk(data.employeeId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!employee) throw new HrError('Employee not found', 404);
+    const existing = await HrAttendanceRegularization.findOne({
+      where: { employeeId: data.employeeId, attendanceDate: data.attendanceDate, status: 'PENDING' },
+      transaction,
+    });
+    if (existing) throw new HrError('A pending regularization request already exists for this employee and date', 409);
+    row = await HrAttendanceRegularization.create({ ...data, status: 'PENDING' }, { transaction });
+    await audit(request.authenticatedUser?.id ?? null, 'HR_ATTENDANCE_REGULARIZATION_REQUESTED', 'HrAttendanceRegularization', row.id as number, { employeeId: data.employeeId, attendanceDate: data.attendanceDate }, transaction);
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+  created(response, 'Attendance regularization submitted', row.toJSON());
+}
+
+export async function decideRegularizationHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request);
+  const { decision } = parseBody(z.object({ decision: z.enum(['APPROVED', 'REJECTED']) }).strict(), request.body);
+  const transaction = await sequelize.transaction();
+  try {
+    const row = await HrAttendanceRegularization.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!row) throw new HrError('Regularization request not found', 404);
+    if (row.status !== 'PENDING') throw new HrError('Regularization request has already been decided', 409);
+    if (decision === 'APPROVED') {
+      const employeeId = Number(row.employeeId);
+      const checkIn = row.requestedCheckIn as string | null;
+      const checkOut = row.requestedCheckOut as string | null;
+      const result = determineAttendanceStatus(checkIn, checkOut, { startTime: '09:00', endTime: '17:00', graceMinutes: 15, lateAfterMinutes: 30, halfDayAfterMinutes: 120 });
+      const [attendance] = await HrAttendance.findOrBuild({
+        where: { employeeId, attendanceDate: row.attendanceDate as string },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      await attendance.update({
+        checkIn,
+        checkOut,
+        status: result.status,
+        workedMinutes: result.workedMinutes,
+        lateMinutes: result.lateMinutes,
+        remarks: `Regularization ${id} approved`,
+        source: 'MANUAL',
+      }, { transaction });
+    }
+    await row.update({ status: decision, decidedBy: request.authenticatedUser?.id ?? null }, { transaction });
+    await audit(request.authenticatedUser?.id ?? null, 'HR_ATTENDANCE_REGULARIZATION_DECIDED', 'HrAttendanceRegularization', id, { decision }, transaction);
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
+  }
+  const decidedRow = await HrAttendanceRegularization.findByPk(id);
+  if (!decidedRow) throw new HrError('Regularization request disappeared after its decision', 500);
+  ok(response, `Attendance regularization ${decision.toLowerCase()}`, decidedRow.toJSON());
 }

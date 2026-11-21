@@ -6,6 +6,7 @@ import {
   HrExperience,
   HrPublication,
   HrProfessionalRegistration,
+  HrResearchProfile,
   HrEligibilityRule,
   HrSupervisionRule,
 } from '../../models/hr/qualifications.js';
@@ -115,6 +116,25 @@ export async function createPublicationHandler(request: Request, response: Respo
 
   const pub = await HrPublication.create({ ...data, employeeId });
   created(response, 'Publication added', pub.toJSON());
+}
+
+export async function getResearchProfileHandler(request: Request, response: Response): Promise<void> {
+  const employeeId = paramId(request);
+  const profile = await HrResearchProfile.findOne({ where: { employeeId } });
+  ok(response, 'OK', profile?.toJSON() ?? null);
+}
+
+export async function putResearchProfileHandler(request: Request, response: Response): Promise<void> {
+  const employeeId = paramId(request);
+  const data = parseBody(z.object({
+    orcid: z.string().regex(/^\d{4}-\d{4}-\d{4}-\d{3}[\dX]$/).nullable().optional(),
+    scholarUrl: z.string().url().max(255).nullable().optional(),
+    scopusId: z.string().max(50).nullable().optional(),
+  }).strict(), request.body);
+  const [profile] = await HrResearchProfile.findOrCreate({ where: { employeeId }, defaults: { employeeId } });
+  await profile.update(data);
+  await audit(request.authenticatedUser?.id ?? null, 'HR_RESEARCH_PROFILE_UPDATED', 'HrResearchProfile', profile.id as number, { employeeId });
+  ok(response, 'Research profile updated', profile.toJSON());
 }
 
 // ---- REGISTRATIONS ----

@@ -11,11 +11,18 @@ import {
   listCandidatesHandler,
   createCandidateHandler,
   updateCandidateStatusHandler,
+  listInterviewRoundsHandler,
   scheduleInterviewRoundHandler,
   submitInterviewScoreHandler,
+  listOffersHandler,
   createOfferHandler,
   acceptOfferHandler,
   hireCandidateHandler,
+  listOnboardingTasksHandler,
+  createOnboardingTaskHandler,
+  updateOnboardingTaskHandler,
+  listOnboardingTemplatesHandler,
+  createOnboardingTemplateHandler,
 } from '../../controllers/hr/recruitmentController.js';
 
 const router = Router();
@@ -35,14 +42,22 @@ router.post('/admin/hr/recruitment/candidates', requireAuth, enforcePasswordChan
 router.patch('/admin/hr/recruitment/candidates/:id/status', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.candidate.manage'), updateCandidateStatusHandler);
 
 // Interviews
+router.get('/admin/hr/recruitment/interview-rounds', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.candidate.manage'), listInterviewRoundsHandler);
 router.post('/admin/hr/recruitment/candidates/:id/interviews', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.candidate.manage'), scheduleInterviewRoundHandler);
 router.post('/admin/hr/recruitment/interview-rounds/:roundId/score', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.interview.score'), submitInterviewScoreHandler);
 
 // Offers
+router.get('/admin/hr/recruitment/offers', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.candidate.manage'), listOffersHandler);
 router.post('/admin/hr/recruitment/candidates/:id/offers', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.candidate.manage'), createOfferHandler);
 router.post('/admin/hr/recruitment/offers/:offerId/accept', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.candidate.manage'), acceptOfferHandler);
 
 // Hire
 router.post('/admin/hr/candidates/:id/hire', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.hire'), hireCandidateHandler);
+
+router.get('/admin/hr/onboarding/tasks', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), listOnboardingTasksHandler);
+router.post('/admin/hr/onboarding/tasks', requireAuth, enforcePasswordChange, requirePermission('hr.employee.update'), createOnboardingTaskHandler);
+router.patch('/admin/hr/onboarding/tasks/:id/status', requireAuth, enforcePasswordChange, requirePermission('hr.employee.update'), updateOnboardingTaskHandler);
+router.get('/admin/hr/onboarding/templates', requireAuth, enforcePasswordChange, requirePermission('hr.config.read'), listOnboardingTemplatesHandler);
+router.post('/admin/hr/onboarding/templates', requireAuth, enforcePasswordChange, requirePermission('hr.config.manage'), createOnboardingTemplateHandler);
 
 export default router;

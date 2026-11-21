@@ -1,4 +1,6 @@
 import { Router } from 'express';
+import multer from 'multer';
+import { config } from '../../config/env.js';
 import { requireAuth } from '../../middlewares/auth.js';
 import { enforcePasswordChange } from '../../middlewares/enforcePasswordChange.js';
 import { requirePermission } from '../../middlewares/hrPermissions.js';
@@ -11,6 +13,7 @@ import {
   getStatusHistoryHandler,
   getChangeLogHandler,
   putAddressesHandler,
+  listAddressesHandler,
   listEmergencyContactsHandler,
   createEmergencyContactHandler,
   deleteEmergencyContactHandler,
@@ -20,6 +23,8 @@ import {
   listBankAccountsHandler,
   createBankAccountHandler,
   listDocumentsHandler,
+  uploadEmployeeDocumentHandler,
+  downloadEmployeeDocumentHandler,
   verifyDocumentHandler,
   listExpiringDocumentsHandler,
   getForeignDetailsHandler,
@@ -34,6 +39,11 @@ import {
 } from '../../controllers/hr/employeeController.js';
 
 const router = Router();
+const hrDocumentUpload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: config.uploads.maxFileSize, files: 1 },
+  fileFilter: (_request, file, callback) => callback(null, ['application/pdf', 'image/jpeg', 'image/png', 'image/webp'].includes(file.mimetype)),
+});
 
 // Employee Core CRUD
 router.get('/admin/hr/employees', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), listEmployeesHandler);
@@ -45,6 +55,7 @@ router.get('/admin/hr/employees/:id/status-history', requireAuth, enforcePasswor
 router.get('/admin/hr/employees/:id/change-log', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), getChangeLogHandler);
 
 // Addresses & Contacts
+router.get('/admin/hr/employees/:id/addresses', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), listAddressesHandler);
 router.put('/admin/hr/employees/:id/addresses', requireAuth, enforcePasswordChange, requirePermission('hr.employee.update'), putAddressesHandler);
 router.get('/admin/hr/employees/:id/emergency-contacts', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), listEmergencyContactsHandler);
 router.post('/admin/hr/employees/:id/emergency-contacts', requireAuth, enforcePasswordChange, requirePermission('hr.employee.update'), createEmergencyContactHandler);
@@ -61,6 +72,8 @@ router.post('/admin/hr/employees/:id/bank-accounts', requireAuth, enforcePasswor
 
 // Documents
 router.get('/admin/hr/employees/:id/documents', requireAuth, enforcePasswordChange, requirePermission('hr.document.read'), listDocumentsHandler);
+router.post('/admin/hr/employees/:id/documents', requireAuth, enforcePasswordChange, requirePermission('hr.document.manage'), hrDocumentUpload.single('file'), uploadEmployeeDocumentHandler);
+router.get('/admin/hr/documents/:documentId/file', requireAuth, enforcePasswordChange, requirePermission('hr.document.read'), downloadEmployeeDocumentHandler);
 router.post('/admin/hr/documents/:documentId/verify', requireAuth, enforcePasswordChange, requirePermission('hr.document.verify'), verifyDocumentHandler);
 router.get('/admin/hr/documents/expiring', requireAuth, enforcePasswordChange, requirePermission('hr.document.read'), listExpiringDocumentsHandler);
 

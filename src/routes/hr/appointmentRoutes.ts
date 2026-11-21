@@ -10,6 +10,12 @@ import {
   createContractHandler,
   listProbationsHandler,
   decideProbationHandler,
+  listPromotionsHandler,
+  createPromotionHandler,
+  decidePromotionHandler,
+  listContractTemplatesHandler,
+  createContractTemplateHandler,
+  patchContractTemplateHandler,
   listRoleAssignmentsHandler,
   createRoleAssignmentHandler,
   endRoleAssignmentHandler,
@@ -27,10 +33,17 @@ router.post('/admin/hr/appointments/:id/approve', requireAuth, enforcePasswordCh
 // Contracts
 router.get('/admin/hr/appointments/:id/contracts', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), listContractsHandler);
 router.post('/admin/hr/appointments/:id/contracts', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), createContractHandler);
+router.get('/admin/hr/contract-templates', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), listContractTemplatesHandler);
+router.post('/admin/hr/contract-templates', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), createContractTemplateHandler);
+router.patch('/admin/hr/contract-templates/:id', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), patchContractTemplateHandler);
 
 // Probations
 router.get('/admin/hr/probations', requireAuth, enforcePasswordChange, requirePermission('hr.appointment.read'), listProbationsHandler);
 router.post('/admin/hr/probations/:id/decide', requireAuth, enforcePasswordChange, requirePermission('hr.appointment.approve'), decideProbationHandler);
+
+router.get('/admin/hr/promotions', requireAuth, enforcePasswordChange, requirePermission('hr.promotion.request'), listPromotionsHandler);
+router.post('/admin/hr/employees/:id/promotions', requireAuth, enforcePasswordChange, requirePermission('hr.promotion.request'), createPromotionHandler);
+router.post('/admin/hr/promotions/:id/decision', requireAuth, enforcePasswordChange, requirePermission('hr.promotion.decide'), decidePromotionHandler);
 
 // Role Assignments
 router.get('/admin/hr/role-assignments', requireAuth, enforcePasswordChange, requirePermission('hr.roleassignment.manage'), listRoleAssignmentsHandler);

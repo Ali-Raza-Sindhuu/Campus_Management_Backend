@@ -10,6 +10,7 @@ import attendanceRoutes from './hr/attendanceRoutes.js';
 import appraisalRoutes from './hr/appraisalRoutes.js';
 import payrollRoutes from './hr/payrollRoutes.js';
 import reportsRoutes from './hr/reportsRoutes.js';
+import performancePlanningRoutes from './hr/performancePlanningRoutes.js';
 
 const router = Router();
 
@@ -23,6 +24,7 @@ router.use(attendanceRoutes);
 router.use(appraisalRoutes);
 router.use(payrollRoutes);
 router.use(reportsRoutes);
+router.use(performancePlanningRoutes);
 
 // Error handler must be last
 router.use(hrErrorHandler);

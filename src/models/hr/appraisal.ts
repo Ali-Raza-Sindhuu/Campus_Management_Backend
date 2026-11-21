@@ -82,3 +82,37 @@ export const HrTenureReview = define('HrTenureReview', 'hr_tenure_reviews', {
   decidedBy: A.uint(),
   decidedAt: A.dt(),
 });
+
+export const HrPerformanceGoal = define('HrPerformanceGoal', 'hr_performance_goals', {
+  id: A.id,
+  employeeId: A.uint(false),
+  title: A.str(200, false),
+  category: A.str(80, false),
+  target: A.text(),
+  progress: A.uint(false, 0),
+  status: A.en(['NOT_STARTED', 'IN_PROGRESS', 'COMPLETED'], false, 'NOT_STARTED'),
+  dueDate: A.date(false),
+  createdBy: A.uint(),
+});
+
+export const HrDevelopmentPlan = define('HrDevelopmentPlan', 'hr_development_plans', {
+  id: A.id,
+  employeeId: A.uint(false),
+  objective: A.str(200, false),
+  activity: A.text(false),
+  owner: A.str(80, false),
+  targetDate: A.date(false),
+  status: A.en(['PLANNED', 'IN_PROGRESS', 'COMPLETED'], false, 'PLANNED'),
+  createdBy: A.uint(),
+});
+
+export const HrFeedback360 = define('HrFeedback360', 'hr_feedback_360', {
+  id: A.id,
+  employeeId: A.uint(false),
+  reviewerEmployeeId: A.uint(),
+  relationship: A.en(['MANAGER', 'PEER', 'DIRECT_REPORT', 'SELF']),
+  strengths: A.text(false),
+  improvement: A.text(false),
+  visibility: A.en(['PRIVATE', 'REVIEWERS', 'HR'], false, 'HR'),
+  createdBy: A.uint(),
+});

@@ -156,7 +156,7 @@ export async function getUnassignedSectionsHandler(_request: Request, response: 
   const rows = await sequelize.query(
     `SELECT cos.id AS section_id, cos.section_name, co.id AS offering_id, c.code AS course_code, c.name AS course_name
      FROM course_offering_sections cos
-     JOIN course_offerings co ON co.id = cos.course_offering_id
+     JOIN course_offerings co ON co.id = cos.offering_id
      JOIN courses c ON c.id = co.course_id
      LEFT JOIN section_instructors si ON si.section_id = cos.id AND si.status IN ('PLANNED','CONFIRMED')
      WHERE si.id IS NULL`,

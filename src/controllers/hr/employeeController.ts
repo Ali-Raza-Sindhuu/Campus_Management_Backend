@@ -25,6 +25,20 @@ import {
 import { addDays, todayIso } from '../../services/hr/dates.js';
 import { Op } from 'sequelize';
 
+const hrDocumentStorageDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../storage/private/hr-documents');
+
+function assertEmployeeScope(request: Request, employee: HrEmployee | null): asserts employee is HrEmployee {
+  if (!employee || !scopeAllows(request.hrScope!, {
+    employeeId: Number(employee.id),
+    departmentId: employee.primaryDepartmentId as number | null,
+    officeId: employee.primaryOfficeId as number | null,
+  })) throw new HrError('Employee not found', 404);
+}
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, unlink, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+
 // ---- EMPLOYEES CRUD ----
 
 export async function listEmployeesHandler(request: Request, response: Response): Promise<void> {
@@ -201,6 +215,12 @@ export async function getChangeLogHandler(request: Request, response: Response):
 
 // ---- ADDRESSES & CONTACTS & DEPENDANTS ----
 
+export async function listAddressesHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request);
+  const rows = await HrEmployeeAddress.findAll({ where: { employeeId: id }, order: [['addressType', 'ASC']] });
+  ok(response, 'OK', rows.map((row) => row.toJSON()));
+}
+
 export async function putAddressesHandler(request: Request, response: Response): Promise<void> {
   const id = paramId(request);
   const { addresses } = parseBody(
@@ -375,8 +395,83 @@ export async function createBankAccountHandler(request: Request, response: Respo
 
 export async function listDocumentsHandler(request: Request, response: Response): Promise<void> {
   const id = paramId(request);
+  assertEmployeeScope(request, await HrEmployee.findByPk(id));
   const rows = await HrEmployeeDocument.findAll({ where: { employeeId: id }, order: [['createdAt', 'DESC']] });
-  ok(response, 'OK', rows.map((r) => r.toJSON()));
+  ok(response, 'OK', rows.map((row) => {
+    const data = row.toJSON() as Record<string, unknown>;
+    delete data.filePath;
+    delete data.documentNumber;
+    return data;
+  }));
+}
+
+export async function uploadEmployeeDocumentHandler(request: Request, response: Response): Promise<void> {
+  const employeeId = paramId(request);
+  const data = parseBody(z.object({
+    documentType: z.string().trim().min(1).max(40),
+    documentNumber: z.string().max(80).nullable().optional(),
+    issueDate: z.string().date().nullable().optional(),
+    expiryDate: z.string().date().nullable().optional(),
+    notes: z.string().max(2000).nullable().optional(),
+  }).strict(), request.body);
+  const file = request.file;
+  if (!file) throw new HrError('Select a document file to upload', 400);
+  const signatures: Record<string, (buffer: Buffer) => boolean> = {
+    'application/pdf': (buffer) => buffer.subarray(0, 5).toString('ascii') === '%PDF-',
+    'image/png': (buffer) => buffer.subarray(0, 8).equals(Buffer.from([137, 80, 78, 71, 13, 10, 26, 10])),
+    'image/jpeg': (buffer) => buffer.length >= 3 && buffer[0] === 255 && buffer[1] === 216 && buffer[2] === 255,
+    'image/webp': (buffer) => buffer.subarray(0, 4).toString('ascii') === 'RIFF' && buffer.subarray(8, 12).toString('ascii') === 'WEBP',
+  };
+  if (!signatures[file.mimetype]?.(file.buffer)) throw new HrError('The file contents do not match a supported PDF or image format', 400);
+  assertEmployeeScope(request, await HrEmployee.findByPk(employeeId));
+  await mkdir(hrDocumentStorageDirectory, { recursive: true });
+  const storageName = randomUUID();
+  const storagePath = path.join(hrDocumentStorageDirectory, storageName);
+  const originalName = path.basename(file.originalname).replace(/[\u0000-\u001f\u007f]/g, '').slice(0, 255);
+  await writeFile(storagePath, file.buffer, { flag: 'wx' });
+  try {
+    const document = await HrEmployeeDocument.create({
+      ...data,
+      employeeId,
+      filePath: storageName,
+      originalName: originalName || 'employee-document',
+      mimeType: file.mimetype,
+      sizeBytes: file.size,
+      verificationStatus: 'PENDING',
+      uploadedBy: request.authenticatedUser?.id ?? null,
+    });
+    await audit(request.authenticatedUser?.id ?? null, 'HR_EMPLOYEE_DOCUMENT_UPLOADED', 'HrEmployeeDocument', document.id as number, { employeeId, documentType: data.documentType, sizeBytes: file.size });
+    const result = document.toJSON() as Record<string, unknown>;
+    delete result.filePath;
+    delete result.documentNumber;
+    created(response, 'Employee document uploaded for verification', result);
+  } catch (error) {
+    try {
+      await unlink(storagePath);
+    } catch (cleanupError) {
+      throw new AggregateError([error, cleanupError], 'Document save failed and the uploaded file could not be removed');
+    }
+    throw error;
+  }
+}
+
+export async function downloadEmployeeDocumentHandler(request: Request, response: Response): Promise<void> {
+  const documentId = paramId(request, 'documentId');
+  const document = await HrEmployeeDocument.findByPk(documentId);
+  if (!document) throw new HrError('Document not found', 404);
+  const employee = await HrEmployee.findByPk(Number(document.employeeId));
+  assertEmployeeScope(request, employee);
+  const filePath = path.resolve(hrDocumentStorageDirectory, String(document.filePath));
+  if (path.dirname(filePath) !== hrDocumentStorageDirectory) throw new HrError('Document not found', 404);
+  let contents: Buffer;
+  try {
+    contents = await readFile(filePath);
+  } catch (error) {
+    if (error && typeof error === 'object' && 'code' in error && error.code === 'ENOENT') throw new HrError('Document file is unavailable', 404);
+    throw error;
+  }
+  await logSensitiveAccess(request, { resourceType: 'HrEmployeeDocument', resourceId: documentId, fieldGroup: 'IDENTITY', action: 'DOCUMENT_DOWNLOAD' });
+  response.type(String(document.mimeType)).attachment(String(document.originalName)).send(contents);
 }
 
 export async function verifyDocumentHandler(request: Request, response: Response): Promise<void> {
@@ -391,6 +486,7 @@ export async function verifyDocumentHandler(request: Request, response: Response
 
   const doc = await HrEmployeeDocument.findByPk(docId);
   if (!doc) throw new HrError('Document not found', 404);
+  assertEmployeeScope(request, await HrEmployee.findByPk(Number(doc.employeeId)));
 
   const newStatus = action === 'VERIFY' ? 'VERIFIED' : 'REJECTED';
   await doc.update({
