@@ -1,7 +1,7 @@
 import { randomBytes } from 'node:crypto';
 import { hash } from 'bcryptjs';
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { HrEmployee } from '../../models/hr/employee.js';
 import { audit } from './audit.js';
 import { HrError } from './hrErrors.js';
@@ -9,9 +9,10 @@ import { HrError } from './hrErrors.js';
 export async function provisionAccount(
   employeeId: number,
   roleName: string | undefined,
-  actorUserId: number | null
+  actorUserId: number | null,
+  transaction?: Transaction
 ): Promise<{ user: { id: number; email: string; role: string }; temporaryPassword: string }> {
-  return sequelize.transaction(async (t: Transaction) => {
+  const provision = async (t: Transaction) => {
     const employee = await HrEmployee.findByPk(employeeId, { transaction: t });
     if (!employee) throw new HrError('Employee not found', 404);
 
@@ -63,7 +64,8 @@ export async function provisionAccount(
       user: { id: userId, email, role: role.name },
       temporaryPassword,
     };
-  });
+  };
+  return transaction ? provision(transaction) : sequelize.transaction(provision);
 }
 
 export async function resetAccountPassword(

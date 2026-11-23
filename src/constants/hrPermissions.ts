@@ -23,7 +23,7 @@ export const ALL_SCOPE_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_OFFICE
 const codes = (...list: string[]): string[] => list;
 const prefixed = (...prefixes: string[]): string[] => HR_PERMISSION_CODES.filter((code) => prefixes.some((prefix) => code === prefix || code.startsWith(`${prefix}.`)));
 const SELF = codes('hr.self.read', 'hr.self.update', 'hr.self.leave', 'hr.self.payslip', 'hr.self.attendance', 'hr.self.appraisal');
-const HEAD = [...codes('hr.org.read', 'hr.employee.read', 'hr.teaching.read', 'hr.teaching.assign', 'hr.workload.read', 'hr.supervision.manage', 'hr.advisor.manage', 'hr.leave.approve.manager', 'hr.attendance.read', 'hr.appraisal.review', 'hr.recruitment.requisition.create', 'hr.recruitment.interview.score', 'hr.promotion.request', 'hr.report.read'), ...SELF];
+const HEAD = [...codes('hr.org.read', 'hr.employee.read', 'hr.teaching.read', 'hr.teaching.assign', 'hr.workload.read', 'hr.supervision.manage', 'hr.advisor.manage', 'hr.leave.approve.manager', 'hr.attendance.read', 'hr.appraisal.review', 'hr.recruitment.requisition.create', 'hr.recruitment.requisition.approve', 'hr.recruitment.interview.score', 'hr.promotion.request', 'hr.report.read'), ...SELF];
 
 export const ROLE_PERMISSIONS: Record<string, string[]> = {
   HR_MANAGER: [...new Set([...prefixed('hr.org', 'hr.config', 'hr.employee', 'hr.document', 'hr.qualification', 'hr.eligibility', 'hr.appointment', 'hr.contract', 'hr.promotion', 'hr.roleassignment', 'hr.recruitment', 'hr.workload', 'hr.holiday', 'hr.attendance', 'hr.separation', 'hr.clearance', 'hr.report'),

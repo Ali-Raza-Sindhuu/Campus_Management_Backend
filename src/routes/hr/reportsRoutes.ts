@@ -42,8 +42,8 @@ router.post('/admin/hr/notification-rules', requireAuth, enforcePasswordChange, 
 router.patch('/admin/hr/notification-rules/:id', requireAuth, enforcePasswordChange, requirePermission('hr.config.manage'), updateNotificationRuleHandler);
 
 // Notifications
-router.get('/admin/hr/notifications', requireAuth, enforcePasswordChange, requirePermission('hr.report.read'), listNotificationsHandler);
-router.post('/admin/hr/notifications/:id/read', requireAuth, enforcePasswordChange, requirePermission('hr.report.read'), markNotificationReadHandler);
+router.get('/admin/hr/notifications', requireAuth, enforcePasswordChange, listNotificationsHandler);
+router.post('/admin/hr/notifications/:id/read', requireAuth, enforcePasswordChange, markNotificationReadHandler);
 
 // Maintenance
 router.post('/admin/hr/maintenance/run', requireAuth, enforcePasswordChange, requirePermission('hr.config.manage'), runMaintenanceHandler);

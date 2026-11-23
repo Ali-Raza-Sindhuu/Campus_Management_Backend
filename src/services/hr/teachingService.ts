@@ -1,5 +1,5 @@
 import { QueryTypes } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import {
   SectionInstructor,
   HrWorkloadRule,

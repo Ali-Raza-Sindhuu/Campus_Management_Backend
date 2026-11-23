@@ -1,4 +1,5 @@
 import { Op } from 'sequelize';
+import type { Transaction } from 'sequelize';
 import { HrEligibilityRule, HrEligibilityOverride, HrQualification, HrExperience, HrPublication } from '../../models/hr/qualifications.js';
 import { evaluateEligibility, type EligibilityResult } from './eligibilityEngine.js';
 import { HrError } from './hrErrors.js';
@@ -7,7 +8,8 @@ import { todayIso } from './dates.js';
 export async function evaluateEmployeeEligibility(
   employeeId: number,
   rank: string,
-  disciplineGroup = 'GENERAL'
+  disciplineGroup = 'GENERAL',
+  transaction?: Transaction
 ): Promise<{ result: EligibilityResult; rule: any; override: any | null }> {
   const today = todayIso();
 
@@ -21,6 +23,7 @@ export async function evaluateEmployeeEligibility(
       [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: today } }],
     },
     order: [['effectiveFrom', 'DESC']],
+    transaction,
   });
 
   if (!rule) {
@@ -28,9 +31,9 @@ export async function evaluateEmployeeEligibility(
   }
 
   // Load employee facts
-  const qualifications = await HrQualification.findAll({ where: { employeeId } });
-  const experiences = await HrExperience.findAll({ where: { employeeId } });
-  const publications = await HrPublication.findAll({ where: { employeeId } });
+  const qualifications = await HrQualification.findAll({ where: { employeeId }, transaction });
+  const experiences = await HrExperience.findAll({ where: { employeeId }, transaction });
+  const publications = await HrPublication.findAll({ where: { employeeId }, transaction });
 
   const qualFacts = qualifications.map((q) => ({
     level: q.level as string,
@@ -60,6 +63,7 @@ export async function evaluateEmployeeEligibility(
   const override = await HrEligibilityOverride.findOne({
     where: { employeeId, targetRank: rank },
     order: [['createdAt', 'DESC']],
+    transaction,
   });
 
   return { result: evalResult, rule: rule.toJSON(), override: override ? override.toJSON() : null };

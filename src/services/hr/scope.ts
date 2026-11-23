@@ -1,5 +1,5 @@
 import { Op, QueryTypes, type WhereOptions } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { ALL_SCOPE_ROLES } from '../../constants/hrPermissions.js';
 import { todayIso } from './dates.js';
 
@@ -56,7 +56,13 @@ export async function resolveScope(userId: number, roleName: string): Promise<Hr
     return { level: 'UNIT', academicUnitIds: unitIds, departmentIds: departments.map((row) => row.id), officeIds: [], employeeId };
   }
   if (roleName === 'DEPARTMENT_HEAD') {
-    const departmentIds = [...new Set(assignments.filter((a) => a.role_type === 'HEAD_OF_DEPARTMENT' && a.scope_type === 'DEPARTMENT').map((a) => a.scope_id))];
+    const headedDepartments = employeeId
+      ? await sequelize.query<{ id: number }>('SELECT id FROM departments WHERE head_employee_id = :employeeId AND is_active = 1', { replacements: { employeeId }, type: QueryTypes.SELECT })
+      : [];
+    const departmentIds = [...new Set([
+      ...assignments.filter((a) => a.role_type === 'HEAD_OF_DEPARTMENT' && a.scope_type === 'DEPARTMENT').map((a) => a.scope_id),
+      ...headedDepartments.map((row) => row.id),
+    ])];
     const officeIds = [...new Set(assignments.filter((a) => a.scope_type === 'OFFICE').map((a) => a.scope_id))];
     return { level: 'DEPARTMENT', academicUnitIds: [], departmentIds, officeIds, employeeId };
   }

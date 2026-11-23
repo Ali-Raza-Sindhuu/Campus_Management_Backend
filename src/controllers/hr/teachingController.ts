@@ -9,7 +9,7 @@ import {
 } from '../../models/hr/teaching.js';
 import { getEmployeeWorkload, assignSectionInstructor } from '../../services/hr/teachingService.js';
 import { HrError } from '../../services/hr/hrErrors.js';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { QueryTypes } from 'sequelize';
 
 // ---- TEACHING AREAS & COMPETENCIES ----

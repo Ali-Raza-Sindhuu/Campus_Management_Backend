@@ -2,6 +2,7 @@ import http from 'node:http';
 import app from './app.js';
 import { config, validateStartupConfig } from './config/env.js';
 import { connectDatabase, disconnectDatabase, markDatabaseReady } from './db/connection.js';
+import { connectHrDatabase, disconnectHrDatabase } from './db/hrConnection.js';
 import { runMigrations } from './db/migrate.js';
 import { initializeAdmin } from './controllers/authController.js';
 import { deliverPendingAdmissionEmails } from './services/admissionEmailService.js';
@@ -33,7 +34,13 @@ server.listen(config.port, () => {
       return runMigrations();
     }
     return undefined;
-  }).then(() => initializeAdmin(config.admin.name, config.admin.email, config.admin.password)).then(() => {
+  }).then(() => initializeAdmin(config.admin.name, config.admin.email, config.admin.password)).then(async () => {
+    try {
+      await connectHrDatabase();
+      console.log('HRMS database initialized and ready.');
+    } catch (error) {
+      console.error('HRMS database is unavailable; non-HR CMS modules will remain available.', error);
+    }
     markDatabaseReady();
     console.log('Database initialized and ready.');
     setInterval(() => { void deliverPendingAdmissionEmails().catch((error: unknown) => console.error('Admission email delivery configuration/error:', error instanceof Error ? error.message : String(error))); }, 30000);
@@ -47,7 +54,7 @@ const shutdown = (signal: string) => {
       console.error(error);
       process.exitCode = 1;
     }
-    void disconnectDatabase().finally(() => process.exit());
+    void Promise.allSettled([disconnectDatabase(), disconnectHrDatabase()]).finally(() => process.exit());
   });
 };
 

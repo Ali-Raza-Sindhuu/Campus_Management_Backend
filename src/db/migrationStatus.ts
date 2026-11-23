@@ -77,6 +77,7 @@ const migrationNames = [
   '117-hr-notifications',
   '118-hr-performance-planning',
   '119-hr-contract-templates',
+  '120-hr-requisition-workflow',
   '118-admission-scholarship-types',
   '119-access-control-api',
   '120-academic-scheduling',
@@ -85,6 +86,16 @@ const migrationNames = [
   '123-admin-module-workspaces',
   '124-academic-org-display-fields',
   '125-programme-master-fields',
+  '126-hr-qa-environment',
+  '127-hr-approval-cycles',
+  '128-hr-requisition-approval-permission',
+  '129-hr-recruitment-lifecycle',
+  '130-hr-recruitment-onboarding-template',
+  '131-hr-recruitment-offer-separation',
+  '132-hr-onboarding-completion-remarks',
+  '133-hr-candidate-onboarding-employee-nullability',
+  '134-hr-interview-score-unique-panelist',
+  '135-hr-approval-inbox-notifications',
 ];
 
 try {

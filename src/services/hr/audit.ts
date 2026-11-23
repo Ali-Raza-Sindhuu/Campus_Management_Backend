@@ -1,5 +1,5 @@
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 
 /** Writes to the existing audit_logs table. Never pass sensitive values in metadata (names and masked values only). */
 export async function audit(actorUserId: number | null, action: string, entityType: string, entityId: number | string | null, metadata: Record<string, unknown> = {}, transaction?: Transaction): Promise<void> {

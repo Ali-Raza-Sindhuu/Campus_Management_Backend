@@ -1,5 +1,5 @@
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { HrPosition, OrgOffice } from '../../models/hr/foundation.js';
 import { HrError } from './hrErrors.js';
 
@@ -8,7 +8,7 @@ export async function getFilledCount(positionId: number, transaction?: Transacti
   const exists = await sequelize.getQueryInterface().tableExists('hr_appointments');
   if (!exists) return 0;
   const [row] = await sequelize.query<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM hr_appointments WHERE position_id = :id AND status IN ('ACTIVE','APPROVED','PENDING_APPROVAL')",
+    "SELECT COUNT(*) AS n FROM hr_appointments WHERE position_id = :id AND status NOT IN ('ENDED','CANCELLED')",
     { replacements: { id: positionId }, type: QueryTypes.SELECT, transaction },
   );
   return Number(row?.n ?? 0);

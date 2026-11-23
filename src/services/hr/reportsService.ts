@@ -1,4 +1,5 @@
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
+import { Op } from 'sequelize';
 import { HrSavedReport, HrNotificationRule, HrNotification } from '../../models/hr/reports.js';
 import { HrEmployee } from '../../models/hr/employee.js';
 import { HrError } from './hrErrors.js';
@@ -191,16 +192,27 @@ export async function updateNotificationRule(
 }
 
 // ---- NOTIFICATIONS ----
-export async function listNotifications(filters: { employeeId?: number; unreadOnly?: boolean }) {
-  const where: Record<string, unknown> = {};
-  if (filters.employeeId) where.employeeId = filters.employeeId;
+export async function listNotifications(filters: { userId: number; unreadOnly?: boolean }) {
+  const employee = await HrEmployee.findOne({ where: { userId: filters.userId }, attributes: ['id'] });
+  const where: Record<string | symbol, unknown> = {
+    [Op.or]: [
+      { userId: filters.userId },
+      ...(employee ? [{ userId: null, employeeId: Number(employee.id) }] : []),
+    ],
+  };
   if (filters.unreadOnly) where.readAt = null;
   return HrNotification.findAll({ where, order: [['createdAt', 'DESC']] });
 }
 
-export async function markNotificationRead(id: number) {
+export async function markNotificationRead(id: number, userId: number) {
   const row = await HrNotification.findByPk(id);
   if (!row) throw new HrError('Notification not found', 404);
+  const employee = await HrEmployee.findOne({ where: { userId }, attributes: ['id'] });
+  const directlyAssigned = Number(row.userId) === userId;
+  const legacyEmployeeNotification = row.userId == null && employee && Number(row.employeeId) === Number(employee.id);
+  if (!directlyAssigned && !legacyEmployeeNotification) {
+    throw new HrError('Notification not found', 404);
+  }
   await row.update({ readAt: new Date() });
   return row;
 }

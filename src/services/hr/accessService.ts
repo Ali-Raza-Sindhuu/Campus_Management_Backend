@@ -1,5 +1,5 @@
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { HR_ROLES } from '../../constants/hrPermissions.js';
 import { audit } from './audit.js';
 import { forbiddenError, HrError, notFoundError } from './hrErrors.js';

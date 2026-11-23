@@ -13,7 +13,7 @@ import {
 } from '../../models/hr/attendance.js';
 import { HrEmployee } from '../../models/hr/employee.js';
 import { Op } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { applyForLeave, approveLeaveRequest, getEmployeeLeaveBalance } from '../../services/hr/leaveService.js';
 import { determineAttendanceStatus } from '../../services/hr/attendanceEngine.js';
 import { HrError } from '../../services/hr/hrErrors.js';

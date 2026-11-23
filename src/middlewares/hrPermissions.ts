@@ -6,12 +6,13 @@ import type { HrScope } from '../services/hr/scope.js';
 declare module 'express-serve-static-core' {
   interface Request {
     hrScope?: HrScope;
+    hrActorId?: number;
   }
 }
 
 async function attachScope(request: Request): Promise<void> {
   if (!request.hrScope && request.authenticatedUser && request.authenticatedRole) {
-    request.hrScope = await resolveScope(request.authenticatedUser.id, request.authenticatedRole.name);
+    request.hrScope = await resolveScope(request.hrActorId ?? request.authenticatedUser.id, request.authenticatedRole.name);
   }
 }
 

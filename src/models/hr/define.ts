@@ -1,5 +1,5 @@
 import { DataTypes, Model, type ModelAttributes, type ModelStatic } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize } from '../../db/hrConnection.js';
 import { parseJsonAttribute } from '../../db/jsonAttribute.js';
 
 /** Loosely typed models for the HR module; business rules live in the pure engines under services/hr. Sequelize is configured with underscored: true. */
@@ -27,9 +27,14 @@ export const A = {
 export const money = (name: string, allowNull = true, defaultValue?: number) => A.dec(name, 14, 2, allowNull, defaultValue);
 export const pct = (name: string, allowNull = true, defaultValue?: number) => A.dec(name, 5, 2, allowNull, defaultValue);
 
-export function define(name: string, tableName: string, attributes: ModelAttributes, options: { updatedAt?: boolean } = {}): RowModel {
+export function define(name: string, tableName: string, attributes: ModelAttributes, options: { timestamps?: boolean; updatedAt?: boolean } = {}): RowModel {
   const model = class extends Model {} as unknown as RowModel;
   Object.defineProperty(model, 'name', { value: name });
-  model.init(attributes, { sequelize, tableName, ...(options.updatedAt === false ? { updatedAt: false } : {}) });
+  model.init(attributes, {
+    sequelize: hrSequelize,
+    tableName,
+    ...(options.timestamps === false ? { timestamps: false } : {}),
+    ...(options.updatedAt === false ? { updatedAt: false } : {}),
+  });
   return model;
 }

@@ -1,5 +1,5 @@
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { HrAppointment, HrProbation, HrLetter, HrRoleAssignment } from '../../models/hr/appointments.js';
 import { HrEmployee } from '../../models/hr/employee.js';
 import { HrPosition, HrDesignation } from '../../models/hr/foundation.js';
@@ -28,45 +28,45 @@ export async function createAppointment(
     weeklyHours?: number | null;
     isPrimary?: boolean;
   },
-  actorUserId: number | null
+  actorUserId: number | null,
+  transaction?: Transaction
 ): Promise<any> {
-  const designation = await HrDesignation.findByPk(input.designationId);
-  if (!designation) throw new HrError('Designation not found', 404);
+  const create = async (t: Transaction) => {
+    const designation = await HrDesignation.findByPk(input.designationId, { transaction: t });
+    if (!designation) throw new HrError('Designation not found', 404);
 
-  let eligibilityResult: any = null;
-  // If designation has an academic rank, evaluate eligibility
-  if (designation.academicRank) {
-    try {
-      const evalRes = await evaluateEmployeeEligibility(input.employeeId, designation.academicRank as string);
-      eligibilityResult = evalRes.result;
-    } catch {
-      // rule not found, leave as null
+    let eligibilityResult: any = null;
+    if (designation.academicRank) {
+      try {
+        const evalRes = await evaluateEmployeeEligibility(input.employeeId, designation.academicRank as string, 'GENERAL', t);
+        eligibilityResult = evalRes.result;
+      } catch (error) {
+        if (!(error instanceof HrError) || error.status !== 404) throw error;
+      }
     }
-  }
 
-  // Headcount check if position is supplied
-  if (input.positionId) {
-    const position = await HrPosition.findByPk(input.positionId);
-    if (position) {
-      const filled = await getFilledCount(position.id as number);
-      if (filled >= (position.sanctionedHeadcount as number)) {
-        if ((position as any).enforcementMode === 'STRICT') {
+    if (input.positionId) {
+      const position = await HrPosition.findByPk(input.positionId, { transaction: t, lock: t.LOCK.UPDATE });
+      if (position) {
+        const filled = await getFilledCount(position.id as number, t);
+        if (filled >= Number(position.sanctionedHeadcount ?? 0) && position.enforcementMode === 'STRICT') {
           throw new HrError(`Position ${position.code} is already fully filled (${filled}/${position.sanctionedHeadcount})`, 409);
         }
       }
     }
-  }
 
-  const appointment = await HrAppointment.create({
-    ...input,
-    status: 'DRAFT',
-    createdBy: actorUserId,
-    eligibilityResult,
-  });
+    const appointment = await HrAppointment.create({
+      ...input,
+      status: 'DRAFT',
+      createdBy: actorUserId,
+      eligibilityResult,
+    }, { transaction: t });
 
-  await audit(actorUserId, 'HR_APPOINTMENT_CREATED', 'HrAppointment', appointment.id as number, { employeeId: input.employeeId });
+    await audit(actorUserId, 'HR_APPOINTMENT_CREATED', 'HrAppointment', appointment.id as number, { employeeId: input.employeeId }, t);
 
-  return appointment.toJSON();
+    return appointment.toJSON();
+  };
+  return transaction ? create(transaction) : sequelize.transaction(create);
 }
 
 export async function approveAppointment(

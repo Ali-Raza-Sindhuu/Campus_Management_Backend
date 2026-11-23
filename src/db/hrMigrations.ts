@@ -19,6 +19,17 @@ import { up as hrReports, down as hrReportsDown } from './migrations/116-hr-repo
 import { up as hrNotifications, down as hrNotificationsDown } from './migrations/117-hr-notifications.js';
 import { up as hrPerformancePlanning, down as hrPerformancePlanningDown } from './migrations/118-hr-performance-planning.js';
 import { up as hrContractTemplates, down as hrContractTemplatesDown } from './migrations/119-hr-contract-templates.js';
+import { up as hrRequisitionWorkflow, down as hrRequisitionWorkflowDown } from './migrations/120-hr-requisition-workflow.js';
+import { up as hrQaEnvironment, down as hrQaEnvironmentDown } from './migrations/126-hr-qa-environment.js';
+import { up as hrApprovalCycles, down as hrApprovalCyclesDown } from './migrations/127-hr-approval-cycles.js';
+import { up as hrRequisitionApprovalPermission, down as hrRequisitionApprovalPermissionDown } from './migrations/128-hr-requisition-approval-permission.js';
+import { up as hrRecruitmentLifecycle, down as hrRecruitmentLifecycleDown } from './migrations/129-hr-recruitment-lifecycle.js';
+import { up as hrRecruitmentOnboardingTemplate, down as hrRecruitmentOnboardingTemplateDown } from './migrations/130-hr-recruitment-onboarding-template.js';
+import { up as hrRecruitmentOfferSeparation, down as hrRecruitmentOfferSeparationDown } from './migrations/131-hr-recruitment-offer-separation.js';
+import { up as hrOnboardingCompletionRemarks, down as hrOnboardingCompletionRemarksDown } from './migrations/132-hr-onboarding-completion-remarks.js';
+import { up as hrCandidateOnboardingEmployeeNullability, down as hrCandidateOnboardingEmployeeNullabilityDown } from './migrations/133-hr-candidate-onboarding-employee-nullability.js';
+import { up as hrInterviewScoreUniquePanelist, down as hrInterviewScoreUniquePanelistDown } from './migrations/134-hr-interview-score-unique-panelist.js';
+import { up as hrApprovalInboxNotifications, down as hrApprovalInboxNotificationsDown } from './migrations/135-hr-approval-inbox-notifications.js';
 
 export const hrMigrations: Array<{ name: string; run: (queryInterface: QueryInterface) => Promise<void>; down?: (queryInterface: QueryInterface) => Promise<void> }> = [
   { name: '100-hr-foundation', run: hrFoundation, down: hrFoundationDown },
@@ -41,4 +52,15 @@ export const hrMigrations: Array<{ name: string; run: (queryInterface: QueryInte
   { name: '117-hr-notifications', run: hrNotifications, down: hrNotificationsDown },
   { name: '118-hr-performance-planning', run: hrPerformancePlanning, down: hrPerformancePlanningDown },
   { name: '119-hr-contract-templates', run: hrContractTemplates, down: hrContractTemplatesDown },
+  { name: '120-hr-requisition-workflow', run: hrRequisitionWorkflow, down: hrRequisitionWorkflowDown },
+  { name: '126-hr-qa-environment', run: hrQaEnvironment, down: hrQaEnvironmentDown },
+  { name: '127-hr-approval-cycles', run: hrApprovalCycles, down: hrApprovalCyclesDown },
+  { name: '128-hr-requisition-approval-permission', run: hrRequisitionApprovalPermission, down: hrRequisitionApprovalPermissionDown },
+  { name: '129-hr-recruitment-lifecycle', run: hrRecruitmentLifecycle, down: hrRecruitmentLifecycleDown },
+  { name: '130-hr-recruitment-onboarding-template', run: hrRecruitmentOnboardingTemplate, down: hrRecruitmentOnboardingTemplateDown },
+  { name: '131-hr-recruitment-offer-separation', run: hrRecruitmentOfferSeparation, down: hrRecruitmentOfferSeparationDown },
+  { name: '132-hr-onboarding-completion-remarks', run: hrOnboardingCompletionRemarks, down: hrOnboardingCompletionRemarksDown },
+  { name: '133-hr-candidate-onboarding-employee-nullability', run: hrCandidateOnboardingEmployeeNullability, down: hrCandidateOnboardingEmployeeNullabilityDown },
+  { name: '134-hr-interview-score-unique-panelist', run: hrInterviewScoreUniquePanelist, down: hrInterviewScoreUniquePanelistDown },
+  { name: '135-hr-approval-inbox-notifications', run: hrApprovalInboxNotifications, down: hrApprovalInboxNotificationsDown },
 ];

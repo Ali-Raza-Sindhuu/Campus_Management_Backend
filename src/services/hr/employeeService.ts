@@ -1,5 +1,5 @@
 import { QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { HrEmployee, HrEmployeeCondition, HrEmployeeStatusHistory, HrForeignDetails } from '../../models/hr/employee.js';
 import { generateEmployeeNumber } from './employeeNumberService.js';
 import { validateTransition, type EmployeeStatus } from './employeeStatusEngine.js';
@@ -35,7 +35,8 @@ export interface CreateEmployeeInput {
 
 export async function createEmployee(
   input: CreateEmployeeInput,
-  actorUserId: number | null
+  actorUserId: number | null,
+  transaction?: Transaction
 ): Promise<{ employee: any; warnings: string[] }> {
   const warnings: string[] = [];
   const normalizedCnic = input.cnic ? normalizeCnic(input.cnic) : null;
@@ -48,7 +49,7 @@ export async function createEmployee(
   if (normalizedCnic) {
     const [existing] = await sequelize.query<{ id: number; employee_number: string }>(
       'SELECT id, employee_number FROM hr_employees WHERE cnic_active_key = :cnic LIMIT 1',
-      { replacements: { cnic: normalizedCnic }, type: QueryTypes.SELECT }
+      { replacements: { cnic: normalizedCnic }, type: QueryTypes.SELECT, transaction }
     );
     if (existing) {
       throw new HrError(`An active employee with CNIC already exists (${existing.employee_number})`, 409);
@@ -59,7 +60,7 @@ export async function createEmployee(
     if (hasStudentRecords) {
       const [studentRecord] = await sequelize.query<{ id: number }>(
         'SELECT id FROM student_admission_records WHERE cnic = :cnic LIMIT 1',
-        { replacements: { cnic: normalizedCnic }, type: QueryTypes.SELECT }
+        { replacements: { cnic: normalizedCnic }, type: QueryTypes.SELECT, transaction }
       );
       if (studentRecord) {
         warnings.push('A student admission record with this CNIC already exists in the system.');
@@ -67,7 +68,7 @@ export async function createEmployee(
     }
   }
 
-  return sequelize.transaction(async (t: Transaction) => {
+  const create = async (t: Transaction) => {
     // Generate employee number
     let deptCode: string | null = null;
     if (input.primaryDepartmentId) {
@@ -167,7 +168,8 @@ export async function createEmployee(
     await audit(actorUserId, 'HR_EMPLOYEE_CREATED', 'HrEmployee', employee.id as number, { employeeNumber, category: input.category }, t);
 
     return { employee: employee.toJSON(), warnings };
-  });
+  };
+  return transaction ? create(transaction) : sequelize.transaction(create);
 }
 
 export async function changeEmployeeStatus(

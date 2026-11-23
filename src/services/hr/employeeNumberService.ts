@@ -1,5 +1,5 @@
 import { Op, QueryTypes, type Transaction } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { EmployeeNumberFormat, EmployeeNumberRegistry } from '../../models/hr/foundation.js';
 import type { Row } from '../../models/hr/define.js';
 import { todayIso } from './dates.js';

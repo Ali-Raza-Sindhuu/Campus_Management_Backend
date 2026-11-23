@@ -14,7 +14,7 @@ export const HrDesignation = define('HrDesignation', 'hr_designations', {
 });
 export const HrPosition = define('HrPosition', 'hr_positions', {
   id: A.id, code: A.str(40, false), designationId: A.uint(false), departmentId: A.uint(), academicUnitId: A.uint(), officeId: A.uint(), gradeId: A.uint(), sanctionedHeadcount: A.uint(false, 1),
-  status: A.en(['PLANNED', 'APPROVED', 'FROZEN', 'ABOLISHED'], false, 'APPROVED'), reportsToPositionId: A.uint(), effectiveFrom: A.date(false), effectiveUntil: A.date(), notes: A.text(), createdBy: A.uint(),
+  status: A.en(['PLANNED', 'APPROVED', 'FROZEN', 'ABOLISHED'], false, 'APPROVED'), enforcementMode: A.en(['ADVISORY', 'STRICT'], false, 'ADVISORY'), reportsToPositionId: A.uint(), effectiveFrom: A.date(false), effectiveUntil: A.date(), notes: A.text(), createdBy: A.uint(),
 });
 export const EmployeeNumberFormat = define('EmployeeNumberFormat', 'hr_employee_number_formats', {
   id: A.id, code: A.str(40, false), name: A.str(150, false), template: A.str(160, false), sequenceScope: A.en(['GLOBAL', 'YEAR', 'CATEGORY', 'CATEGORY_YEAR'], false, 'YEAR'), sequenceStart: A.uint(false, 1), appliesToCategories: A.json('appliesToCategories'),

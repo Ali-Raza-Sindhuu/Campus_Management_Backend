@@ -27,16 +27,61 @@ export const HrRequisition = define('HrRequisition', 'hr_requisitions', {
   requiredRank: A.str(60),
   disciplineGroup: A.str(60),
   requestedBy: A.uint(),
-  status: A.en(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'OPEN', 'FILLED', 'CLOSED', 'CANCELLED'], false, 'DRAFT'),
+  status: A.en(['DRAFT', 'SUBMITTED', 'NEEDS_CORRECTION', 'APPROVED', 'REJECTED', 'OPEN', 'FILLED', 'CLOSED', 'CANCELLED'], false, 'DRAFT'),
   staffingSnapshot: A.json('staffingSnapshot'),
+  gradeId: A.uint(),
+  academicRank: A.str(60),
+  requiredQualification: A.text(),
+  requiredExperience: A.text(),
+  requiredSkills: A.text(),
+  vacancyRequirements: A.text(),
+  jobResponsibilities: A.text(),
+  preferredJoiningDate: A.date(),
+  applicationClosingDate: A.date(),
+  remarks: A.text(),
+  submittedAt: A.dt(),
+  submittedBy: A.uint(),
+  rejectionReason: A.text(),
+  returnReason: A.text(),
+  cancellationReason: A.text(),
+  staffingWarnings: A.json('staffingWarnings'),
+  currentApprovalStage: A.uint(),
+  approvalCycle: A.uint(false, 1),
+  approvalChainSnapshot: A.json('approvalChainSnapshot'),
+  currentApproverUserId: A.uint(),
+  approvalBlockReason: A.text(),
   approvedBy: A.uint(),
   approvedAt: A.dt(),
   closesOn: A.date(),
 });
 
+export const HrRequisitionApprovalChain = define('HrRequisitionApprovalChain', 'hr_requisition_approval_chains', {
+  id: A.id,
+  scopeType: A.en(['UNIVERSITY', 'DEPARTMENT', 'ACADEMIC_UNIT', 'DESIGNATION'], false, 'UNIVERSITY'),
+  scopeId: A.uint(),
+  stageNo: A.uint(false, 1),
+  roleName: A.str(60, false),
+  isActive: A.bool(true),
+});
+
+export const HrRequisitionApprovalDecision = define('HrRequisitionApprovalDecision', 'hr_requisition_approval_decisions', {
+  id: A.id,
+  requisitionId: A.uint(false),
+  approvalCycle: A.uint(false, 1),
+  stageNo: A.uint(false, 1),
+  roleName: A.str(60, false),
+  approverId: A.uint(),
+  decision: A.en(['APPROVED', 'REJECTED', 'RETURNED'], false),
+  remarks: A.text(),
+  decidedAt: A.dt(false),
+});
+
 export const HrCandidate = define('HrCandidate', 'hr_candidates', {
   id: A.id,
   requisitionId: A.uint(false),
+  applicationNumber: A.str(60, false),
+  applicationTokenHash: A.str(64),
+  privacyConsentAt: A.dt(),
   firstName: A.str(80, false),
   lastName: A.str(80, false),
   cnic: A.str(13),
@@ -47,14 +92,17 @@ export const HrCandidate = define('HrCandidate', 'hr_candidates', {
   status: A.en([
     'APPLIED',
     'SCREENED_OUT',
+    'ELIGIBLE',
     'SHORTLISTED',
     'INTERVIEWING',
     'SELECTED',
+    'RESERVED',
     'OFFERED',
     'OFFER_ACCEPTED',
     'OFFER_DECLINED',
     'REJECTED',
     'WITHDRAWN',
+    'ONBOARDING',
     'HIRED',
   ], false, 'APPLIED'),
   profile: A.json('profile'),
@@ -70,15 +118,23 @@ export const HrCandidateDocument = define('HrCandidateDocument', 'hr_candidate_d
   originalName: A.str(255, false),
   mimeType: A.str(100, false),
   sizeBytes: A.uint(false, 0),
+  verificationStatus: A.en(['PENDING', 'VERIFIED', 'REJECTED'], false, 'PENDING'),
+  verificationRemarks: A.text(),
+  verifiedBy: A.uint(),
+  verifiedAt: A.dt(),
 });
 
 export const HrInterviewRound = define('HrInterviewRound', 'hr_interview_rounds', {
   id: A.id,
   candidateId: A.uint(false),
   roundNo: A.uint(false, 1),
+  roundType: A.en(['INTERVIEW', 'RESEARCH_SEMINAR', 'TEACHING_DEMONSTRATION'], false, 'INTERVIEW'),
   scheduledAt: A.dt(false),
   mode: A.en(['IN_PERSON', 'ONLINE', 'HYBRID'], false, 'IN_PERSON'),
+  location: A.str(255),
+  meetingUrl: A.str(1000),
   status: A.en(['SCHEDULED', 'COMPLETED', 'CANCELLED'], false, 'SCHEDULED'),
+  cancellationReason: A.text(),
 });
 
 export const HrInterviewPanelist = define('HrInterviewPanelist', 'hr_interview_panelists', {
@@ -97,6 +153,52 @@ export const HrInterviewScore = define('HrInterviewScore', 'hr_interview_scores'
   notes: A.text(),
 });
 
+export const HrInterviewRoundEvent = define('HrInterviewRoundEvent', 'hr_interview_round_events', {
+  id: A.id,
+  roundId: A.uint(false),
+  eventType: A.en(['SCHEDULED', 'RESCHEDULED', 'CANCELLED', 'COMPLETED'], false),
+  previousScheduledAt: A.dt(),
+  scheduledAt: A.dt(),
+  remarks: A.text(),
+  actorId: A.uint(),
+}, { updatedAt: false });
+
+export const HrCandidateStageHistory = define('HrCandidateStageHistory', 'hr_candidate_stage_history', {
+  id: A.id,
+  candidateId: A.uint(false),
+  fromStatus: A.en([
+    'APPLIED', 'SCREENED_OUT', 'ELIGIBLE', 'SHORTLISTED', 'INTERVIEWING', 'SELECTED', 'RESERVED',
+    'OFFERED', 'OFFER_ACCEPTED', 'OFFER_DECLINED', 'REJECTED', 'WITHDRAWN', 'ONBOARDING', 'HIRED',
+  ], true),
+  toStatus: A.en([
+    'APPLIED', 'SCREENED_OUT', 'ELIGIBLE', 'SHORTLISTED', 'INTERVIEWING', 'SELECTED', 'RESERVED',
+    'OFFERED', 'OFFER_ACCEPTED', 'OFFER_DECLINED', 'REJECTED', 'WITHDRAWN', 'ONBOARDING', 'HIRED',
+  ], false),
+  actorId: A.uint(),
+  reason: A.text(),
+}, { updatedAt: false });
+
+export const HrCandidateSelectionDecision = define('HrCandidateSelectionDecision', 'hr_candidate_selection_decisions', {
+  id: A.id,
+  candidateId: A.uint(false),
+  decision: A.en(['SELECTED', 'RESERVED', 'REJECTED'], false),
+  boardMembers: A.json('boardMembers', false),
+  rationale: A.text(false),
+  decidedBy: A.uint(),
+  decidedAt: A.dt(false),
+}, { updatedAt: false });
+
+export const HrCandidateNotification = define('HrCandidateNotification', 'hr_candidate_notifications', {
+  id: A.id,
+  candidateId: A.uint(false),
+  eventType: A.str(60, false),
+  recipientEmail: A.str(150, false),
+  subject: A.str(255, false),
+  message: A.text(false),
+  deliveryStatus: A.en(['QUEUED', 'SENT', 'FAILED', 'SKIPPED'], false, 'QUEUED'),
+  sentAt: A.dt(),
+}, { updatedAt: false });
+
 export const HrOffer = define('HrOffer', 'hr_offers', {
   id: A.id,
   candidateId: A.uint(false),
@@ -105,8 +207,17 @@ export const HrOffer = define('HrOffer', 'hr_offers', {
   startDate: A.date(false),
   expiresOn: A.date(false),
   proposedSalary: A.dec('proposedSalary', 14, 2),
-  status: A.en(['DRAFT', 'ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN'], false, 'DRAFT'),
+  status: A.en(['DRAFT', 'APPROVED', 'ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN'], false, 'DRAFT'),
   letterId: A.uint(),
+  approvalRemarks: A.text(),
+  approvedBy: A.uint(),
+  approvedAt: A.dt(),
+  offerTokenHash: A.str(64),
+  issuedAt: A.dt(),
+  decisionAt: A.dt(),
+  decisionRemarks: A.text(),
+  onboardingTemplateId: A.uint(),
+  createdBy: A.uint(),
 });
 
 export const HrOnboardingTemplate = define('HrOnboardingTemplate', 'hr_onboarding_templates', {
@@ -118,7 +229,10 @@ export const HrOnboardingTemplate = define('HrOnboardingTemplate', 'hr_onboardin
 
 export const HrOnboardingTask = define('HrOnboardingTask', 'hr_onboarding_tasks', {
   id: A.id,
-  employeeId: A.uint(false),
+  employeeId: A.uint(),
+  candidateId: A.uint(),
+  isRequired: A.bool(true),
+  completionRemarks: A.text(),
   task: A.str(255, false),
   ownerRole: A.str(60, false),
   dueDate: A.date(),

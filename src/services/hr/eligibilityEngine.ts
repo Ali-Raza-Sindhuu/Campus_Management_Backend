@@ -62,10 +62,37 @@ const DEGREE_RANK_ORDER: Record<string, number> = {
   POST_DOC: 8,
 };
 
+function combinedExperienceYears(experiences: ExperienceFact[], verifiedOnly: boolean, currentDate: Date): number {
+  const endOfToday = Date.UTC(currentDate.getUTCFullYear(), currentDate.getUTCMonth(), currentDate.getUTCDate());
+  const intervals = experiences
+    .filter((experience) => !verifiedOnly || experience.verified === true)
+    .map((experience) => {
+      const start = Date.parse(`${experience.startDate}T00:00:00Z`);
+      const end = experience.endDate ? Date.parse(`${experience.endDate}T00:00:00Z`) : endOfToday;
+      return { start, end: Math.min(end, endOfToday) };
+    })
+    .filter((interval) => Number.isFinite(interval.start) && Number.isFinite(interval.end) && interval.start <= interval.end)
+    .sort((left, right) => left.start - right.start);
+  let totalDays = 0;
+  let currentStart: number | null = null;
+  let currentEnd: number | null = null;
+  for (const interval of intervals) {
+    if (currentStart === null || currentEnd === null || interval.start > currentEnd) {
+      if (currentStart !== null && currentEnd !== null) totalDays += currentEnd - currentStart;
+      currentStart = interval.start;
+      currentEnd = interval.end;
+    } else {
+      currentEnd = Math.max(currentEnd, interval.end);
+    }
+  }
+  if (currentStart !== null && currentEnd !== null) totalDays += currentEnd - currentStart;
+  return totalDays / (365.25 * 24 * 60 * 60 * 1000);
+}
+
 export function evaluateEligibility(
   rule: EligibilityRule,
   qualifications: QualificationFact[],
-  _experiences: ExperienceFact[],
+  experiences: ExperienceFact[],
   publications: PublicationFact[],
   currentYear = new Date().getFullYear()
 ): EligibilityResult {
@@ -157,7 +184,35 @@ export function evaluateEligibility(
     }
   }
 
-  // 5. Total and recent publications
+  // 5. Verified experience
+  if (rule.minExperienceYears != null && rule.minExperienceYears > 0) {
+    const referenceDate = currentYear === new Date().getFullYear()
+      ? new Date()
+      : new Date(Date.UTC(currentYear, 11, 31));
+    const verifiedYears = combinedExperienceYears(experiences, true, referenceDate);
+    const possibleYears = combinedExperienceYears(experiences, false, referenceDate);
+    if (verifiedYears >= rule.minExperienceYears) {
+      criteria.push({
+        criterion: 'MIN_EXPERIENCE',
+        status: 'PASS',
+        message: `Verified experience meets the requirement (${verifiedYears.toFixed(1)}/${rule.minExperienceYears} years)`,
+      });
+    } else if (possibleYears >= rule.minExperienceYears) {
+      criteria.push({
+        criterion: 'MIN_EXPERIENCE',
+        status: 'UNKNOWN',
+        message: `Unverified experience may meet the requirement (${possibleYears.toFixed(1)}/${rule.minExperienceYears} years)`,
+      });
+    } else {
+      criteria.push({
+        criterion: 'MIN_EXPERIENCE',
+        status: 'FAIL',
+        message: `Experience is below the requirement (${possibleYears.toFixed(1)}/${rule.minExperienceYears} years)`,
+      });
+    }
+  }
+
+  // 6. Total and recent publications
   if (rule.minPublicationsTotal != null && rule.minPublicationsTotal > 0) {
     const validPubs = publications.filter((p) => p.hecRecognized !== false && p.countsTowardsCriteria !== false);
     if (validPubs.length >= rule.minPublicationsTotal) {

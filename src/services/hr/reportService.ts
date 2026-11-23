@@ -1,5 +1,5 @@
 import { Op } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { HrEmployee } from '../../models/hr/employee.js';
 
 // ---- HEADCOUNT REPORT ----

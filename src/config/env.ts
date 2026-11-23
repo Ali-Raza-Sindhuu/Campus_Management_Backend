@@ -2,6 +2,10 @@ import dotenv from 'dotenv';
 import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
 
 dotenv.config();
+const selectedEnvironment = process.env.APP_ENV ?? process.env.NODE_ENV;
+if (selectedEnvironment === 'test') {
+  dotenv.config({ path: '.env.test', override: false });
+}
 
 const nodeEnv = process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development';
 const databaseDialect = process.env.DB_DIALECT ?? process.env.DB_DRIVER ?? 'mysql';

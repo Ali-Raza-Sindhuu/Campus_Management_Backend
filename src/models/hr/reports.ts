@@ -27,10 +27,17 @@ export const HrNotificationRule = define('HrNotificationRule', 'hr_notification_
 
 export const HrNotification = define('HrNotification', 'hr_notifications', {
   id: A.id,
-  employeeId: A.uint(),
-  ruleId: A.uint(),
+  userId: A.uint(),
+  employeeId: { ...A.uint(), field: 'employeeId' },
+  ruleId: { ...A.uint(), field: 'ruleId' },
+  title: A.str(180),
   message: A.text(false),
+  notificationType: A.str(60, false, 'GENERAL'),
+  entityType: A.str(60),
+  entityId: A.uint(),
+  link: A.str(500),
+  metadata: A.json('metadata'),
   severity: A.en(['INFO', 'WARNING', 'CRITICAL'], false),
-  readAt: A.dt(),
-  createdAt: A.dt(false),
-});
+  readAt: { ...A.dt(), field: 'readAt' },
+  createdAt: { ...A.dt(false), field: 'createdAt' },
+}, { updatedAt: false });

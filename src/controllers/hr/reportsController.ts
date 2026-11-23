@@ -1,8 +1,8 @@
 import type { Request, Response } from 'express';
 import { QueryTypes } from 'sequelize';
-import { sequelize } from '../../db/connection.js';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { z } from 'zod';
-import { ok, created, parseBody, paramId, optionalQueryId } from '../../lib/hrHttp.js';
+import { ok, created, parseBody, paramId } from '../../lib/hrHttp.js';
 import {
   REPORT_KEYS,
   listSavedReports,
@@ -165,15 +165,14 @@ export async function updateNotificationRuleHandler(request: Request, response: 
 
 // ---- NOTIFICATIONS ----
 export async function listNotificationsHandler(request: Request, response: Response): Promise<void> {
-  const employeeId = optionalQueryId(request.query.employeeId);
   const unreadOnly = request.query.unreadOnly === 'true';
-  const rows = await listNotifications({ employeeId, unreadOnly });
+  const rows = await listNotifications({ userId: request.authenticatedUser?.id ?? 0, unreadOnly });
   ok(response, 'OK', rows.map((r) => r.toJSON()));
 }
 
 export async function markNotificationReadHandler(request: Request, response: Response): Promise<void> {
   const id = paramId(request);
-  const row = await markNotificationRead(id);
+  const row = await markNotificationRead(id, request.authenticatedUser?.id ?? 0);
   ok(response, 'Notification marked read', row.toJSON());
 }
 
