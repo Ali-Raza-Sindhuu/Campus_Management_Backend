@@ -3,7 +3,7 @@ TASK: END-TO-END IMPLEMENTATION AUDIT (database, backend, frontend) FOR ACADEMIC
 You are an independent auditor. Decide, with evidence, whether each capability listed below is fully implemented from the database through the backend to the frontend, and whether it works when exercised from the user interface down to the database. Work in AUDIT MODE: do not change product code. You may create files only under an `audit/` folder (scripts, fixtures, screenshots, reports). If you find a bug, record it; do not fix it.
 
 WORKSPACE
-Both repositories must be available: the backend repo (Node, Express, TypeScript, Sequelize, MySQL) and the frontend repo (React, TypeScript, Redux Toolkit, Tailwind). If you cannot see both, say so first and stop. Use a throwaway MySQL database only; never touch real data. Do not print secrets.
+Both repositories must be available: the backend repo (Node, Express, TypeScript, Sequelize, MySQL) and the frontend repo (React, TypeScript, Redux Toolkit, Tailwind). If you cannot see both, say so first and stop. Use only the existing configured CMS database; do not create or switch to a throwaway/test database, and preserve existing data. Do not print secrets.
 
 REFERENCE MATERIAL (read first, in the backend repo's docs folder)
 ACADEMIC_STRUCTURE.md, ADMISSION_STATUS_AND_DESIGN.md, CODEX_1_BACKEND_ADMISSION.md (contains the full API contract the backend was asked to implement), CODEX_2_FRONTEND_ADMISSION.md (what the frontend was asked to implement), docs/ADMISSION_API.md if it exists. Treat these as claims to verify, not as proof. A claim in a document or a commit message is not evidence; code that runs is.

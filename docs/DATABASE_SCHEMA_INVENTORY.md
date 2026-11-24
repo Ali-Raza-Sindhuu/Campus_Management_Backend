@@ -95,4 +95,4 @@ The inventory above predates the manual-admission and database-testing migration
 9. `009-manual-document-audit`: adds nullable `application_documents.uploaded_by`.
 10. `010-database-test-registry`: adds `db_test_runs` and `db_test_records` for registry-scoped test data cleanup.
 
-The database-testing console is intentionally disabled unless the runtime is explicitly configured as a test environment against a database whose name ends in `_test`. It exposes schema metadata and redacted records, and does not expose arbitrary SQL. The live database must be re-inspected after applying migrations with `npm.cmd run migrate`.
+The database-testing console uses the configured CMS database connection and is disabled by default and in production. It exposes schema metadata and registered test records, not arbitrary SQL. Do not create a separate `_test` database or apply migrations as part of routine verification; inspect the configured database read-only and apply schema changes only with explicit authorization.

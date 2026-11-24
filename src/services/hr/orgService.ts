@@ -8,10 +8,39 @@ export async function getFilledCount(positionId: number, transaction?: Transacti
   const exists = await sequelize.getQueryInterface().tableExists('hr_appointments');
   if (!exists) return 0;
   const [row] = await sequelize.query<{ n: number }>(
-    "SELECT COUNT(*) AS n FROM hr_appointments WHERE position_id = :id AND status NOT IN ('ENDED','CANCELLED')",
+    "SELECT COUNT(*) AS n FROM hr_appointments WHERE position_id = :id AND status IN ('APPROVED','ACTIVE')",
     { replacements: { id: positionId }, type: QueryTypes.SELECT, transaction },
   );
   return Number(row?.n ?? 0);
+}
+
+export async function getPositionHeadcountSnapshot(
+  positionId: number,
+  authorizedHeadcount: number,
+  transaction?: Transaction,
+  excludeRequisitionId?: number,
+): Promise<{ authorizedHeadcount: number; filledCount: number; reservedCount: number; availableHeadcount: number }> {
+  const filledCount = await getFilledCount(positionId, transaction);
+  const exclude = excludeRequisitionId ? ' AND r.id != :excludeRequisitionId' : '';
+  const [reservation] = await sequelize.query<{ total: number }>(
+    `SELECT COALESCE(SUM(GREATEST(r.requested_positions - (
+       SELECT COUNT(*) FROM hr_candidates c WHERE c.requisition_id = r.id AND c.status = 'HIRED'
+     ), 0)), 0) AS total
+     FROM hr_requisitions r
+     WHERE r.position_id = :positionId AND r.status IN ('SUBMITTED','APPROVED','OPEN')${exclude}`,
+    {
+      replacements: { positionId, ...(excludeRequisitionId ? { excludeRequisitionId } : {}) },
+      type: QueryTypes.SELECT,
+      transaction,
+    },
+  );
+  const reservedCount = Number(reservation?.total ?? 0);
+  return {
+    authorizedHeadcount,
+    filledCount,
+    reservedCount,
+    availableHeadcount: Math.max(authorizedHeadcount - filledCount - reservedCount, 0),
+  };
 }
 
 export async function checkGradeInUse(gradeId: number): Promise<void> {
@@ -67,15 +96,15 @@ export async function getOrgTree(): Promise<unknown> {
   ]);
   const offices = await OrgOffice.findAll({ where: { isActive: true }, order: [['name', 'ASC']] });
   const positions = await HrPosition.findAll({ where: { status: 'APPROVED' }, order: [['code', 'ASC']] });
-  const filled: Record<number, number> = {};
-  for (const pos of positions) {
-    filled[pos.id as number] = await getFilledCount(pos.id as number);
-  }
   const positionsByDept: Record<number, unknown[]> = {};
   const positionsByUnit: Record<number, unknown[]> = {};
   const positionsByOffice: Record<number, unknown[]> = {};
   for (const pos of positions) {
-    const p = { ...pos.toJSON(), filledCount: filled[pos.id as number] };
+    const headcount = await getPositionHeadcountSnapshot(
+      Number(pos.id),
+      Number(pos.sanctionedHeadcount ?? 0),
+    );
+    const p = { ...pos.toJSON(), ...headcount };
     if (pos.departmentId) { (positionsByDept[pos.departmentId as number] ??= []).push(p); }
     if (pos.academicUnitId) { (positionsByUnit[pos.academicUnitId as number] ??= []).push(p); }
     if (pos.officeId) { (positionsByOffice[pos.officeId as number] ??= []).push(p); }

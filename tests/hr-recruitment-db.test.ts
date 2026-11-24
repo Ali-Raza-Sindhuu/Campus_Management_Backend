@@ -2,8 +2,9 @@ import { randomUUID } from 'node:crypto';
 import { beforeAll, afterAll, describe, expect, it } from 'vitest';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../src/db/connection.js';
-import { isSharedLocalDevelopmentHrTestDatabase } from './hrTestDatabase.js';
-import { HrDesignation, HrPosition } from '../src/models/hr/foundation.js';
+import { isConfiguredDatabaseTestAllowed } from './hrTestDatabase.js';
+import { AcademicUnit, Department, Role } from '../src/models/index.js';
+import { HrDesignation, HrGrade, HrPosition } from '../src/models/hr/foundation.js';
 import { HrRoleAssignment } from '../src/models/hr/appointments.js';
 import { HrEmployee } from '../src/models/hr/employee.js';
 import { HrRequisition, HrRequisitionApprovalDecision } from '../src/models/hr/recruitment.js';
@@ -15,24 +16,24 @@ const createdUserIds: number[] = [];
 const createdEmployeeIds: number[] = [];
 const createdPositionIds: number[] = [];
 const createdRequisitionIds: number[] = [];
+const createdUnitIds: number[] = [];
+const createdDepartmentIds: number[] = [];
+const createdDesignationIds: number[] = [];
+const createdGradeIds: number[] = [];
 const actors = new Map<string, RequisitionActor>();
 let designationId: number;
 let departmentId: number;
 let academicUnitId: number;
-let originalDepartmentHeadEmployeeId: number | null = null;
-let originalAcademicUnitHeadUserId: number | null = null;
-const safeDevelopmentTestDatabase = isSharedLocalDevelopmentHrTestDatabase();
-const databaseTestDescribe = safeDevelopmentTestDatabase ? describe : describe.skip;
+let gradeId: number;
+const configuredDatabaseTestAllowed = isConfiguredDatabaseTestAllowed();
+const databaseTestDescribe = configuredDatabaseTestAllowed ? describe : describe.skip;
 
 function scope() {
   return { level: 'ALL' as const, academicUnitIds: [], departmentIds: [], officeIds: [], employeeId: null };
 }
 
 async function createUser(roleName: string): Promise<number> {
-  const [role] = await sequelize.query<{ id: number }>(
-    'SELECT id FROM roles WHERE name = :roleName LIMIT 1',
-    { replacements: { roleName }, type: QueryTypes.SELECT }
-  );
+  const role = await Role.findOne({ where: { name: roleName } });
   if (!role) throw new Error(`Test role ${roleName} is missing.`);
   const now = new Date();
   const [result] = await sequelize.query(
@@ -134,44 +135,60 @@ async function createRequisition(positionId: number, requestedPositions: number)
 
 databaseTestDescribe('Recruitment database-backed workflow', () => {
   beforeAll(async () => {
-    if (!safeDevelopmentTestDatabase) throw new Error('Recruitment integration tests require the explicit local development database runner.');
+    if (!configuredDatabaseTestAllowed) throw new Error('Recruitment integration tests require CMS_ENABLE_DB_TESTS=true and the configured local non-production database.');
     await sequelize.authenticate();
-    const seedDesignation = await HrDesignation.findOne({ where: { code: 'QA-AP' } });
-    if (!seedDesignation) throw new Error('Run the fictional HR QA seed before these integration tests.');
-    designationId = Number(seedDesignation.id);
-    const [department] = await sequelize.query<{ id: number }>(
-      'SELECT id FROM departments WHERE code = :code LIMIT 1',
-      { replacements: { code: 'QA-CS' }, type: QueryTypes.SELECT }
-    );
-    const [unit] = await sequelize.query<{ id: number }>(
-      'SELECT id FROM academic_units WHERE code = :code LIMIT 1',
-      { replacements: { code: 'QA-FAC' }, type: QueryTypes.SELECT }
-    );
-    if (!department || !unit) throw new Error('Fictional HR QA organization records are missing.');
-    departmentId = Number(department.id);
+    const unit = await AcademicUnit.create({
+      code: `QA-${runKey.slice(0, 10)}-FAC`,
+      name: `Fictional ${runKey.slice(0, 10)} Faculty`,
+      unitType: 'FACULTY',
+      isActive: true,
+    });
     academicUnitId = Number(unit.id);
-    const [departmentHead] = await sequelize.query<{ headEmployeeId: number | null }>(
-      'SELECT head_employee_id AS headEmployeeId FROM departments WHERE id = :id',
-      { replacements: { id: departmentId }, type: QueryTypes.SELECT },
-    );
-    const [unitHead] = await sequelize.query<{ headUserId: number | null }>(
-      'SELECT head_user_id AS headUserId FROM academic_units WHERE id = :id',
-      { replacements: { id: academicUnitId }, type: QueryTypes.SELECT },
-    );
-    originalDepartmentHeadEmployeeId = departmentHead?.headEmployeeId ?? null;
-    originalAcademicUnitHeadUserId = unitHead?.headUserId ?? null;
+    createdUnitIds.push(academicUnitId);
+    const department = await Department.create({
+      name: `Fictional ${runKey.slice(0, 10)} Department`,
+      code: `QA-${runKey.slice(0, 10)}-DEPT`,
+      academicUnitId,
+      isActive: true,
+    });
+    departmentId = Number(department.id);
+    createdDepartmentIds.push(departmentId);
+    const grade = await HrGrade.create({
+      code: `QA-${runKey.slice(0, 10)}-GRADE`,
+      name: `Fictional ${runKey.slice(0, 10)} Grade`,
+      category: 'FACULTY',
+      levelOrder: 18,
+      isActive: true,
+    });
+    gradeId = Number(grade.id);
+    createdGradeIds.push(gradeId);
+    const designation = await HrDesignation.create({
+      code: `QA-${runKey.slice(0, 10)}-AP`,
+      title: `Fictional ${runKey.slice(0, 10)} Assistant Professor`,
+      category: 'FACULTY',
+      academicRank: 'ASSISTANT_PROFESSOR',
+      defaultGradeId: gradeId,
+      isTeaching: true,
+      isActive: true,
+    });
+    designationId = Number(designation.id);
+    createdDesignationIds.push(designationId);
     await Promise.all(['STAFF', 'DEPARTMENT_HEAD', 'DEAN', 'HR_MANAGER'].map(createUser));
   });
 
   afterAll(async () => {
-    await sequelize.query('UPDATE departments SET head_employee_id = :headEmployeeId WHERE id = :departmentId', {
-      replacements: { headEmployeeId: originalDepartmentHeadEmployeeId, departmentId },
-      type: QueryTypes.UPDATE,
-    });
-    await sequelize.query('UPDATE academic_units SET head_user_id = :headUserId WHERE id = :academicUnitId', {
-      replacements: { headUserId: originalAcademicUnitHeadUserId, academicUnitId },
-      type: QueryTypes.UPDATE,
-    });
+    if (createdDepartmentIds.length) {
+      await sequelize.query('UPDATE departments SET head_employee_id = NULL WHERE id IN (:ids)', {
+        replacements: { ids: createdDepartmentIds },
+        type: QueryTypes.UPDATE,
+      });
+    }
+    if (createdUnitIds.length) {
+      await sequelize.query('UPDATE academic_units SET head_user_id = NULL WHERE id IN (:ids)', {
+        replacements: { ids: createdUnitIds },
+        type: QueryTypes.UPDATE,
+      });
+    }
     if (createdEmployeeIds.length) {
       await HrRoleAssignment.destroy({ where: { employeeId: createdEmployeeIds } });
       await HrEmployee.destroy({ where: { id: createdEmployeeIds } });
@@ -186,19 +203,18 @@ databaseTestDescribe('Recruitment database-backed workflow', () => {
           replacements: { entityType: 'HR_REQUISITION', entityId: id },
           type: QueryTypes.DELETE,
         });
-        await sequelize.query('DELETE FROM hr_notifications WHERE message LIKE :message', {
-          replacements: { message: `%Requisition #${id}%` },
-          type: QueryTypes.DELETE,
-        });
       }
       await HrRequisition.destroy({ where: { id: createdRequisitionIds } });
     }
     if (createdPositionIds.length) await HrPosition.destroy({ where: { id: createdPositionIds } });
+    if (createdDepartmentIds.length) await Department.destroy({ where: { id: createdDepartmentIds } });
+    if (createdUnitIds.length) await AcademicUnit.destroy({ where: { id: createdUnitIds } });
+    if (createdDesignationIds.length) await HrDesignation.destroy({ where: { id: createdDesignationIds } });
+    if (createdGradeIds.length) await HrGrade.destroy({ where: { id: createdGradeIds } });
     if (createdUserIds.length) {
       await sequelize.query('DELETE FROM audit_logs WHERE actor_user_id IN (:ids)', { replacements: { ids: createdUserIds }, type: QueryTypes.DELETE });
       await sequelize.query('DELETE FROM users WHERE id IN (:ids)', { replacements: { ids: createdUserIds }, type: QueryTypes.DELETE });
     }
-    await sequelize.close();
   });
 
   it('preserves decision history when a returned requisition is resubmitted and approved again', async () => {

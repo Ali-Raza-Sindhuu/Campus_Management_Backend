@@ -2,7 +2,9 @@
 
 ## Setup
 
-Copy `.env.example` to `.env`, provide local database credentials, and keep `.env` uncommitted. The backend accepts only the MySQL dialect; both XAMPP and Docker are configured using `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`.
+Copy `.env.example` to `.env` only for a new installation; preserve the existing `.env` and database target when working in an established environment. CMS and HRMS use the single Sequelize connection configured by `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`. The backend accepts only MySQL.
+
+The application does not select a separate test/QA database or load `.env.test`. Do not create, reset, or seed another database for tests. Routine tests are non-database tests. HR database tests are explicitly opt-in with `CMS_ENABLE_DB_TESTS=true`, and are limited to the configured local non-production database; they create uniquely named fictional fixtures and clean up only their own rows. Review each test's setup and cleanup before enabling it.
 
 See the project [README](../README.md) for full XAMPP and Docker instructions. For XAMPP, create the database in phpMyAdmin. For Docker, use the PowerShell Docker CLI script documented in `docs/DATABASE_SETUP.md` and connect from the host to `127.0.0.1` on the published port.
 
@@ -82,5 +84,5 @@ Admission applications support student drafts, submission, private document uplo
 
 ## Database testing console
 
-The administrator database-testing console is disabled unless `APP_ENV=test`, `DB_TEST_ENV=test`, `ENABLE_DB_TEST_CONSOLE=true`, and `DB_NAME` ends with `_test`. Copy `.env.test.example` to a separate test environment, create that database and user, then run `npm.cmd run migrate` and `npm.cmd run seed:admin` using only that environment. The console exposes schema inspection and registry-scoped test records; it never exposes arbitrary SQL and is disabled in production.
+The administrator database-testing console is disabled by default and in production. If explicitly enabled, it uses the same configured CMS database connection; it does not switch database names or load another environment file. Its registry limits test-record operations to records registered for a test run. Do not enable it against institutional data without authorization.
 

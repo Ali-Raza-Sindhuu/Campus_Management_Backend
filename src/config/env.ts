@@ -2,10 +2,6 @@ import dotenv from 'dotenv';
 import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
 
 dotenv.config();
-const selectedEnvironment = process.env.APP_ENV ?? process.env.NODE_ENV;
-if (selectedEnvironment === 'test') {
-  dotenv.config({ path: '.env.test', override: false });
-}
 
 const nodeEnv = process.env.APP_ENV ?? process.env.NODE_ENV ?? 'development';
 const databaseDialect = process.env.DB_DIALECT ?? process.env.DB_DRIVER ?? 'mysql';
@@ -62,7 +58,6 @@ export const config = {
   admission: { defaultSectionCapacity: Number(process.env.DEFAULT_SECTION_CAPACITY ?? 40) },
   databaseTesting: {
     enabled: process.env.ENABLE_DB_TEST_CONSOLE === 'true',
-    environment: process.env.DB_TEST_ENV ?? '',
   },
 };
 
@@ -86,9 +81,6 @@ export function validateStartupConfig(): void {
   }
   if (config.nodeEnv === 'production' && !config.database.password) {
     throw new Error('DB_PASSWORD is required in production.');
-  }
-  if (config.databaseTesting.enabled && (config.nodeEnv === 'production' || !config.database.name.endsWith('_test') || config.databaseTesting.environment !== 'test')) {
-    throw new Error('Database testing console requires DB_TEST_ENV=test, ENABLE_DB_TEST_CONSOLE=true, and a database name ending in _test.');
   }
   if (!Number.isInteger(config.email.port) || config.email.port < 1 || config.email.port > 65535) {
     throw new Error('SMTP_PORT must be a valid TCP port.');

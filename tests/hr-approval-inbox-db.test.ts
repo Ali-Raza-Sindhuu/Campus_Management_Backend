@@ -1,13 +1,14 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { hrSequelize } from '../src/db/hrConnection.js';
-import { isSharedLocalDevelopmentHrTestDatabase } from './hrTestDatabase.js';
+import { isConfiguredDatabaseTestAllowed } from './hrTestDatabase.js';
 import { AcademicUnit, Department, Role, User } from '../src/models/index.js';
 import { HrRoleAssignment } from '../src/models/hr/appointments.js';
 import { HrEmployee } from '../src/models/hr/employee.js';
 import { HrGrade, HrDesignation, HrPosition } from '../src/models/hr/foundation.js';
 import { HrNotification } from '../src/models/hr/reports.js';
 import { listNotifications, markNotificationRead } from '../src/services/hr/reportsService.js';
+import { getPermissionsForRole } from '../src/services/hr/permissionService.js';
 import { resolveScope } from '../src/services/hr/scope.js';
 import { HrRequisition, HrRequisitionApprovalDecision } from '../src/models/hr/recruitment.js';
 import {
@@ -21,13 +22,18 @@ import {
   type RequisitionActor,
 } from '../src/services/hr/recruitmentService.js';
 
-const safeDevelopmentTestDatabase = isSharedLocalDevelopmentHrTestDatabase();
-const testSuite = safeDevelopmentTestDatabase ? describe : describe.skip;
+const configuredDatabaseTestAllowed = isConfiguredDatabaseTestAllowed();
+const testSuite = configuredDatabaseTestAllowed ? describe : describe.skip;
 const key = randomUUID().replaceAll('-', '').slice(0, 12).toUpperCase();
 const createdUserIds: number[] = [];
 const createdEmployeeIds: number[] = [];
 const createdRequisitionIds: number[] = [];
 const createdNotificationIds: number[] = [];
+const createdPositionIds: number[] = [];
+const createdDepartmentIds: number[] = [];
+const createdUnitIds: number[] = [];
+const createdDesignationIds: number[] = [];
+const createdGradeIds: number[] = [];
 let unit: InstanceType<typeof AcademicUnit>;
 let department: InstanceType<typeof Department>;
 let unassignedDepartment: InstanceType<typeof Department>;
@@ -45,7 +51,8 @@ let hodEmployeeId: number;
 let deanEmployeeId: number;
 
 async function createUser(name: string, roleName: string) {
-  const [role] = await Role.findOrCreate({ where: { name: roleName }, defaults: { name: roleName } });
+  const role = await Role.findOne({ where: { name: roleName } });
+  if (!role) throw new Error(`Required role ${roleName} is missing from the configured database.`);
   const user = await User.create({
     name,
     email: `${roleName.toLowerCase()}-${name.toLowerCase().replaceAll(' ', '-')}-${key}@example.invalid`,
@@ -55,6 +62,16 @@ async function createUser(name: string, roleName: string) {
   });
   createdUserIds.push(Number(user.id));
   return user;
+}
+
+async function findOrCreateHrManager() {
+  const role = await Role.findOne({ where: { name: 'HR_MANAGER' } });
+  if (!role) throw new Error('Required role HR_MANAGER is missing from the configured database.');
+  const activeManagers = await User.findAll({ where: { roleId: Number(role.id), isActive: true } });
+  if (activeManagers.length > 1) {
+    throw new Error('Approval inbox tests require one active HR_MANAGER to avoid ambiguous global routing.');
+  }
+  return activeManagers[0] ?? createUser('QA HR Manager', 'HR_MANAGER');
 }
 
 async function createEmployee(userId: number, label: string, departmentId: number) {
@@ -107,22 +124,32 @@ async function createDraft(targetDepartmentId: number, targetPositionId: number)
 
 testSuite('Recruitment approval inbox database workflow', () => {
   beforeAll(async () => {
-    if (!safeDevelopmentTestDatabase) throw new Error('Approval inbox tests require the explicit local development database runner.');
+    if (!configuredDatabaseTestAllowed) throw new Error('Approval inbox tests require CMS_ENABLE_DB_TESTS=true and the configured local non-production database.');
     await hrSequelize.authenticate();
 
     unit = await AcademicUnit.create({ code: `QA-${key}-FAC`, name: `Fictional ${key} Faculty`, unitType: 'FACULTY', isActive: true });
+    createdUnitIds.push(Number(unit.id));
     department = await Department.create({ name: `Fictional ${key} Computer Science`, code: `QA-${key}-CS`, academicUnitId: Number(unit.id), isActive: true });
+    createdDepartmentIds.push(Number(department.id));
     unassignedDepartment = await Department.create({ name: `Fictional ${key} Unassigned Unit`, code: `QA-${key}-UNASSIGNED`, academicUnitId: Number(unit.id), isActive: true });
-    const [existingDesignation] = await HrDesignation.findOrCreate({
-      where: { code: 'QA-AP' },
-      defaults: { code: 'QA-AP', title: 'Fictional Assistant Professor', category: 'FACULTY', academicRank: 'ASSISTANT_PROFESSOR', isTeaching: true, isActive: true },
+    createdDepartmentIds.push(Number(unassignedDepartment.id));
+    designation = await HrDesignation.create({
+      code: `QA-${key}-AP`,
+      title: `Fictional ${key} Assistant Professor`,
+      category: 'FACULTY',
+      academicRank: 'ASSISTANT_PROFESSOR',
+      isTeaching: true,
+      isActive: true,
     });
-    designation = existingDesignation;
-    const [existingGrade] = await HrGrade.findOrCreate({
-      where: { code: 'QA-BPS18' },
-      defaults: { code: 'QA-BPS18', name: 'Fictional Grade 18', category: 'FACULTY', levelOrder: 18, isActive: true },
+    createdDesignationIds.push(Number(designation.id));
+    grade = await HrGrade.create({
+      code: `QA-${key}-GRADE`,
+      name: `Fictional ${key} Grade`,
+      category: 'FACULTY',
+      levelOrder: 18,
+      isActive: true,
     });
-    grade = existingGrade;
+    createdGradeIds.push(Number(grade.id));
 
     position = await HrPosition.create({
       code: `QA-${key}-POS`,
@@ -134,6 +161,7 @@ testSuite('Recruitment approval inbox database workflow', () => {
       status: 'APPROVED',
       effectiveFrom: '2020-01-01',
     });
+    createdPositionIds.push(Number(position.id));
     unassignedPosition = await HrPosition.create({
       code: `QA-${key}-NOP`,
       designationId: Number(designation.id),
@@ -144,19 +172,13 @@ testSuite('Recruitment approval inbox database workflow', () => {
       status: 'APPROVED',
       effectiveFrom: '2020-01-01',
     });
+    createdPositionIds.push(Number(unassignedPosition.id));
 
     requester = await createUser('QA Requester', 'HR_OFFICER');
     hod = await createUser('QA Department Head', 'DEPARTMENT_HEAD');
-    dean = await createUser('QA Dean', 'DEAN');
+    dean = await createUser('QA Dean', 'FACULTY_DEAN');
     unrelatedHod = await createUser('QA Unassigned Head', 'DEPARTMENT_HEAD');
-    const [managerRole] = await Role.findOrCreate({ where: { name: 'HR_MANAGER' }, defaults: { name: 'HR_MANAGER' } });
-    const managers = await User.findAll({ where: { roleId: Number(managerRole.id), isActive: true } });
-    if (managers.length > 1) throw new Error('Approval inbox fixture requires at most one active HR_MANAGER account in the local development database.');
-    if (managers.length === 1) {
-      hrManager = managers[0];
-    } else {
-      hrManager = await createUser('QA HR Manager', 'HR_MANAGER');
-    }
+    hrManager = await findOrCreateHrManager();
 
     requesterEmployeeId = await createEmployee(Number(requester.id), 'Requester', Number(department.id));
     hodEmployeeId = await createEmployee(Number(hod.id), 'Head', Number(department.id));
@@ -180,31 +202,46 @@ testSuite('Recruitment approval inbox database workflow', () => {
       startDate: new Date().toISOString().slice(0, 10),
       status: 'ACTIVE',
     });
+    expect((await resolveScope(Number(dean.id), 'FACULTY_DEAN')).academicUnitIds).toContain(Number(unit.id));
+    expect(await getPermissionsForRole('FACULTY_DEAN')).toContain('hr.recruitment.requisition.approve');
 
     requesterActor = actor(requester, 'HR_OFFICER', requesterEmployeeId, requesterScope);
     hodActor = actor(hod, 'DEPARTMENT_HEAD', hodEmployeeId, { level: 'DEPARTMENT', academicUnitIds: [], departmentIds: [Number(department.id)], officeIds: [], employeeId: hodEmployeeId });
-    deanActor = actor(dean, 'DEAN', deanEmployeeId, { level: 'UNIT', academicUnitIds: [Number(unit.id)], departmentIds: [Number(department.id)], officeIds: [], employeeId: deanEmployeeId });
+    deanActor = actor(dean, 'FACULTY_DEAN', deanEmployeeId, { level: 'UNIT', academicUnitIds: [Number(unit.id)], departmentIds: [Number(department.id)], officeIds: [], employeeId: deanEmployeeId });
     hrManagerActor = actor(hrManager, 'HR_MANAGER', null, requesterScope);
     unrelatedHodActor = actor(unrelatedHod, 'DEPARTMENT_HEAD', null, { level: 'DEPARTMENT', academicUnitIds: [], departmentIds: [Number(department.id)], officeIds: [], employeeId: null });
   });
 
   afterAll(async () => {
+    if (createdDepartmentIds.length) {
+      await Department.update({ headEmployeeId: null }, { where: { id: createdDepartmentIds } });
+    }
+    if (createdUnitIds.length) {
+      await AcademicUnit.update({ headUserId: null }, { where: { id: createdUnitIds } });
+    }
     if (createdRequisitionIds.length) {
       const notifications = await HrNotification.findAll({ where: { entityType: 'HR_REQUISITION', entityId: createdRequisitionIds }, attributes: ['id'] });
       createdNotificationIds.push(...notifications.map((item) => Number(item.id)));
       await HrNotification.destroy({ where: { id: createdNotificationIds } });
       await HrRequisitionApprovalDecision.destroy({ where: { requisitionId: createdRequisitionIds } });
+      await hrSequelize.query('DELETE FROM audit_logs WHERE entity_type = :entityType AND entity_id IN (:ids)', {
+        replacements: { entityType: 'HrRequisition', ids: createdRequisitionIds.map(String) },
+      });
       await HrRequisition.destroy({ where: { id: createdRequisitionIds } });
     }
-    if (unit && department && unassignedDepartment) {
-      await department.update({ headEmployeeId: null });
+    if (createdPositionIds.length) await HrPosition.destroy({ where: { id: createdPositionIds } });
+    if (createdEmployeeIds.length) {
       await HrRoleAssignment.destroy({ where: { employeeId: createdEmployeeIds } });
       await HrEmployee.destroy({ where: { id: createdEmployeeIds } });
-      if (position) await HrPosition.destroy({ where: { id: [Number(position.id), Number(unassignedPosition.id)] } });
-      await Department.destroy({ where: { id: [Number(department.id), Number(unassignedDepartment.id)] } });
-      await unit.destroy();
     }
-    if (createdUserIds.length) await User.destroy({ where: { id: createdUserIds } });
+    if (createdDepartmentIds.length) await Department.destroy({ where: { id: createdDepartmentIds } });
+    if (createdUnitIds.length) await AcademicUnit.destroy({ where: { id: createdUnitIds } });
+    if (createdDesignationIds.length) await HrDesignation.destroy({ where: { id: createdDesignationIds } });
+    if (createdGradeIds.length) await HrGrade.destroy({ where: { id: createdGradeIds } });
+    if (createdUserIds.length) {
+      await hrSequelize.query('DELETE FROM audit_logs WHERE actor_user_id IN (:ids)', { replacements: { ids: createdUserIds } });
+      await User.destroy({ where: { id: createdUserIds } });
+    }
   });
 
   it('routes HOD, Dean, then HR Manager, records decisions and targets in-app notifications to each approver', async () => {

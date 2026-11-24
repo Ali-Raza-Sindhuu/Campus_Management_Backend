@@ -12,13 +12,16 @@ import {
   HrRequisitionApprovalDecision,
 } from '../../models/hr/recruitment.js';
 import { HrPosition, HrDesignation, HrGrade } from '../../models/hr/foundation.js';
+import { HrAppointment } from '../../models/hr/appointments.js';
+import { HrEmployee, HrEmployeeStatusHistory } from '../../models/hr/employee.js';
 import { HrNotification } from '../../models/hr/reports.js';
+import { getPositionHeadcountSnapshot } from './orgService.js';
 import { createEmployee } from './employeeService.js';
-import { createAppointment } from './appointmentService.js';
 import { provisionAccount } from './accountService.js';
 import { HrQualification, HrExperience, HrPublication } from '../../models/hr/qualifications.js';
 import { audit } from './audit.js';
 import { HrError } from './hrErrors.js';
+import { canonicalHrRoleName } from '../../constants/hrPermissions.js';
 import { Op } from 'sequelize';
 import { scopeAllows } from './scope.js';
 import { todayIso } from './dates.js';
@@ -123,23 +126,16 @@ export async function validateRequisitionHeadcount(
   if (positionId) {
     const position = await HrPosition.findByPk(positionId, { transaction, lock: transaction.LOCK.UPDATE });
     if (position) {
-      authorizedHeadcount = Number(position.sanctionedHeadcount ?? 0);
       headcountEnforcementMode = String(position.enforcementMode ?? 'STRICT');
-      const [existingRows] = await sequelize.query<{ count: number }>(
-        'SELECT COUNT(*) AS count FROM hr_appointments WHERE position_id = :positionId AND status NOT IN (\'ENDED\',\'CANCELLED\')',
-        { replacements: { positionId }, type: QueryTypes.SELECT, transaction }
+      const positionHeadcount = await getPositionHeadcountSnapshot(
+        positionId,
+        Number(position.sanctionedHeadcount ?? 0),
+        transaction,
+        excludeRequisitionId,
       );
-      existingCount = Number((existingRows as unknown as { count: number })?.count ?? 0);
-      const exclusions = excludeRequisitionId ? ' AND r.id != :excludeRequisitionId' : '';
-      const [pendingRow] = await sequelize.query<{ total: number }>(
-        `SELECT COALESCE(SUM(GREATEST(r.requested_positions - (
-           SELECT COUNT(*) FROM hr_candidates c WHERE c.requisition_id = r.id AND c.status = 'HIRED'
-         ), 0)), 0) AS total
-         FROM hr_requisitions r
-         WHERE r.position_id = :positionId AND r.status IN ('SUBMITTED','APPROVED','OPEN')${exclusions}`,
-        { replacements: { positionId, excludeRequisitionId }, type: QueryTypes.SELECT, transaction }
-      );
-      pendingCount = Number(pendingRow?.total ?? 0);
+      authorizedHeadcount = positionHeadcount.authorizedHeadcount;
+      existingCount = positionHeadcount.filledCount;
+      pendingCount = positionHeadcount.reservedCount;
     }
   }
 
@@ -528,7 +524,7 @@ function assertApprovalAuthority(req: any, actor: RequisitionActor, stage: any):
   if (req.requestedBy && Number(req.requestedBy) === actor.id) {
     throw new HrError('Separation of duties: requester cannot decide their own requisition', 403);
   }
-  if (String(actor.roleName).toUpperCase() !== String(stage.roleName).toUpperCase()) {
+  if (canonicalHrRoleName(actor.roleName) !== canonicalHrRoleName(String(stage.roleName))) {
     throw new HrError(`Approval stage ${stage.stageNo} requires ${stage.roleName}`, 403);
   }
   if (!req.currentApproverUserId || Number(req.currentApproverUserId) !== actor.id
@@ -874,7 +870,7 @@ export async function hireCandidate(
       if (!position) throw new HrError('Authorized position not found', 404);
       const [appointmentCount] = await sequelize.query<{ count: number }>(
         `SELECT COUNT(*) AS count FROM hr_appointments
-         WHERE position_id = :positionId AND status NOT IN ('ENDED','CANCELLED')`,
+         WHERE position_id = :positionId AND status IN ('APPROVED','ACTIVE')`,
         { replacements: { positionId: requisition.positionId }, type: QueryTypes.SELECT, transaction: t },
       );
       if (String(position.enforcementMode ?? 'STRICT') === 'STRICT'
@@ -895,6 +891,8 @@ export async function hireCandidate(
         personalEmail: candidate.email as string,
         personalPhone: candidate.phone as string | null,
         nationality: candidate.nationality as string,
+        gender: (candidate.profile as any)?.gender ?? 'OTHER',
+        maritalStatus: (candidate.profile as any)?.maritalStatus ?? 'SINGLE',
         category: designation.category as any,
         employmentType: requisition.employmentType as any,
         primaryDepartmentId: requisition.departmentId as number | null,
@@ -921,6 +919,10 @@ export async function hireCandidate(
             endYear: q.endYear,
             division: q.division,
             cgpa: q.cgpa,
+            disciplineGroup: q.disciplineGroup ?? 'ENGINEERING_IT_COMPUTING',
+            country: q.country ?? 'PK',
+            relevantToDiscipline: q.relevantToDiscipline ?? true,
+            equivalenceRequired: q.equivalenceRequired ?? false,
             verificationStatus: 'PENDING',
           },
           { transaction: t }
@@ -960,9 +962,13 @@ export async function hireCandidate(
       }
     }
 
-    // 3. Create Draft Appointment
-    await createAppointment(
-      {
+    // 3. Create and activate the employee appointment from the accepted offer.
+    const existingAppointment = await HrAppointment.findOne({
+      where: { employeeId: employee.id, positionId: requisition.positionId as number | null },
+      transaction: t,
+    });
+    if (!existingAppointment) {
+      await HrAppointment.create({
         employeeId: employee.id,
         positionId: requisition.positionId as number | null,
         designationId: offer.designationId as number,
@@ -972,10 +978,35 @@ export async function hireCandidate(
         gradeId: offer.gradeId as number | null,
         employmentType: requisition.employmentType as string,
         startDate: offer.startDate as string,
-      },
-      actorUserId,
-      t
-    );
+        status: 'ACTIVE',
+        workingPattern: 'FULL_TIME',
+        weeklyHours: 40,
+        isPrimary: true,
+        createdBy: actorUserId,
+        approvedBy: actorUserId,
+        approvedAt: new Date(),
+        eligibilityResult: { overall: 'PASS', source: 'RECRUITMENT_HIRE_ACCEPTED_OFFER' },
+      }, { transaction: t });
+    } else {
+      await existingAppointment.update({
+        status: 'ACTIVE',
+        approvedBy: actorUserId,
+        approvedAt: new Date(),
+      }, { transaction: t });
+    }
+
+    const hiredEmployee = await HrEmployee.findByPk(employee.id, { transaction: t });
+    if (hiredEmployee && hiredEmployee.status === 'ONBOARDING') {
+      await hiredEmployee.update({ status: 'ACTIVE', updatedBy: actorUserId }, { transaction: t });
+      await HrEmployeeStatusHistory.create({
+        employeeId: Number(hiredEmployee.id),
+        fromStatus: 'ONBOARDING',
+        toStatus: 'ACTIVE',
+        effectiveDate: offer.startDate as string,
+        reason: 'Employee activated after accepted offer and completed recruitment onboarding.',
+        changedBy: actorUserId,
+      }, { transaction: t });
+    }
 
     // 4. Link completed candidate onboarding tasks to the new employee
     for (const task of requiredTasks) {

@@ -30,9 +30,9 @@ The authoritative admission flow is currently shared by online and manual applic
 - SMTP delivery now uses environment variables, a retryable outbox, delivery attempts, failure state, and scheduled delivery. It still requires real SMTP credentials and end-to-end verification.
 - No LMS provider or credentials are configured. Enrollment currently supports local student-account activation; external LMS provisioning requires an adapter and credentials.
 - Automatic cohort/section assignment and capacity-safe section creation are not yet connected to final admission enrollment.
-- Configurable late-fine policies and a ledger/job are implemented; quarterly/full-payment acceptance still requires isolated database verification.
+- Configurable late-fine policies and a ledger/job are implemented; quarterly/full-payment acceptance still requires database-backed verification against the single configured CMS connection using approved, non-destructive fixtures.
 - Cashier payment access now supports the `CASHIER` role; broader admission-specific authorization review remains required.
-- Fresh/legacy migration, concurrency, security, online, and offline end-to-end tests require an isolated test database.
+- Fresh/legacy migration, concurrency, security, online, and offline end-to-end tests remain unverified. Do not create or switch to an isolated database; any database-backed verification requires an approved plan for the configured CMS database and must preserve existing records.
 
 ## Migration added
 

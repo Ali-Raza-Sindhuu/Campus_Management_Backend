@@ -10,7 +10,7 @@ This repository is an Express 5 API written in TypeScript/ES modules. Sequelize 
 
 Frontend API origin is configured by `VITE_API_BASE_URL` (README default `http://localhost:8000`); API version defaults to `/api/v1`. The API uses credentialed cookies for admin/student sessions and a separate admission-account session. CORS is restricted to `FRONTEND_ORIGIN`. DB settings are `DB_HOST`, `DB_PORT`, `DB_NAME`, `DB_USER`, and `DB_PASSWORD`. Never print `.env` secrets.
 
-The configured `.env` was inspected for safe connection-target fields only: it points to `campus_management` at `127.0.0.1:3306` as `root`; admin email is configured. The actual password and email were not recorded. This is not an isolated test database. Do not start the API against it for QA without explicit environment confirmation: server startup can create/initialize an administrator. `.env.test.example` contains placeholder credentials and a separate `campus_management_test` target; it is not evidence that a test DB exists or is safe/ready.
+The configured backend connection is the single CMS database connection; HRMS aliases the same Sequelize instance. No `.env.test` file is loaded or retained, and application/test runners do not select an alternate database. The connection target is not a disposable test database. Do not start mutating workflows or run migrations/seeds against it without explicit authorization: server startup can initialize the configured administrator.
 
 ## Identity and permissions
 

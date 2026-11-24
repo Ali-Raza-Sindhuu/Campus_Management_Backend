@@ -14,16 +14,21 @@ export const HR_PERMISSION_CODES = [
 ] as const;
 export type HrPermission = typeof HR_PERMISSION_CODES[number];
 
-export const HR_ROLES = ['HR_MANAGER', 'HR_OFFICER', 'PAYROLL_OFFICER', 'DEPARTMENT_HEAD', 'DEAN', 'FACULTY', 'STAFF', 'ADMISSION_OFFICER', 'FINANCE_OFFICER', 'SCHOLARSHIP_COMMITTEE'] as const;
+export const HR_ROLES = ['HR_MANAGER', 'HR_OFFICER', 'PAYROLL_OFFICER', 'DEPARTMENT_HEAD', 'DEAN', 'FACULTY_DEAN', 'FACULTY', 'STAFF', 'ADMISSION_OFFICER', 'FINANCE_OFFICER', 'SCHOLARSHIP_COMMITTEE'] as const;
 /** Roles allowed to sign in through /staff/login. */
 export const STAFF_LOGIN_ROLES: string[] = [...HR_ROLES];
 /** Roles that see every employee (scope level ALL). */
 export const ALL_SCOPE_ROLES = ['SUPER_ADMIN', 'ADMIN', 'HR_MANAGER', 'HR_OFFICER', 'PAYROLL_OFFICER'];
+export const canonicalHrRoleName = (roleName: string): string => {
+  const normalized = roleName.trim().toUpperCase();
+  return normalized === 'FACULTY_DEAN' ? 'DEAN' : normalized;
+};
 
 const codes = (...list: string[]): string[] => list;
 const prefixed = (...prefixes: string[]): string[] => HR_PERMISSION_CODES.filter((code) => prefixes.some((prefix) => code === prefix || code.startsWith(`${prefix}.`)));
 const SELF = codes('hr.self.read', 'hr.self.update', 'hr.self.leave', 'hr.self.payslip', 'hr.self.attendance', 'hr.self.appraisal');
 const HEAD = [...codes('hr.org.read', 'hr.employee.read', 'hr.teaching.read', 'hr.teaching.assign', 'hr.workload.read', 'hr.supervision.manage', 'hr.advisor.manage', 'hr.leave.approve.manager', 'hr.attendance.read', 'hr.appraisal.review', 'hr.recruitment.requisition.create', 'hr.recruitment.requisition.approve', 'hr.recruitment.interview.score', 'hr.promotion.request', 'hr.report.read'), ...SELF];
+const DEAN = [...HEAD, ...codes('hr.overload.approve', 'hr.recruitment.requisition.approve')];
 
 export const ROLE_PERMISSIONS: Record<string, string[]> = {
   HR_MANAGER: [...new Set([...prefixed('hr.org', 'hr.config', 'hr.employee', 'hr.document', 'hr.qualification', 'hr.eligibility', 'hr.appointment', 'hr.contract', 'hr.promotion', 'hr.roleassignment', 'hr.recruitment', 'hr.workload', 'hr.holiday', 'hr.attendance', 'hr.separation', 'hr.clearance', 'hr.report'),
@@ -31,7 +36,8 @@ export const ROLE_PERMISSIONS: Record<string, string[]> = {
   HR_OFFICER: codes('hr.org.read', 'hr.employee.read', 'hr.employee.create', 'hr.employee.update', 'hr.document.read', 'hr.document.manage', 'hr.qualification.manage', 'hr.appointment.read', 'hr.appointment.create', 'hr.recruitment.requisition.create', 'hr.recruitment.candidate.manage', 'hr.teaching.read', 'hr.leave.approve.hr', 'hr.attendance.read', 'hr.attendance.manage', 'hr.attendance.import', 'hr.holiday.manage', 'hr.separation.initiate', 'hr.clearance.manage', 'hr.report.read', ...SELF),
   PAYROLL_OFFICER: codes('hr.org.read', 'hr.employee.read', 'hr.payroll.config', 'hr.payroll.prepare', 'hr.payroll.view_all', 'hr.salary.read', 'hr.loan.manage', 'hr.report.read', 'hr.report.export', ...SELF),
   DEPARTMENT_HEAD: HEAD,
-  DEAN: [...HEAD, ...codes('hr.overload.approve', 'hr.recruitment.requisition.approve')],
+  DEAN,
+  FACULTY_DEAN: DEAN,
   FACULTY: SELF, STAFF: SELF, ADMISSION_OFFICER: SELF, FINANCE_OFFICER: SELF, SCHOLARSHIP_COMMITTEE: SELF,
 };
 

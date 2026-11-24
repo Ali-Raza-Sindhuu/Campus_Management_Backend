@@ -109,7 +109,7 @@ Entry-test scheduling/results, interview scheduling, merit-list publishing, bulk
 
 ## Ordered fix plan
 
-1. S: Create isolated databases and apply/compare migrations 001–043; add schema/FK/orphan scripts.
+1. S: Inspect the migration ledger and schema read-only on the single configured CMS database; do not create a database or apply migrations without explicit authorization.
 2. S: Fix backend lint and make the test command green.
 3. M: Implement inquiry/conversion, receipt snapshot, scheduler, and confirmed contract gaps.
 4. L: Replace frontend shells with complete typed configuration, review, payment, scholarship, exit, ID, letter, and report workflows.

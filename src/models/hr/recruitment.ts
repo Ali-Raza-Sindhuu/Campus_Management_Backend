@@ -55,6 +55,23 @@ export const HrRequisition = define('HrRequisition', 'hr_requisitions', {
   closesOn: A.date(),
 });
 
+export const HrVacancy = define('HrVacancy', 'hr_vacancies', {
+  id: A.id, requisitionId: A.uint(false), slug: A.str(180, false), publicTitle: A.str(255, false),
+  description: A.text(false), responsibilities: A.text(), qualifications: A.text(), experience: A.text(), skills: A.text(),
+  employmentType: A.str(60, false), gradeLabel: A.str(80), departmentLabel: A.str(180), facultyLabel: A.str(180),
+  salaryInformation: A.text(), applicationInstructions: A.text(false), requiredDocuments: A.text(),
+  openingDate: A.date(false), closingDate: A.date(false),
+  status: A.en(['DRAFT', 'PENDING_REVIEW', 'PUBLISHED', 'UNPUBLISHED', 'EXPIRED'], false, 'DRAFT'),
+  publishedAt: A.dt(), unpublishedAt: A.dt(), createdBy: A.uint(), updatedBy: A.uint(),
+});
+export const HrVacancyAttachment = define('HrVacancyAttachment', 'hr_vacancy_attachments', {
+  id: A.id, vacancyId: A.uint(false), attachmentType: A.en(['BANNER', 'PUBLIC_DOCUMENT'], false, 'PUBLIC_DOCUMENT'),
+  originalName: A.str(255, false), storagePath: A.str(500, false), mimeType: A.str(100, false), sizeBytes: A.uint(false, 0),
+});
+export const HrVacancyPublicationHistory = define('HrVacancyPublicationHistory', 'hr_vacancy_publication_history', {
+  id: A.id, vacancyId: A.uint(false), fromStatus: A.str(40), toStatus: A.str(40, false), actorId: A.uint(), remarks: A.text(), metadata: A.json('metadata'),
+});
+
 export const HrRequisitionApprovalChain = define('HrRequisitionApprovalChain', 'hr_requisition_approval_chains', {
   id: A.id,
   scopeType: A.en(['UNIVERSITY', 'DEPARTMENT', 'ACADEMIC_UNIT', 'DESIGNATION'], false, 'UNIVERSITY'),

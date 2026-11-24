@@ -1,6 +1,6 @@
 import { Op, QueryTypes, type WhereOptions } from 'sequelize';
 import { hrSequelize as sequelize } from '../../db/hrConnection.js';
-import { ALL_SCOPE_ROLES } from '../../constants/hrPermissions.js';
+import { ALL_SCOPE_ROLES, canonicalHrRoleName } from '../../constants/hrPermissions.js';
 import { todayIso } from './dates.js';
 
 /**
@@ -46,16 +46,17 @@ export async function resolveScope(userId: number, roleName: string): Promise<Hr
   const [employee] = await sequelize.query<{ id: number }>('SELECT id FROM hr_employees WHERE user_id = :userId LIMIT 1', { replacements: { userId }, type: QueryTypes.SELECT }).catch(() => [] as { id: number }[]);
   const employeeId = employee?.id ?? null;
   if (ALL_SCOPE_ROLES.includes(roleName)) return { level: 'ALL', academicUnitIds: [], departmentIds: [], officeIds: [], employeeId };
+  const canonicalRole = canonicalHrRoleName(roleName);
   const today = todayIso();
   const assignments = employeeId ? await sequelize.query<{ role_type: string; scope_type: string; scope_id: number }>("SELECT role_type, scope_type, scope_id FROM hr_role_assignments WHERE employee_id = :employeeId AND status = 'ACTIVE' AND start_date <= :today AND (end_date IS NULL OR end_date >= :today)", { replacements: { employeeId, today }, type: QueryTypes.SELECT }).catch(() => []) : [];
-  if (roleName === 'DEAN') {
+  if (canonicalRole === 'DEAN') {
     const headed = await sequelize.query<{ id: number }>('SELECT id FROM academic_units WHERE head_user_id = :userId', { replacements: { userId }, type: QueryTypes.SELECT });
     const roots = [...new Set([...headed.map((row) => row.id), ...assignments.filter((a) => a.role_type === 'DEAN' && a.scope_type === 'ACADEMIC_UNIT').map((a) => a.scope_id)])];
     const unitIds = roots.length ? await descendantUnits(roots) : [];
     const departments = unitIds.length ? await sequelize.query<{ id: number }>('SELECT id FROM departments WHERE academic_unit_id IN (:ids)', { replacements: { ids: unitIds }, type: QueryTypes.SELECT }) : [];
     return { level: 'UNIT', academicUnitIds: unitIds, departmentIds: departments.map((row) => row.id), officeIds: [], employeeId };
   }
-  if (roleName === 'DEPARTMENT_HEAD') {
+  if (canonicalRole === 'DEPARTMENT_HEAD') {
     const headedDepartments = employeeId
       ? await sequelize.query<{ id: number }>('SELECT id FROM departments WHERE head_employee_id = :employeeId AND is_active = 1', { replacements: { employeeId }, type: QueryTypes.SELECT })
       : [];

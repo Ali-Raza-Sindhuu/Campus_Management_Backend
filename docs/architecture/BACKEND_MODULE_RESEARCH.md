@@ -33,7 +33,7 @@ This list is for the remaining admission, academic, and staff/faculty-management
 - **Decision:** Define attendance/leave rules: workweek and holidays, half-day calculation, leave accrual/carry-forward/expiry, probation eligibility, approval steps, substitute requirements, and teaching-conflict handling.
 - **Decision:** Define payroll rules: pay periods, proration, allowances/deductions, tax/pension rules, arrears, approvals, lock/reopen policy, and salary privacy.
 - **Decision:** Define appraisal/tenure rules: cycle, scoring, evidence, reviewer chain, appeals, confirmation, and separation consequences.
-- **Verification:** Seed and migrate HR tables in an isolated database; test transaction rollback, duplicate employee numbers, permission boundaries, sensitive-field masking, payroll immutability, leave approval concurrency, and audit completeness.
+- **Verification:** Use the existing configured CMS database only. Do not seed or migrate as part of routine verification; database-backed tests require explicit opt-in and unique fictional fixtures with cleanup limited to their own rows. Test transaction rollback, duplicate employee numbers, permission boundaries, sensitive-field masking, payroll immutability, leave approval concurrency, and audit completeness without changing existing records.
 
 ## Information to send before the next implementation pass
 

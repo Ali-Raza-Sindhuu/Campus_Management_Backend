@@ -6,7 +6,6 @@ import { join } from 'node:path';
 import { config } from '../config/env.js';
 import { sequelize } from './connection.js';
 import { isLocalDevelopmentDatabase } from './hrConnection.js';
-import { prepareDevelopmentDatabase } from './developmentDatabaseSetup.js';
 import { HrQaRequirement, HrQaResult, HrQaRun } from '../models/hr/qa.js';
 
 type AssertionResult = { title: string; status: string; duration?: number; ancestorTitles?: string[] };
@@ -60,15 +59,18 @@ const REQUIREMENT_TESTS: Record<string, { patterns: string[]; fullyCovered: bool
 };
 
 function assertDevelopmentDatabase(): void {
-  if (config.nodeEnv !== 'development' || !isLocalDevelopmentDatabase()) {
-    throw new Error('HR QA execution is permitted only against the local CMS development database.');
+  if (process.env.CMS_ENABLE_DB_TESTS !== 'true') {
+    throw new Error('Set CMS_ENABLE_DB_TESTS=true to run HR QA against the configured CMS database.');
+  }
+  if (config.nodeEnv === 'production' || !isLocalDevelopmentDatabase()) {
+    throw new Error('HR QA is permitted only against the configured local non-production CMS database.');
   }
 }
 
 async function run(): Promise<void> {
   assertDevelopmentDatabase();
-  prepareDevelopmentDatabase();
   await sequelize.authenticate();
+  console.log(`Running HR QA against configured database ${config.database.name} at ${config.database.host}:${config.database.port}.`);
   const run = await HrQaRun.create({
     moduleCode: 'recruitment-requisitions',
     runLabel: `Recruitment QA ${new Date().toISOString()}`,
@@ -97,11 +99,6 @@ async function run(): Promise<void> {
       encoding: 'utf8',
       env: {
         ...process.env,
-        APP_ENV: 'test',
-        NODE_ENV: 'test',
-        DB_TEST_ENV: 'development',
-        HRMS_ALLOW_SHARED_DEV_TEST_DB: 'true',
-        HRMS_DEV_DATABASE_NAME: config.database.name,
       },
       maxBuffer: 20 * 1024 * 1024,
       timeout: 300_000,

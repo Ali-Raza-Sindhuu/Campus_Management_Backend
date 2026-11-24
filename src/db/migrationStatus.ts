@@ -96,6 +96,7 @@ const migrationNames = [
   '133-hr-candidate-onboarding-employee-nullability',
   '134-hr-interview-score-unique-panelist',
   '135-hr-approval-inbox-notifications',
+  '136-hr-vacancy-publishing',
 ];
 
 try {

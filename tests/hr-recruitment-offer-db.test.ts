@@ -13,10 +13,10 @@ import {
   HrRequisition,
 } from '../src/models/hr/recruitment.js';
 import type { Row } from '../src/models/hr/define.js';
-import { isSharedLocalDevelopmentHrTestDatabase } from './hrTestDatabase.js';
+import { isConfiguredDatabaseTestAllowed } from './hrTestDatabase.js';
 
-const safeDevelopmentTestDatabase = isSharedLocalDevelopmentHrTestDatabase();
-const testSuite = safeDevelopmentTestDatabase ? describe : describe.skip;
+const configuredDatabaseTestAllowed = isConfiguredDatabaseTestAllowed();
+const testSuite = configuredDatabaseTestAllowed ? describe : describe.skip;
 const runKey = randomUUID().replaceAll('-', '');
 const createdCandidateIds: number[] = [];
 const createdOfferIds: number[] = [];
@@ -54,7 +54,7 @@ async function createIssuedOffer(expiresOn: string) {
 
 testSuite('Recruitment offer and onboarding workflow', () => {
   beforeAll(async () => {
-    if (!safeDevelopmentTestDatabase) throw new Error('Offer workflow tests require the explicit local development database runner.');
+    if (!configuredDatabaseTestAllowed) throw new Error('Offer workflow tests require CMS_ENABLE_DB_TESTS=true and the configured local non-production database.');
     await hrSequelize.authenticate();
     const openRequisition = await HrRequisition.findOne({ where: { status: 'OPEN' }, order: [['id', 'DESC']] });
     const onboardingTemplate = await HrOnboardingTemplate.findOne({ where: { code: 'QA-ONBOARDING' } });

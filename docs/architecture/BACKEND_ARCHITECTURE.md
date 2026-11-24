@@ -70,7 +70,7 @@ npm.cmd run build
 npm.cmd start
 ```
 
-Run migrations against an isolated database for tests. Do not use destructive migration tests against production. `.env` and `.env.test` remain local and are excluded from Git; `.env.example` documents required configuration.
+All application modules, including HRMS, use the single Sequelize instance in `src/db/connection.ts`; `src/db/hrConnection.ts` re-exports that instance. Environment configuration is loaded from the process environment and the backend `.env` only; no test-specific file or alternate database is selected. Do not create or switch to a separate QA/test database. Database-backed HR tests are opt-in with `CMS_ENABLE_DB_TESTS=true`, restricted to the configured local non-production database, and must use unique fictional fixtures with cleanup limited to their own rows. Routine tests do not connect to MySQL.
 
 ## Tests and build
 

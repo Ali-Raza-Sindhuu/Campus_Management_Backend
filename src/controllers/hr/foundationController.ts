@@ -3,7 +3,7 @@ import { z } from 'zod';
 import { ok, created, parseBody, pageParams, paged, paramId, optionalQueryId, optionalQueryString } from '../../lib/hrHttp.js';
 import { loadSettings } from '../../services/hr/settingsService.js';
 import { listPermissions, listRoles, getRolePermissions, setRolePermissions, assignUserRole } from '../../services/hr/accessService.js';
-import { getOrgTree, checkGradeInUse, checkDesignationInUse, checkOfficeInUse, validatePositionOwner, getFilledCount } from '../../services/hr/orgService.js';
+import { getOrgTree, checkGradeInUse, checkDesignationInUse, checkOfficeInUse, validatePositionOwner, getPositionHeadcountSnapshot } from '../../services/hr/orgService.js';
 import { audit } from '../../services/hr/audit.js';
 import { HrError } from '../../services/hr/hrErrors.js';
 import { validateTemplate } from '../../services/hr/employeeNumberTemplate.js';
@@ -163,7 +163,11 @@ export async function listPositions(request: Request, response: Response): Promi
   if (optionalQueryId(q.officeId)) where['officeId'] = optionalQueryId(q.officeId);
   if (optionalQueryString(q.status)) where['status'] = optionalQueryString(q.status);
   const rows = await HrPosition.findAndCountAll({ where, ...page, order: [['code', 'ASC']] });
-  paged(response, 'OK', rows.rows.map((r) => r.toJSON()), rows.count, page);
+  const positions = await Promise.all(rows.rows.map(async (row) => ({
+    ...row.toJSON(),
+    ...await getPositionHeadcountSnapshot(Number(row.id), Number(row.sanctionedHeadcount ?? 0)),
+  })));
+  paged(response, 'OK', positions, rows.count, page);
 }
 export async function createPosition(request: Request, response: Response): Promise<void> {
   const data = parseBody(positionSchema, request.body);
@@ -175,9 +179,9 @@ export async function createPosition(request: Request, response: Response): Prom
 export async function getPosition(request: Request, response: Response): Promise<void> {
   const pos = await HrPosition.findByPk(paramId(request));
   if (!pos) throw new HrError('Position not found', 404);
-  const filled = await getFilledCount(pos.id as number);
   const json = pos.toJSON() as Record<string, unknown>;
-  ok(response, 'OK', { ...json, filledCount: filled });
+  const headcount = await getPositionHeadcountSnapshot(Number(pos.id), Number(pos.sanctionedHeadcount ?? 0));
+  ok(response, 'OK', { ...json, ...headcount });
 }
 export async function patchPosition(request: Request, response: Response): Promise<void> {
   const pos = await HrPosition.findByPk(paramId(request));
@@ -186,8 +190,10 @@ export async function patchPosition(request: Request, response: Response): Promi
   const merged = { departmentId: pos.departmentId, academicUnitId: pos.academicUnitId, officeId: pos.officeId, ...data };
   await validatePositionOwner(merged);
   if (data.sanctionedHeadcount !== undefined) {
-    const filled = await getFilledCount(pos.id as number);
-    if (data.sanctionedHeadcount < filled) throw new HrError(`Cannot reduce headcount below the ${filled} filled slot(s)`, 409);
+    const headcount = await getPositionHeadcountSnapshot(Number(pos.id), Number(pos.sanctionedHeadcount ?? 0));
+    if (data.sanctionedHeadcount < headcount.filledCount + headcount.reservedCount) {
+      throw new HrError(`Cannot reduce headcount below the ${headcount.filledCount} filled and ${headcount.reservedCount} reserved slot(s)`, 409);
+    }
   }
   await pos.update(data);
   await audit(request.authenticatedUser?.id ?? null, 'HR_POSITION_UPDATED', 'HrPosition', pos.id as number, data);

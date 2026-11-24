@@ -4,7 +4,7 @@ import { HrSavedReport, HrNotificationRule, HrNotification } from '../../models/
 import { HrEmployee } from '../../models/hr/employee.js';
 import { HrError } from './hrErrors.js';
 
-export const REPORT_KEYS = ['HEADCOUNT', 'STAFFING', 'PAYROLL_SUMMARY', 'LEAVE', 'WORKLOAD'] as const;
+export const REPORT_KEYS = ['HEADCOUNT', 'STAFFING', 'PAYROLL_SUMMARY', 'LEAVE', 'WORKLOAD', 'RECRUITMENT_PROGRESS'] as const;
 export type ReportKey = typeof REPORT_KEYS[number];
 
 async function tableExists(name: string): Promise<boolean> {
@@ -77,6 +77,8 @@ export async function runReport(key: ReportKey, filters: Record<string, unknown>
       return runLeaveReport();
     case 'WORKLOAD':
       return runWorkloadReport();
+    case 'RECRUITMENT_PROGRESS':
+      return runRecruitmentProgressReport();
     default:
       throw new HrError('Unknown report key', 400);
   }
@@ -155,6 +157,36 @@ async function runWorkloadReport(): Promise<ReportResult> {
      FROM section_instructors WHERE status IN ('PLANNED','CONFIRMED') GROUP BY employee_id`
   );
   return { key: 'WORKLOAD', available: true, rows: rows as Record<string, unknown>[], generatedAt };
+}
+
+async function runRecruitmentProgressReport(): Promise<ReportResult> {
+  const generatedAt = new Date().toISOString();
+  if (!(await tableExists('hr_requisitions'))
+    || !(await tableExists('hr_vacancies'))
+    || !(await tableExists('hr_candidates'))) {
+    return {
+      key: 'RECRUITMENT_PROGRESS',
+      available: false,
+      reason: 'Recruitment lifecycle tables not installed',
+      rows: [],
+      generatedAt,
+    };
+  }
+  const [rows] = await sequelize.query(
+    `SELECT r.status AS requisitionStatus,
+            COUNT(DISTINCT r.id) AS requisitionCount,
+            COUNT(DISTINCT v.id) AS vacancyCount,
+            COUNT(DISTINCT c.id) AS candidateCount,
+            SUM(CASE WHEN c.status = 'SELECTED' THEN 1 ELSE 0 END) AS selectedCandidates,
+            SUM(CASE WHEN c.status = 'OFFER_ACCEPTED' OR c.status = 'ONBOARDING' THEN 1 ELSE 0 END) AS acceptedOffers,
+            SUM(CASE WHEN c.status = 'HIRED' THEN 1 ELSE 0 END) AS hiredCandidates
+     FROM hr_requisitions r
+     LEFT JOIN hr_vacancies v ON v.requisition_id = r.id
+     LEFT JOIN hr_candidates c ON c.requisition_id = r.id
+     GROUP BY r.status
+     ORDER BY r.status`,
+  );
+  return { key: 'RECRUITMENT_PROGRESS', available: true, rows: rows as Record<string, unknown>[], generatedAt };
 }
 
 export async function runSavedReport(id: number): Promise<ReportResult> {

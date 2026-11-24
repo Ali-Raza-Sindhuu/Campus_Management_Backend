@@ -2,6 +2,8 @@
 
 The API uses Sequelize with the MySQL driver in both supported environments. Only the backend `.env` connection values change.
 
+For an existing CMS installation, keep the current `.env` target and use that single database for all modules, including HRMS. Do not follow the provisioning steps below to create another database for QA, testing, or one module. The XAMPP and Docker instructions are for first-time installation only.
+
 ## XAMPP
 
 1. Open XAMPP Control Panel and start **MySQL**.

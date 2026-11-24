@@ -105,7 +105,7 @@ All are mounted through the existing `/api/v1` and `/api` application prefixes.
 - TypeScript type-check: PASS
 - ESLint: PASS
 - Existing automated tests: PASS — 13 files, 85 tests
-- Live MySQL migration test: NOT RUN; no isolated database was configured.
+- Live MySQL migration test: NOT RUN; the configured database contains existing institutional data and no migration was needed for this audit.
 - Legacy HR data migration test: NOT RUN against a database copy.
 - Concurrent instructor-assignment test: NOT RUN against MySQL row locks.
 - SMTP, payroll, and production verification: NOT CLAIMED.
@@ -119,4 +119,4 @@ npm.cmd run lint
 npm.cmd test
 ```
 
-Run migration and integration/concurrency checks only against an isolated database, never the live database.
+Use only the configured CMS database. Routine tests must not apply migrations or alter existing records. Any future database-backed integration/concurrency test must be explicitly opted into, restricted to the configured local non-production database, and use unique fictional fixtures with precise cleanup; do not provision an alternate test database.

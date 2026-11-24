@@ -3,7 +3,7 @@ import { sequelize } from './connection.js';
 import '../models/index.js';
 import { AcademicUnit, Department } from '../models/index.js';
 import { HrDesignation, HrGrade, HrPosition } from '../models/hr/foundation.js';
-import { HrCandidate, HrCandidateStageHistory, HrOnboardingTemplate, HrRequisition } from '../models/hr/recruitment.js';
+import { HrCandidate, HrCandidateStageHistory, HrOnboardingTemplate, HrRequisition, HrVacancy, HrVacancyPublicationHistory } from '../models/hr/recruitment.js';
 import { HrQaRequirement } from '../models/hr/qa.js';
 import { HrEligibilityRule } from '../models/hr/qualifications.js';
 import { prepareDemoSeed, finishDemoSeed } from './seedSafety.js';
@@ -120,7 +120,7 @@ async function seed() {
       ['QA-REQ-2026-004', 'OPEN'],
     ] as const;
     for (const [number, status] of requisitions) {
-      const [requisition, wasCreated] = await HrRequisition.findOrCreate({
+      const [requisition] = await HrRequisition.findOrCreate({
         where: { requisitionNumber: number },
         defaults: {
           requisitionNumber: number,
@@ -143,11 +143,46 @@ async function seed() {
       if (requisition.justification !== 'Fictional HRMS staffing requirement for development demonstration.') {
         throw new Error(`${number} exists but is not a reserved fictional HRMS demo requisition.`);
       }
-      if (status === 'OPEN' && wasCreated) {
+      if (status === 'OPEN') {
         const closingDate = new Date();
         closingDate.setFullYear(closingDate.getFullYear() + 1);
         const date = closingDate.toISOString().slice(0, 10);
+        const openingDate = new Date();
+        const opening = openingDate.toISOString().slice(0, 10);
         await requisition.update({ applicationClosingDate: date, closesOn: date }, { transaction });
+        const [vacancy, vacancyCreated] = await HrVacancy.findOrCreate({
+          where: { requisitionId: Number(requisition.id) },
+          defaults: {
+            requisitionId: Number(requisition.id),
+            slug: `qa-${number.toLowerCase()}`,
+            publicTitle: 'Fictional Assistant Professor',
+            description: 'Fictional public Careers vacancy for development lifecycle verification.',
+            responsibilities: 'Teach fictional computing courses\nSupport fictional research activity',
+            qualifications: 'Fictional PhD or equivalent',
+            experience: 'Fictional two years academic experience',
+            skills: 'Teaching\nResearch',
+            employmentType: 'TENURE_TRACK',
+            gradeLabel: 'Fictional Grade 18',
+            departmentLabel: 'Fictional Computer Science Department',
+            facultyLabel: 'Fictional Faculty of Computing',
+            applicationInstructions: 'Submit the fictional application with accurate supporting documents.',
+            requiredDocuments: 'CV\nQualifications',
+            openingDate: opening,
+            closingDate: date,
+            status: 'PUBLISHED',
+          },
+          transaction,
+        });
+        if (vacancyCreated) {
+          await HrVacancyPublicationHistory.create({
+            vacancyId: Number(vacancy.id),
+            fromStatus: null,
+            toStatus: 'PUBLISHED',
+            actorId: null,
+            remarks: 'Fictional HR QA vacancy seeded for public application verification.',
+            metadata: null,
+          }, { transaction });
+        }
         const demoCandidates = [
           ['Samira', 'Khan', 'qa-candidate-one@example.invalid', 'QA-APP-2026-001', 'VERIFIED', 'PHD'],
           ['Omar', 'Iqbal', 'qa-candidate-two@example.invalid', 'QA-APP-2026-002', 'PENDING', 'MASTER'],

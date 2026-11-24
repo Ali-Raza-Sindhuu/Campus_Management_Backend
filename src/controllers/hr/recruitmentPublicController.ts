@@ -12,6 +12,7 @@ import {
   HrCandidateNotification,
   HrCandidateStageHistory,
   HrRequisition,
+  HrVacancyAttachment,
 } from '../../models/hr/recruitment.js';
 import { HrError } from '../../services/hr/hrErrors.js';
 import { audit } from '../../services/hr/audit.js';
@@ -49,61 +50,79 @@ function parseJsonField(value: string | undefined, fieldName: string): unknown {
   }
 }
 
-function vacancyPayload(row: Record<string, unknown>) {
-  const title = String(row.designation_title ?? 'University position');
-  const requirements = String(row.required_qualification ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
-  const experience = String(row.required_experience ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
-  const responsibilities = String(row.job_responsibilities ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+export function vacancyPayload(row: Record<string, unknown>) {
+  const title = String(row.public_title ?? row.designation_title ?? 'University position');
+  const requirements = String(row.public_qualifications ?? row.required_qualification ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const experience = String(row.public_experience ?? row.required_experience ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const skills = String(row.public_skills ?? row.required_skills ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
+  const responsibilities = String(row.public_responsibilities ?? row.job_responsibilities ?? '').split(/\r?\n/).map((item) => item.trim()).filter(Boolean);
   return {
-    id: String(row.id),
-    slug: String(row.requisition_number),
+    id: String(row.vacancy_id ?? row.id),
+    slug: String(row.vacancy_slug ?? row.requisition_number),
     title,
     department: String(row.department_name ?? 'University'),
+    facultyName: String(row.academic_unit_name ?? ''),
+    positionCode: row.position_code == null ? null : String(row.position_code),
+    vacancyCount: Number(row.requested_positions ?? 0),
     positionType: title,
     employmentType: String(row.employment_type).replaceAll('_', ' ').toLowerCase(),
     location: String(row.office_name ?? row.academic_unit_name ?? 'University campus'),
-    deadline: String(row.application_closing_date ?? row.closes_on ?? ''),
-    overview: String(row.vacancy_requirements ?? row.justification ?? ''),
+    deadline: String(row.closing_date ?? row.application_closing_date ?? row.closes_on ?? ''),
+    preferredJoiningDate: String(row.preferred_joining_date ?? ''),
+    overview: String(row.public_description ?? row.vacancy_requirements ?? row.justification ?? ''),
     responsibilities,
     qualifications: requirements,
     experience,
+    requiredSkills: skills,
     preferredQualifications: [],
-    applicationInstructions: 'Submit the online application with accurate information and supporting documents before the closing date.',
+    applicationInstructions: String(row.application_instructions ?? 'Submit the online application with accurate information and supporting documents before the closing date.'),
+    salaryInformation: row.salary_information == null ? null : String(row.salary_information),
+    requiredDocuments: String(row.required_documents ?? ''),
+    attachments: row.attachments ?? [],
   };
 }
 
 async function findOpenVacancies(whereClause = '', replacements: Record<string, unknown> = {}) {
   return sequelize.query<Record<string, unknown>>(
-    `SELECT r.id, r.requisition_number, r.employment_type, r.required_qualification,
-            r.required_experience, r.vacancy_requirements, r.job_responsibilities, r.justification,
+    `SELECT r.id, v.id AS vacancy_id, v.slug AS vacancy_slug, v.public_title, v.description AS public_description,
+            v.application_instructions, v.required_documents, v.salary_information, v.responsibilities AS public_responsibilities,
+            v.qualifications AS public_qualifications, v.experience AS public_experience, v.skills AS public_skills,
+            v.opening_date, v.closing_date,
+            r.requisition_number, r.requested_positions, r.employment_type,
+            r.required_qualification, r.required_experience, r.required_skills,
+            r.preferred_joining_date, r.vacancy_requirements, r.job_responsibilities, r.justification,
             r.application_closing_date, r.closes_on, d.name AS department_name,
-            des.title AS designation_title, o.name AS office_name, au.name AS academic_unit_name
+            des.title AS designation_title, p.code AS position_code,
+            o.name AS office_name, au.name AS academic_unit_name
      FROM hr_requisitions r
      JOIN hr_designations des ON des.id = r.designation_id
      LEFT JOIN departments d ON d.id = r.department_id
+     LEFT JOIN hr_positions p ON p.id = r.position_id
      LEFT JOIN org_offices o ON o.id = r.office_id
      LEFT JOIN academic_units au ON au.id = r.academic_unit_id
-     WHERE r.status = 'OPEN'
-       AND r.application_closing_date IS NOT NULL
-       AND r.application_closing_date >= :today
-       AND (r.closes_on IS NULL OR r.closes_on >= :today)
+     JOIN hr_vacancies v ON v.requisition_id = r.id AND v.status = 'PUBLISHED'
+     WHERE r.status IN ('APPROVED', 'OPEN')
+       AND v.opening_date <= :today AND v.closing_date >= :today
        ${whereClause}
-     ORDER BY r.application_closing_date ASC, r.id DESC`,
+     ORDER BY COALESCE(r.application_closing_date, r.closes_on) ASC, r.id DESC`,
     { replacements: { today: todayIso(), ...replacements }, type: QueryTypes.SELECT },
   );
 }
 
 export async function listPublicVacanciesHandler(_request: Request, response: Response): Promise<void> {
   const rows = await findOpenVacancies();
-  ok(response, 'Open vacancies retrieved', rows.map(vacancyPayload));
+  const attachments = await HrVacancyAttachment.findAll({ where: { vacancyId: rows.map((row) => Number(row.vacancy_id)) } });
+  const byVacancy = new Map<number, unknown[]>(); for (const item of attachments) { const id = Number(item.vacancyId); const source = rows.find((candidate) => Number(candidate.vacancy_id) === id); byVacancy.set(id, [...(byVacancy.get(id) ?? []), { id: item.id, type: item.attachmentType, name: item.originalName, mimeType: item.mimeType, url: `/api/public/hr/recruitment/vacancies/${source?.vacancy_slug ?? ''}/attachments/${item.id}` }]); }
+  ok(response, 'Open vacancies retrieved', rows.map((row) => vacancyPayload({ ...row, attachments: byVacancy.get(Number(row.vacancy_id)) ?? [] })));
 }
 
 export async function getPublicVacancyHandler(request: Request, response: Response): Promise<void> {
   const slug = String(request.params.slug ?? '');
-  const where = /^\d+$/.test(slug) ? 'AND r.id = :identifier' : 'AND r.requisition_number = :identifier';
+  const where = /^\d+$/.test(slug) ? 'AND (r.id = :identifier OR v.id = :identifier)' : 'AND (r.requisition_number = :identifier OR v.slug = :identifier)';
   const rows = await findOpenVacancies(where, { identifier: /^\d+$/.test(slug) ? Number(slug) : slug });
   if (!rows.length) throw new HrError('Vacancy not found or no longer accepting applications', 404);
-  ok(response, 'Vacancy retrieved', vacancyPayload(rows[0]));
+  const attachments = await HrVacancyAttachment.findAll({ where: { vacancyId: Number(rows[0].vacancy_id) } });
+  ok(response, 'Vacancy retrieved', vacancyPayload({ ...rows[0], attachments: attachments.map((item) => ({ id: item.id, type: item.attachmentType, name: item.originalName, mimeType: item.mimeType, url: `/api/public/hr/recruitment/vacancies/${rows[0].vacancy_slug}/attachments/${item.id}` })) }));
 }
 
 const profileSchema = z.object({
@@ -155,7 +174,7 @@ export async function submitPublicApplicationHandler(request: Request, response:
     throw new HrError('Document types must match the uploaded documents', 400);
   }
   const vacancyRows = await findOpenVacancies(
-    /^\d+$/.test(String(request.params.slug)) ? 'AND r.id = :identifier' : 'AND r.requisition_number = :identifier',
+    /^\d+$/.test(String(request.params.slug)) ? 'AND (r.id = :identifier OR v.id = :identifier)' : 'AND (r.requisition_number = :identifier OR v.slug = :identifier)',
     { identifier: /^\d+$/.test(String(request.params.slug)) ? Number(request.params.slug) : String(request.params.slug) },
   );
   const vacancy = vacancyRows[0];

@@ -58,7 +58,7 @@ The files were byte-for-byte identical to active `src` files, were not reference
 - Production build: PASS (`npm.cmd run build`)
 - Diff whitespace check: PASS
 - Runtime server startup against a database: NOT RUN, to avoid touching the configured non-isolated environment.
-- Isolated migration/concurrency verification: NOT RUN; no isolated database was configured.
+- Migration/concurrency verification: NOT RUN; the configured CMS database was preserved and no alternate database was created.
 
 ## Remaining cleanup issues
 
@@ -78,4 +78,4 @@ npm.cmd run migrate
 npm.cmd start
 ```
 
-Run `migrate` and `start` only with an isolated database when performing integration verification.
+Use only the configured CMS database. Do not provision an isolated database for integration verification; any DB-backed test requires explicit opt-in, a non-production local connection, and fixtures that clean up only their own rows.

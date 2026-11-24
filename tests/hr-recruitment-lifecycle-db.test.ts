@@ -6,10 +6,10 @@ import supertest from 'supertest';
 import app from '../src/app.js';
 import { hrSequelize } from '../src/db/hrConnection.js';
 import { HrCandidate, HrCandidateDocument, HrRequisition } from '../src/models/hr/recruitment.js';
-import { isSharedLocalDevelopmentHrTestDatabase } from './hrTestDatabase.js';
+import { isConfiguredDatabaseTestAllowed } from './hrTestDatabase.js';
 
-const safeDevelopmentTestDatabase = isSharedLocalDevelopmentHrTestDatabase();
-const testSuite = safeDevelopmentTestDatabase ? describe : describe.skip;
+const configuredDatabaseTestAllowed = isConfiguredDatabaseTestAllowed();
+const testSuite = configuredDatabaseTestAllowed ? describe : describe.skip;
 const runKey = randomUUID().replaceAll('-', '');
 const uploadedPaths: string[] = [];
 let requisitionId: number;
@@ -19,7 +19,7 @@ const email = `candidate-${runKey}@example.invalid`;
 
 testSuite('Recruitment public application workflow', () => {
   beforeAll(async () => {
-    if (!safeDevelopmentTestDatabase) throw new Error('Public recruitment tests require the explicit local development database runner.');
+    if (!configuredDatabaseTestAllowed) throw new Error('Public recruitment tests require CMS_ENABLE_DB_TESTS=true and the configured local non-production database.');
     await hrSequelize.authenticate();
     const requisition = await HrRequisition.findOne({ where: { status: 'OPEN' }, order: [['id', 'DESC']] });
     if (!requisition || !requisition.applicationClosingDate) {

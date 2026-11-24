@@ -69,6 +69,7 @@ import {
   submitPublicApplicationHandler,
   withdrawPublicApplicationHandler,
 } from '../../controllers/hr/recruitmentPublicController.js';
+import { createVacancyDraftHandler, deleteVacancyAttachmentHandler, getPublicVacancyAttachmentHandler, getVacancyHistoryHandler, listApprovedRequisitionsAwaitingVacancyHandler, listVacancyWorkspaceHandler, updateVacancyDraftHandler, uploadVacancyAttachmentHandler, vacancyActionHandler } from '../../controllers/hr/vacancyController.js';
 
 const router = Router();
 const applicationUpload = multer({
@@ -100,10 +101,20 @@ const candidatePortalRateLimit = rateLimit({
 // Public careers and candidate portal
 router.get('/public/hr/recruitment/vacancies', listPublicVacanciesHandler);
 router.get('/public/hr/recruitment/vacancies/:slug', getPublicVacancyHandler);
+router.get('/public/hr/recruitment/vacancies/:slug/attachments/:attachmentId', getPublicVacancyAttachmentHandler);
 router.post('/public/hr/recruitment/vacancies/:slug/applications', applicationRateLimit, applicationUpload.array('documents', 6), submitPublicApplicationHandler);
 router.post('/public/hr/recruitment/applications/status', candidatePortalRateLimit, getPublicApplicationStatusHandler);
 router.post('/public/hr/recruitment/applications/withdraw', candidatePortalRateLimit, withdrawPublicApplicationHandler);
 router.post('/public/hr/recruitment/offers/:token/decision', candidatePortalRateLimit, decidePublicOfferHandler);
+
+router.get('/admin/hr/recruitment/vacancies', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), listVacancyWorkspaceHandler);
+router.get('/admin/hr/recruitment/vacancies/approved-requisitions', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), listApprovedRequisitionsAwaitingVacancyHandler);
+router.post('/admin/hr/recruitment/vacancies/from-requisition/:requisitionId', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), createVacancyDraftHandler);
+router.patch('/admin/hr/recruitment/vacancies/:id', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), updateVacancyDraftHandler);
+router.post('/admin/hr/recruitment/vacancies/:id/attachments', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), multer({ storage: multer.memoryStorage(), limits: { fileSize: 10 * 1024 * 1024, files: 1 } }).single('file'), uploadVacancyAttachmentHandler);
+router.delete('/admin/hr/recruitment/vacancies/:id/attachments/:attachmentId', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), deleteVacancyAttachmentHandler);
+router.get('/admin/hr/recruitment/vacancies/:id/history', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), getVacancyHistoryHandler);
+router.post('/admin/hr/recruitment/vacancies/:id/:action', requireAuth, enforcePasswordChange, requirePermission('hr.recruitment.requisition.approve'), vacancyActionHandler);
 
 // Staffing norms
 router.get('/admin/hr/config/staffing-norms', requireAuth, enforcePasswordChange, requirePermission('hr.config.read'), listStaffingNormsHandler);

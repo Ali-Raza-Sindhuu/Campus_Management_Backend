@@ -11,7 +11,7 @@ const testableTables = new Set(['departments', 'degrees', 'programs', 'admission
 const sensitive = /password|token|secret|hash|file_path/i;
 
 function enabled(response: Response): boolean {
-  if (!config.databaseTesting.enabled || config.nodeEnv === 'production' || config.databaseTesting.environment !== 'test' || !config.database.name.endsWith('_test')) { response.status(404).json({ success: false, message: 'Database testing console is disabled', errors: [] }); return false; }
+  if (!config.databaseTesting.enabled || config.nodeEnv === 'production') { response.status(404).json({ success: false, message: 'Database testing console is disabled', errors: [] }); return false; }
   return true;
 }
 async function tables(): Promise<string[]> {
@@ -28,7 +28,7 @@ export async function databaseOverview(_request: Request, response: Response): P
   const migrations = await sequelize.query<{ name: string }>('SELECT name FROM schema_migrations ORDER BY name', { type: QueryTypes.SELECT }).catch(() => []);
   const columnCount = await sequelize.query<{ count: number }>('SELECT COUNT(*) AS count FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()', { type: QueryTypes.SELECT });
   const relationships = await sequelize.query<{ count: number }>(`SELECT COUNT(*) AS count FROM information_schema.KEY_COLUMN_USAGE WHERE TABLE_SCHEMA = DATABASE() AND REFERENCED_TABLE_NAME IS NOT NULL`, { type: QueryTypes.SELECT });
-  response.json({ success: true, message: 'Database testing overview retrieved', data: { databaseName: database?.name, environment: config.nodeEnv, tables: names.length, columns: Number(columnCount[0]?.count ?? 0), models: Object.keys(sequelize.models).length, migrations: migrations.length, relationships: Number(relationships[0]?.count ?? 0), migrationNames: migrations.map((item) => item.name), testConsole: 'ENABLED_TEST_DATABASE' } });
+  response.json({ success: true, message: 'Database testing overview retrieved', data: { databaseName: database?.name, environment: config.nodeEnv, tables: names.length, columns: Number(columnCount[0]?.count ?? 0), models: Object.keys(sequelize.models).length, migrations: migrations.length, relationships: Number(relationships[0]?.count ?? 0), migrationNames: migrations.map((item) => item.name), testConsole: 'CONFIGURED_DATABASE' } });
 }
 
 export async function databaseTables(_request: Request, response: Response): Promise<void> {

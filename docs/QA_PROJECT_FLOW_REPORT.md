@@ -54,11 +54,11 @@ Important HTTP meanings:
 
 ### 2.1 Safety rules
 
-- Use a dedicated throwaway MySQL database. Never test migrations or destructive workflows against production data.
-- Use a separate database name ending in `_test` for database-console testing.
+- Use only the backend's existing configured CMS database connection. CMS and HRMS share this connection; there is no separate QA/test database.
+- Do not reset, truncate, drop, or recreate tables or records. Do not run dummy-data seed scripts unless explicitly authorized.
 - Never paste passwords, cookies, session tokens, passport numbers, CNICs, or bank-account data into bug reports.
-- Keep `.env` files uncommitted.
-- Reset the database between full-flow test runs when repeatability matters.
+- Keep `.env` files uncommitted and do not replace the existing database target.
+- Database-backed HR tests are opt-in and limited to the configured local non-production database. They must create uniquely identifiable fictional fixtures and clean up only rows they created.
 
 ### 2.2 Backend setup
 
@@ -66,48 +66,19 @@ From `Campus_Management_Backend`:
 
 ```powershell
 npm.cmd ci
-Copy-Item .env.example .env
 ```
 
-Set local values in `.env`:
+Use the existing backend `.env` unchanged. Do not copy over it, change `DB_NAME`, create another database, run migrations, or seed data as part of routine QA. Any schema change or database write requires an approved change plan and explicit authorization. A read-only `npm.cmd run migrate:status` check is suitable for verifying the configured database's migration ledger.
 
-```text
-APP_ENV=development
-APP_PORT=8000
-FRONTEND_ORIGIN=http://localhost:5173
-DB_DIALECT=mysql
-DB_HOST=127.0.0.1
-DB_PORT=3306
-DB_NAME=campus_management_qa
-DB_USER=campus_qa
-DB_PASSWORD=<local-only-password>
-ADMIN_NAME=QA Super Admin
-ADMIN_EMAIL=qa-admin@example.test
-ADMIN_PASSWORD=<uppercase-special-character-password>
-UPLOAD_STORAGE=local
-UPLOAD_DIRECTORY=storage/private/admissions
-MAX_FILE_SIZE=5242880
-PAYMENT_PROVIDER=none
-ENABLE_DB_TEST_CONSOLE=false
-```
-
-Create the schema and seed data:
+To explicitly run a database-backed HR test against the configured local non-production database, set the opt-in flag in the current PowerShell session and run a reviewed, self-contained suite:
 
 ```powershell
-npm.cmd run migrate
-npm.cmd run migrate:status
-npm.cmd run seed:all
-npm.cmd run seed:admin
+$env:CMS_ENABLE_DB_TESTS = 'true'
+npm.cmd run test:hr-approval
+Remove-Item Env:\CMS_ENABLE_DB_TESTS
 ```
 
-For a clean database upgrade test:
-
-1. Create an empty database.
-2. Apply migrations 001–036.
-3. Insert or seed representative legacy academic/admission records.
-4. Apply migrations 037–043.
-5. Verify the old records remain readable and the new nullable/default fields are valid.
-6. Run the same QA flows against the upgraded database.
+Do not run lifecycle/offer suites unless their required fictional fixture seed is separately authorized and reviewed. Do not execute workflow tests against the main institutional requisition.
 
 Run the backend:
 

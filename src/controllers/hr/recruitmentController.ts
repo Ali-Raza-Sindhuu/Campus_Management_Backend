@@ -43,6 +43,16 @@ import { scopeAllows } from '../../services/hr/scope.js';
 import { todayIso } from '../../services/hr/dates.js';
 import { getPermissionsForRole, roleHasPermission } from '../../services/hr/permissionService.js';
 import { HrEmployee } from '../../models/hr/employee.js';
+import { HrPosition } from '../../models/hr/foundation.js';
+import { getPositionHeadcountSnapshot } from '../../services/hr/orgService.js';
+
+async function withLiveStaffingSnapshot<T extends { positionId?: number | null; staffingSnapshot?: Record<string, unknown> | null }>(row: T): Promise<T> {
+  if (row.positionId == null) return row;
+  const position = await HrPosition.findByPk(Number(row.positionId), { attributes: ['sanctionedHeadcount'] });
+  if (!position) return row;
+  const headcount = await getPositionHeadcountSnapshot(Number(row.positionId), Number(position.sanctionedHeadcount ?? 0));
+  return { ...row, staffingSnapshot: { ...(row.staffingSnapshot ?? {}), ...headcount, existingCount: headcount.filledCount, vacantPositions: headcount.availableHeadcount, pendingRequisitions: headcount.reservedCount } };
+}
 
 // ---- STAFFING NORMS ----
 export async function listStaffingNormsHandler(_request: Request, response: Response): Promise<void> {
@@ -125,7 +135,7 @@ export async function listRequisitionsHandler(request: Request, response: Respon
   if (scope && scope.level === 'UNIT') where.departmentId = { [Op.in]: scope.departmentIds };
   if (scope && scope.level === 'SELF') where.requestedBy = request.authenticatedUser?.id ?? 0;
   const { rows, count } = await HrRequisition.findAndCountAll({ where, order: [['createdAt', 'DESC']], limit: page.limit, offset: page.offset });
-  paged(response, 'Requisitions retrieved', rows.map((row) => row.toJSON()), count, page);
+  paged(response, 'Requisitions retrieved', await Promise.all(rows.map(async (row) => withLiveStaffingSnapshot(row.toJSON()))), count, page);
 }
 
 export async function getRequisitionHandler(request: Request, response: Response): Promise<void> {
@@ -142,7 +152,8 @@ export async function getRequisitionHandler(request: Request, response: Response
   }
   const history = await HrRequisitionApprovalDecision.findAll({ where: { requisitionId: id }, order: [['approvalCycle', 'ASC'], ['stageNo', 'ASC'], ['decidedAt', 'ASC']] });
   const chain = await getRequisitionApprovalChain(req);
-  ok(response, 'Requisition retrieved', { ...(req.toJSON() as Record<string, unknown>), approvalChain: chain, approvalHistory: history.map((row) => row.toJSON()) });
+  const live = await withLiveStaffingSnapshot(req.toJSON());
+  ok(response, 'Requisition retrieved', { ...live, approvalChain: chain, approvalHistory: history.map((row) => row.toJSON()) });
 }
 
 export async function createRequisitionHandler(request: Request, response: Response): Promise<void> {

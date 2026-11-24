@@ -39,7 +39,7 @@ After finalization, `StudentAdmissionRecord` contains the student user record ID
 ## Verification status
 
 - COMPLETE AND TESTED: TypeScript type-check, ESLint, existing automated suite (13 files, 85 tests), cohort-section route compilation, and capacity validation paths.
-- IMPLEMENTED BUT NOT FULLY VERIFIED: live MySQL fresh migration, concurrent allocation under real database locks, full application-to-email workflow, and role login tests. These require an isolated configured MySQL test database and SMTP/domain values.
+- IMPLEMENTED BUT NOT FULLY VERIFIED: live MySQL migration, concurrent allocation under real database locks, full application-to-email workflow, and role login tests. These remain unverified; any database-backed test must use the single configured CMS database and approved, non-destructive fictional fixtures.
 - NOT IMPLEMENTED IN THIS PHASE: curriculum, attendance, examinations, GPA, transcripts, staff/faculty management, and course-registration redesign.
 
 ## Limitations for the next Academic phase

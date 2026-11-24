@@ -35,7 +35,7 @@ if (config.nodeEnv === 'development' && isLocalDevelopmentDatabase()) {
     process.exitCode = 1;
   }
 } else if (config.nodeEnv === 'development') {
-  console.warn('Automatic HRMS migrations and demo seeding were skipped because the configured database host is not local.');
+  console.warn('Automatic schema migrations were skipped because the configured database host is not local.');
 }
 
 if (process.exitCode !== 1) startServer();
