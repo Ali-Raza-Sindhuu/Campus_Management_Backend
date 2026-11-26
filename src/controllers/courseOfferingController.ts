@@ -1,5 +1,5 @@
 import type { Request, Response } from 'express';
-import { Op } from 'sequelize';
+import { Op, QueryTypes, Transaction } from 'sequelize';
 import { z } from 'zod';
 import { AdmissionSession, Course, Curriculum, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, CurriculumVersion, Department, Program, Semester } from '../models/index.js';
 import { CourseOffering, CourseOfferingSection, ProgrammeCohort } from '../models/academicStructure.js';
@@ -37,6 +37,21 @@ export async function listOfferings(request: Request, response: Response): Promi
   const rawLimit = Number(request.query.limit ?? 50); const rawOffset = Number(request.query.offset ?? 0); const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50; const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
   const rows = await CourseOffering.findAndCountAll({ where: { ...(semesterId ? { semesterId } : {}), ...(courseId ? { courseId } : {}), ...(programId ? { programId } : {}), ...(admissionSessionId ? { admissionSessionId } : {}), ...(status ? { status } : {}), ...(purpose ? { offeringPurpose: purpose } : {}), ...(q ? { [Op.or]: [{ offeringCode: { [Op.like]: `%${q}%` } }, { notes: { [Op.like]: `%${q}%` } }] } : {}) }, include: termType ? include.map((item) => item.as === 'semester' ? { ...item, where: { termType } } : item) : include, order: [['semesterId', 'DESC'], ['courseId', 'ASC']], limit, offset, distinct: true });
   ok(response, 'Course offerings retrieved', rows.rows, { total: rows.count, limit, offset });
+}
+export async function listSections(request: Request, response: Response): Promise<void> {
+  const semesterId = optionalQueryId(request.query.semesterId); const programId = optionalQueryId(request.query.programmeId ?? request.query.programId); const courseId = optionalQueryId(request.query.courseId); const status = optionalQueryString(request.query.status); const rawLimit = Number(request.query.limit ?? 50); const rawOffset = Number(request.query.offset ?? 0); const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50; const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
+  const conditions = ['1 = 1']; const replacements: Record<string, number | string> = { limit, offset };
+  if (semesterId) { conditions.push('co.semester_id = :semesterId'); replacements.semesterId = semesterId; }
+  if (programId) { conditions.push('co.program_id = :programId'); replacements.programId = programId; }
+  if (courseId) { conditions.push('co.course_id = :courseId'); replacements.courseId = courseId; }
+  if (status) { conditions.push('cos.status = :sectionStatus'); replacements.sectionStatus = status; }
+  const where = conditions.join(' AND ');
+  const base = `FROM course_offering_sections cos JOIN course_offerings co ON co.id = cos.offering_id JOIN semesters sem ON sem.id = co.semester_id JOIN courses c ON c.id = co.course_id LEFT JOIN section_instructors si ON si.section_id = cos.id AND si.status IN ('PLANNED','CONFIRMED') LEFT JOIN hr_employees he ON he.id = si.employee_id LEFT JOIN academic_timetable_slots ats ON ats.section_instructor_id = si.id AND ats.status <> 'CANCELLED' LEFT JOIN academic_rooms ar ON ar.id = ats.room_id LEFT JOIN student_course_registrations scr ON scr.section_id = cos.id AND scr.status IN ('REGISTERED','COMPLETED') WHERE ${where}`;
+  const [rows, countRows] = await Promise.all([
+    sequelize.query<Record<string, unknown>>(`SELECT cos.id, cos.offering_id AS offeringId, cos.section_code AS sectionCode, cos.section_name AS sectionName, cos.capacity, cos.enrolled_count AS enrolledCount, cos.status, co.semester_id AS semesterId, co.program_id AS programmeId, co.course_id AS courseId, c.code AS courseCode, c.name AS courseTitle, sem.code AS semesterCode, COUNT(DISTINCT scr.id) AS enrolled_count_live, MAX(he.id) AS instructorId, MAX(he.employee_number) AS instructorEmployeeNumber, MAX(he.full_name) AS instructorName, MAX(ar.id) AS roomId, MAX(ar.code) AS roomCode ${base} GROUP BY cos.id, co.id, sem.id, c.id ORDER BY sem.start_date DESC, c.code, cos.section_code LIMIT :limit OFFSET :offset`, { replacements, type: QueryTypes.SELECT }),
+    sequelize.query<{ total: number }>(`SELECT COUNT(DISTINCT cos.id) AS total ${base}`, { replacements, type: QueryTypes.SELECT }),
+  ]);
+  ok(response, 'Course offering sections retrieved', rows.map((row) => ({ ...row, enrolledCount: Number(row.enrolled_count_live ?? row.enrolledCount ?? 0), instructor: row.instructorId ? { id: Number(row.instructorId), employeeNumber: row.instructorEmployeeNumber, fullName: row.instructorName } : null, room: row.roomId ? { id: Number(row.roomId), code: row.roomCode } : null })), { total: Number(countRows[0]?.total ?? 0), limit, offset });
 }
 export async function getOffering(request: Request, response: Response): Promise<void> { const row = await CourseOffering.findByPk(paramId(request), { include }); if (!row) return notFound(response, 'Course offering not found'); ok(response, 'Course offering retrieved', row); }
 export async function createOffering(request: Request, response: Response): Promise<void> {
@@ -84,6 +99,18 @@ export async function updateSection(request: Request, response: Response): Promi
   if (parsed.data.capacity != null && parsed.data.capacity < registrations) return conflict(response, `Section capacity cannot be below current enrollment (${registrations})`);
   await row.update(parsed.data); ok(response, 'Section updated', row);
 }
+async function transitionSection(request: Request, response: Response, nextStatus: 'CLOSED' | 'CANCELLED'): Promise<void> {
+  const transaction = await sequelize.transaction();
+  try {
+    const row = await CourseOfferingSection.findByPk(paramId(request), { transaction, lock: Transaction.LOCK.UPDATE });
+    if (!row) { await transaction.rollback(); return notFound(response, 'Section not found'); }
+    const allowed: Record<string, string[]> = { OPEN: ['CLOSED', 'CANCELLED'], CLOSED: ['CANCELLED'], CANCELLED: [] };
+    if (!(allowed[row.status] ?? []).includes(nextStatus)) { await transaction.rollback(); return conflict(response, `Invalid section status transition from ${row.status} to ${nextStatus}`); }
+    await row.update({ status: nextStatus }, { transaction }); await transaction.commit(); ok(response, `Section ${nextStatus.toLowerCase()}`, row);
+  } catch (error) { await transaction.rollback(); throw error; }
+}
+export async function closeSection(request: Request, response: Response): Promise<void> { return transitionSection(request, response, 'CLOSED'); }
+export async function cancelSection(request: Request, response: Response): Promise<void> { return transitionSection(request, response, 'CANCELLED'); }
 export async function deleteSection(request: Request, response: Response): Promise<void> {
   const row = await CourseOfferingSection.findByPk(paramId(request)); if (!row) return notFound(response, 'Section not found');
   const offering = await CourseOffering.findByPk(row.offeringId);

@@ -262,6 +262,14 @@ export async function publicDepartments(_request: Request, response: Response): 
     }),
   });
 }
+export async function publicFaculties(_request: Request, response: Response): Promise<void> {
+  const rows = await AcademicUnit.findAll({
+    where: { ...active, unitType: 'FACULTY' },
+    include: [{ model: Department, as: 'departments', where: active, required: false, attributes: ['id'] }],
+    order: [['name', 'ASC']],
+  });
+  response.json({ success: true, message: 'Faculties retrieved', data: rows.map((row) => ({ id: row.id, code: row.code, name: row.name, shortName: row.shortName, description: row.description, departmentsCount: ((row.get('departments') as Array<{ id: number }> | undefined) ?? []).length })) });
+}
 export async function publicDegrees(_request: Request, response: Response): Promise<void> {
   response.json({
     success: true,

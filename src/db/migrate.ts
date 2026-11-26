@@ -62,6 +62,12 @@ import { up as ensureUniqueAccessGroupNames } from './migrations/122-access-grou
 import { up as createAdminModuleWorkspaces } from './migrations/123-admin-module-workspaces.js';
 import { up as addAcademicOrgDisplayFields } from './migrations/124-academic-org-display-fields.js';
 import { up as addProgrammeMasterFields } from './migrations/125-programme-master-fields.js';
+import { up as createConcurrencyFoundation } from './migrations/137-concurrency-foundation.js';
+import { up as createContentPosts } from './migrations/138-content-posts.js';
+import { up as academicBackboneIntegrity } from './migrations/139-academic-backbone-integrity.js';
+import { up as addProfileCourseGradingContracts } from './migrations/140-profile-course-grading-contracts.js';
+import { up as createLibrary } from './migrations/180-library.js';
+import { up as addLibraryUnpaidFineThreshold } from './migrations/181-library-unpaid-fine-threshold.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -127,7 +133,17 @@ const migrations = [
   { name: '123-admin-module-workspaces', run: createAdminModuleWorkspaces },
   { name: '124-academic-org-display-fields', run: addAcademicOrgDisplayFields },
   { name: '125-programme-master-fields', run: addProgrammeMasterFields },
+  { name: '137-concurrency-foundation', run: createConcurrencyFoundation },
+  { name: '138-content-posts', run: createContentPosts },
+  { name: '139-academic-backbone-integrity', run: academicBackboneIntegrity },
+  { name: '140-profile-course-grading-contracts', run: addProfileCourseGradingContracts },
+  { name: '180-library', run: createLibrary },
+  { name: '181-library-unpaid-fine-threshold', run: addLibraryUnpaidFineThreshold },
 ];
+
+// Full names are the migration identity. Numeric prefixes are not unique in the
+// historical set (118, 119 and 120), so sort deterministically without renaming files.
+migrations.sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }));
 
 export async function runMigrations(): Promise<void> {
   const queryInterface = sequelize.getQueryInterface();

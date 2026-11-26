@@ -53,7 +53,9 @@ const createTimetableInput = z.object(timetableFields).strict();
 const updateTimetableInput = z.object({
   ...timetableFields,
   status: z.enum(['PLANNED', 'PUBLISHED', 'CANCELLED']).optional(),
+  expectedVersion: z.coerce.number().int().nonnegative(),
 }).partial().strict();
+const bulkTimetableInput = z.object({ slots: z.array(createTimetableInput).min(1).max(500) }).strict();
 
 const actor = (request: Request): number | null => actorId(request) ?? null;
 
@@ -367,6 +369,8 @@ export async function updateTimetableSlot(request: Request, response: Response):
   const outcome = await sequelize.transaction(async (transaction) => {
     const row = await AcademicTimetableSlot.findByPk(paramId(request), { transaction, lock: transaction.LOCK.UPDATE });
     if (!row) return { error: 'Timetable slot not found' as const, status: 404 as const };
+    if (parsed.data.expectedVersion === undefined) return { error: 'expectedVersion is required for timetable edits' as const, status: 409 as const };
+    if (Number(row.version) !== parsed.data.expectedVersion) return { error: 'Timetable slot was changed by another user; reload before saving' as const, status: 409 as const };
     if (row.status === 'CANCELLED') return { error: 'Cancelled timetable slots cannot be modified' as const };
     if (row.status === 'PUBLISHED' && Object.keys(parsed.data).some((key) => key !== 'status')) {
       return { error: 'Published timetable slots can only be cancelled' as const };
@@ -402,6 +406,7 @@ export async function updateTimetableSlot(request: Request, response: Response):
       cohortSectionId: candidate.data.cohortSectionId ?? null,
       ...(parsed.data.status ? { status: parsed.data.status } : {}),
       updatedBy: actor(request),
+      version: Number(row.version) + 1,
     }, { transaction });
     await audit(actor(request), 'ACADEMIC_TIMETABLE_SLOT_UPDATED', 'academic_timetable_slot', row.id, parsed.data, transaction);
     return { row };
@@ -412,6 +417,20 @@ export async function updateTimetableSlot(request: Request, response: Response):
     return conflict(response, outcome.error);
   }
   ok(response, 'Timetable slot updated', outcome.row);
+}
+
+export async function validateTimetableDraft(request: Request, response: Response): Promise<void> {
+  const parsed = bulkTimetableInput.safeParse(request.body);
+  if (!parsed.success) return fail(response, 'Invalid timetable draft', parsed.error.issues);
+  const conflicts: Array<{ index: number; message: string }> = [];
+  await sequelize.transaction(async (transaction) => {
+    for (const [index, slot] of parsed.data.slots.entries()) {
+      const checked = await validateSlot(slot, undefined, transaction);
+      if ('error' in checked) conflicts.push({ index, message: checked.error });
+      else if (checked.conflict) conflicts.push({ index, message: `Schedule conflict: ${checked.conflict.resource} is already assigned in slot ${checked.conflict.slotId}` });
+    }
+  });
+  response.json({ success: true, message: conflicts.length ? 'Timetable draft has conflicts' : 'Timetable draft is valid', data: { valid: conflicts.length === 0, conflicts } });
 }
 
 export async function cancelTimetableSlot(request: Request, response: Response): Promise<void> {
