@@ -1,0 +1,13 @@
+import { Router } from 'express';
+import { createTeacherAccount, setTeacherAccountStatus, teacherLogin, teacherLogout, teacherMe, teacherLoginLimit } from '../controllers/teacherController.js';
+import { changePassword, passwordChangeRateLimit } from '../controllers/authController.js';
+import { requireActiveEmployee, requireAuth, requireRoles } from '../middlewares/auth.js';
+import { requirePermission } from '../middlewares/hrPermissions.js';
+const router = Router();
+router.post('/teacher/login', teacherLoginLimit, teacherLogin);
+router.post('/teacher/logout', requireAuth, requireRoles('TEACHER'), teacherLogout);
+router.get('/teacher/me', requireAuth, requireRoles('TEACHER'), requireActiveEmployee, teacherMe);
+router.post('/teacher/me/change-password', requireAuth, requireRoles('TEACHER'), requireActiveEmployee, passwordChangeRateLimit, changePassword);
+router.post('/admin/hr/employees/:employeeId/teacher-account', requireAuth, requirePermission('hr.access.manage'), createTeacherAccount);
+router.patch('/admin/hr/employees/:employeeId/teacher-account/status', requireAuth, requirePermission('hr.access.manage'), setTeacherAccountStatus);
+export default router;

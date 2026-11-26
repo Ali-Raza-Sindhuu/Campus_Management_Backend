@@ -19,6 +19,7 @@ import {
   getAcademicUnit,
   publicDegrees,
   publicDepartments,
+  publicFaculties,
   publicPrograms,
   publicSessionPrograms,
   publicSessions,
@@ -45,6 +46,8 @@ import {
   updateAcademicYear,
   updateCalendarEvent,
   updateSemester,
+  activateSemester,
+  currentWindows,
 } from '../controllers/academicCalendarController.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
 import {
@@ -86,6 +89,7 @@ import {
   updateVersion,
   cloneVersion,
   validateCurriculumVersion,
+  archiveVersion,
 } from '../controllers/curriculumController.js';
 import {
   approveGradingVersion,
@@ -112,7 +116,14 @@ import {
   updatePolicy,
   publishGradingVersion,
   publishPolicyVersion,
+  archiveGradingVersion,
+  archivePolicyVersion,
 } from '../controllers/gradingPolicyController.js';
+import {
+  createProgrammeGradingAssignment,
+  endProgrammeGradingAssignment,
+  listProgrammeGradingAssignments,
+} from '../controllers/gradingAssignmentController.js';
 
 import {
   academicStructureOverview,
@@ -137,6 +148,9 @@ import {
 import {
   createOffering,
   createSection,
+  listSections,
+  closeSection,
+  cancelSection,
   deleteOffering,
   deleteSection,
   generateOfferings,
@@ -170,15 +184,18 @@ import {
   updateAcademicRoom,
   updateInstitutionProfile,
   updateTimetableSlot,
+  validateTimetableDraft,
 } from '../controllers/academicSchedulingController.js';
 
 const router = Router();
 router.get('/public/departments', publicDepartments);
+router.get('/public/faculties', publicFaculties);
 router.get('/public/degrees', publicDegrees);
 router.get('/public/programs', publicPrograms);
 router.get('/public/admission-sessions', publicSessions);
 router.get('/public/admission-sessions/:id/programs', publicSessionPrograms);
 router.get('/public/academic-calendar-events', publicCalendarEvents);
+router.get('/academic/windows/current', currentWindows);
 const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
 const academicAdmin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'FACULTY_DEAN', 'DEPARTMENT_HEAD')];
 router.get('/admin/institution/profile', ...admin, getInstitutionProfile);
@@ -188,6 +205,7 @@ router.post('/admin/academic/rooms', ...academicAdmin, createAcademicRoom);
 router.patch('/admin/academic/rooms/:id', ...academicAdmin, updateAcademicRoom);
 router.get('/admin/academic/timetable', ...academicAdmin, listTimetableSlots);
 router.post('/admin/academic/timetable', ...academicAdmin, createTimetableSlot);
+router.post('/admin/academic/timetable/validate', ...academicAdmin, validateTimetableDraft);
 router.patch('/admin/academic/timetable/:id', ...academicAdmin, updateTimetableSlot);
 router.delete('/admin/academic/timetable/:id', ...academicAdmin, cancelTimetableSlot);
 router.get('/admin/academic-years', ...admin, adminAcademicYears);
@@ -200,6 +218,7 @@ router.get('/admin/semesters/:id', ...admin, getSemester);
 router.get('/admin/academic-years/:id/semesters', ...admin, adminSemesters);
 router.post('/admin/academic-years/:id/semesters', ...admin, createSemester);
 router.patch('/admin/semesters/:id', ...admin, updateSemester);
+router.post('/admin/semesters/:id/activate', ...admin, activateSemester);
 router.get('/admin/calendar-events', ...admin, adminCalendarEvents);
 router.get('/admin/calendar-events/:id', ...admin, getCalendarEvent);
 router.post('/admin/calendar-events', ...admin, createCalendarEvent);
@@ -240,6 +259,8 @@ router.post('/admin/curriculum-versions/:id/submit', ...admin, submitVersion);
 router.post('/admin/curriculum-versions/:id/approve', ...admin, approveVersion);
 router.post('/admin/curriculum-versions/:id/reject', ...admin, rejectVersion);
 router.post('/admin/curriculum-versions/:id/publish', ...admin, publishVersion);
+router.post('/admin/curricula/versions/:id/archive', ...admin, archiveVersion);
+router.post('/admin/curriculum-versions/:id/archive', ...admin, archiveVersion);
 router.get('/admin/grading-systems', ...admin, listGradingSystems);
 router.post('/admin/grading-systems', ...admin, createGradingSystem);
 router.get('/admin/grading-systems/:id', ...admin, getGradingSystem);
@@ -254,6 +275,10 @@ router.post('/admin/grading-versions/:id/submit', ...admin, submitGradingVersion
 router.post('/admin/grading-versions/:id/approve', ...admin, approveGradingVersion);
 router.post('/admin/grading-versions/:id/reject', ...admin, rejectGradingOrPolicyVersion);
 router.post('/admin/grading-versions/:id/publish', ...admin, publishGradingVersion);
+router.post('/admin/grading-versions/:id/archive', ...admin, archiveGradingVersion);
+router.get('/admin/programmes/:programId/grading-assignments', ...admin, listProgrammeGradingAssignments);
+router.post('/admin/programmes/:programId/grading-assignments', ...admin, createProgrammeGradingAssignment);
+router.patch('/admin/grading-assignments/:id/end', ...admin, endProgrammeGradingAssignment);
 router.get('/admin/academic-policies', ...admin, listPolicies);
 router.post('/admin/academic-policies', ...admin, createPolicy);
 router.get('/admin/academic-policies/:id', ...admin, getPolicy);
@@ -265,6 +290,7 @@ router.post('/admin/academic-policy-versions/:id/submit', ...admin, submitPolicy
 router.post('/admin/academic-policy-versions/:id/approve', ...admin, approvePolicyVersion);
 router.post('/admin/academic-policy-versions/:id/reject', ...admin, rejectGradingOrPolicyVersion);
 router.post('/admin/academic-policy-versions/:id/publish', ...admin, publishPolicyVersion);
+router.post('/admin/academic-policy-versions/:id/archive', ...admin, archivePolicyVersion);
 router.get('/admin/academic-units', ...admin, adminAcademicUnits);
 router.get('/admin/academic-units/:id', ...admin, getAcademicUnit);
 router.post('/admin/academic-units', ...admin, createAcademicUnit);
@@ -295,6 +321,7 @@ router.patch('/admin/admission-sessions/:id', ...admin, updateSession);
 router.patch('/admin/admission-sessions/:sessionId/programs/:id', ...admin, updateSessionProgram);
 // --- Academic structure (HEC rules, outlines, pathways, cohorts) ---
 router.get('/public/programs/:programId/course-outline', publicCourseOutline);
+router.get('/public/programmes/:id/curriculum-outline', publicCourseOutline);
 router.get('/admin/academic-structure/overview', ...admin, academicStructureOverview);
 router.get('/admin/programme-structure-rules', ...admin, listStructureRules);
 router.post('/admin/programme-structure-rules', ...admin, createStructureRule);
@@ -318,10 +345,13 @@ router.delete('/admin/programme-cohort-sections/:id', ...admin, deleteCohortSect
 router.get('/admin/course-offerings', ...admin, listOfferings);
 router.post('/admin/course-offerings', ...admin, createOffering);
 router.get('/admin/course-offerings/:id', ...admin, getOffering);
+router.get('/admin/course-offering-sections', ...admin, listSections);
 router.patch('/admin/course-offerings/:id', ...admin, updateOffering);
 router.delete('/admin/course-offerings/:id', ...admin, deleteOffering);
 router.post('/admin/course-offerings/:id/sections', ...admin, createSection);
 router.patch('/admin/course-offering-sections/:id', ...admin, updateSection);
+router.post('/admin/course-offering-sections/:id/close', ...admin, closeSection);
+router.post('/admin/course-offering-sections/:id/cancel', ...admin, cancelSection);
 router.delete('/admin/course-offering-sections/:id', ...admin, deleteSection);
 router.get('/admin/semesters/:id/offering-suggestions', ...admin, offeringSuggestions);
 router.post('/admin/semesters/:id/generate-offerings', ...admin, generateOfferings);

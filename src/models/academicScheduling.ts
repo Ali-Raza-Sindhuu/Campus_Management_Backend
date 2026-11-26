@@ -76,6 +76,7 @@ export class AcademicTimetableSlot extends Model {
   declare endTime: string;
   declare classType: 'LECTURE' | 'LAB' | 'TUTORIAL';
   declare status: 'PLANNED' | 'PUBLISHED' | 'CANCELLED';
+  declare version: number;
   declare createdBy: number | null;
   declare updatedBy: number | null;
 }
@@ -91,6 +92,7 @@ AcademicTimetableSlot.init({
   endTime: { type: DataTypes.TIME, allowNull: false, field: 'end_time' },
   classType: { type: DataTypes.ENUM('LECTURE', 'LAB', 'TUTORIAL'), allowNull: false, field: 'class_type' },
   status: { type: DataTypes.ENUM('PLANNED', 'PUBLISHED', 'CANCELLED'), allowNull: false, defaultValue: 'PLANNED' },
+  version: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
   createdBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'created_by' },
   updatedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'updated_by' },
 }, {

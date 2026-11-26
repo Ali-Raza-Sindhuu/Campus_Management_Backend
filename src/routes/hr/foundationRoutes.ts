@@ -2,6 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../../middlewares/auth.js';
 import { enforcePasswordChange } from '../../middlewares/enforcePasswordChange.js';
 import { staffLogin, staffMe, staffChangePassword, staffLogout, staffLoginRateLimit } from '../../controllers/hr/staffAuthController.js';
+import { passwordChangeRateLimit } from '../../controllers/authController.js';
 import { requirePermission } from '../../middlewares/hrPermissions.js';
 import {
   getSettings, patchSettings,
@@ -21,8 +22,8 @@ router.post('/staff/login', staffLoginRateLimit, staffLogin);
 router.post('/staff/auth/login', staffLoginRateLimit, staffLogin);
 router.get('/staff/me', requireAuth, enforcePasswordChange, staffMe);
 router.get('/staff/auth/me', requireAuth, enforcePasswordChange, staffMe);
-router.post('/staff/change-password', requireAuth, staffChangePassword);
-router.post('/staff/auth/change-password', requireAuth, staffChangePassword);
+router.post('/staff/change-password', requireAuth, passwordChangeRateLimit, staffChangePassword);
+router.post('/staff/auth/change-password', requireAuth, passwordChangeRateLimit, staffChangePassword);
 router.post('/staff/logout', requireAuth, staffLogout);
 router.post('/staff/auth/logout', requireAuth, staffLogout);
 

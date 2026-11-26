@@ -1,5 +1,6 @@
 import cors from 'cors';
 import { ForeignKeyConstraintError, UniqueConstraintError } from 'sequelize';
+import { ZodError } from 'zod';
 import express, { type ErrorRequestHandler, type RequestHandler } from 'express';
 import helmet from 'helmet';
 import cookieParser from 'cookie-parser';
@@ -19,32 +20,42 @@ import studentAcademicRoutes from './routes/studentAcademicRoutes.js';
 import hrRoutes from './routes/hrRoutes.js';
 import accessControlRoutes from './routes/accessControlRoutes.js';
 import adminModuleWorkspaceRoutes from './routes/adminModuleWorkspaceRoutes.js';
+import teacherRoutes from './routes/teacherRoutes.js';
+import { logger } from './lib/logger.js';
+import { ConflictError, ForbiddenError, NotFoundError } from './lib/errors.js';
+import { HrError } from './services/hr/hrErrors.js';
+import contentRoutes from './routes/contentRoutes.js';
+import { idempotency } from './middlewares/idempotency.js';
+import libraryRoutes from './routes/library/libraryRoutes.js';
 
 const app = express();
 
 app.disable('x-powered-by');
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
 app.use(cors({ origin: config.frontendOrigin, credentials: true }));
+app.use(cookieParser());
 app.use((request, response, next) => {
   const origin = request.get('origin');
-  if (['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) && origin && origin !== config.frontendOrigin) {
+  const hasSession = Boolean(request.cookies?.campus_session || request.cookies?.admission_session);
+  const fetchSite = request.get('sec-fetch-site');
+  if (hasSession && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) && origin !== config.frontendOrigin && fetchSite !== 'same-origin' && fetchSite !== 'none') {
     response.status(403).json({ success: false, message: 'Request origin is not allowed', errors: [] });
     return;
   }
   next();
 });
 app.use(express.json({ limit: '1mb' }));
-app.use(cookieParser());
 
 const requestLogger: RequestHandler = (request, response, next) => {
   const startedAt = Date.now();
   response.on('finish', () => {
-    console.log(`${request.method} ${request.path} ${response.statusCode} ${Date.now() - startedAt}ms`);
+    logger.info(`${request.method} ${request.path} ${response.statusCode} ${Date.now() - startedAt}ms`);
   });
   next();
 };
 
 app.use(requestLogger);
+app.use(idempotency);
 
 app.get('/api/v1/health', (_request, response) => {
   response.status(200).json({
@@ -79,6 +90,8 @@ app.get('/api/v1/health/ready', (_request, response) => {
 });
 
 app.use('/api/v1', hrRoutes);
+app.use('/api/v1', teacherRoutes);
+app.use('/api/v1', contentRoutes);
 app.use('/api/v1', accessControlRoutes);
 app.use('/api/v1', adminModuleWorkspaceRoutes);
 app.use('/api/v1', authRoutes);
@@ -91,8 +104,11 @@ app.use('/api/v1', admissionRoutes);
 app.use('/api/v1', adminRoutes);
 app.use('/api/v1', courseRegistrationRoutes);
 app.use('/api/v1', studentAcademicRoutes);
+app.use('/api/v1', libraryRoutes);
 
 app.use('/api', hrRoutes);
+app.use('/api', teacherRoutes);
+app.use('/api', contentRoutes);
 app.use('/api', accessControlRoutes);
 app.use('/api', adminModuleWorkspaceRoutes);
 app.use('/api', authRoutes);
@@ -105,6 +121,7 @@ app.use('/api', admissionRoutes);
 app.use('/api', adminRoutes);
 app.use('/api', courseRegistrationRoutes);
 app.use('/api', studentAcademicRoutes);
+app.use('/api', libraryRoutes);
 
 app.use((_request, response) => {
   response.status(404).json({ success: false, message: 'Route not found' });
@@ -128,7 +145,15 @@ const errorHandler: ErrorRequestHandler = (error, _request, response, next) => {
     response.status(409).json({ success: false, message: 'The record is still referenced by other records, or refers to a record that does not exist', errors: [] });
     return;
   }
-  console.error('Unhandled API error.', {
+  if (error instanceof ZodError) {
+    response.status(422).json({ success: false, message: 'Validation failed', errors: error.issues });
+    return;
+  }
+  if (error instanceof ConflictError || error instanceof ForbiddenError || error instanceof NotFoundError || error instanceof HrError) {
+    response.status(error.status).json({ success: false, message: error.message, errors: 'errors' in error ? error.errors : [] });
+    return;
+  }
+  logger.error('Unhandled API error.', {
     name: error instanceof Error ? error.name : 'UnknownError',
     message: error instanceof Error ? error.message : String(error),
     parent: error && typeof error === 'object' && 'parent' in error ? String((error as { parent?: unknown }).parent) : undefined,

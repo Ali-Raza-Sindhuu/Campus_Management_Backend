@@ -1,7 +1,7 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '../db/connection.js';
 
-export type AdminWorkspaceKey = 'academic' | 'sis';
+export type AdminWorkspaceKey = 'sis';
 
 export class AdminModuleWorkspace extends Model {
   declare workspaceKey: AdminWorkspaceKey;

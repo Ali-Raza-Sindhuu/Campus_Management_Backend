@@ -7,16 +7,13 @@ import { requireAuth, requireRoles } from '../middlewares/auth.js';
 
 const router = Router();
 function requireWorkspaceRole(request: Request, response: Response, next: NextFunction): void {
-  const roleCheck = request.params.workspace === 'academic'
-    ? requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'FACULTY_DEAN', 'DEPARTMENT_HEAD')
-    : requireRoles('SUPER_ADMIN', 'ADMIN');
+  const roleCheck = requireRoles('SUPER_ADMIN', 'ADMIN');
   roleCheck(request, response, next);
 }
 const keys = {
-  academic: ['erp', 'org', 'batches', 'degrees', 'programMaster', 'sections', 'institution', 'academicSessions', 'grading', 'timetable'],
   sis: ['sis', 'sisRecords', 'sisEnrollment', 'sisAcademicRecords', 'sisProgression', 'sisAttendance', 'sisOperations'],
 } as const;
-const keySchema = z.enum(['academic', 'sis']);
+const keySchema = z.enum(['sis']);
 const saveSchema = z.object({
   revision: z.number().int().nonnegative(),
   data: z.record(z.string(), z.unknown()),

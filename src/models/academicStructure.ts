@@ -58,10 +58,10 @@ CourseOffering.init({
   createdBy: uint('created_by'), updatedBy: uint('updated_by'),
 }, { sequelize, tableName: 'course_offerings', indexes: [{ unique: true, fields: ['course_id', 'semester_id', 'offering_purpose'] }, { fields: ['semester_id', 'status'] }] });
 
-export class CourseOfferingSection extends Model { declare id: number; declare offeringId: number; declare sectionCode: string; declare sectionName: string; declare capacity: number; declare status: 'OPEN' | 'CLOSED' | 'CANCELLED'; }
+export class CourseOfferingSection extends Model { declare id: number; declare offeringId: number; declare sectionCode: string; declare sectionName: string; declare capacity: number; declare enrolledCount: number; declare status: 'OPEN' | 'CLOSED' | 'CANCELLED'; }
 CourseOfferingSection.init({
   id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, offeringId: uint('offering_id', false), sectionCode: { type: DataTypes.STRING(20), allowNull: false, field: 'section_code' }, sectionName: { type: DataTypes.STRING(120), allowNull: false, field: 'section_name' },
-  capacity: uint('capacity', false), status: { type: DataTypes.ENUM('OPEN', 'CLOSED', 'CANCELLED'), allowNull: false, defaultValue: 'OPEN' },
+  capacity: uint('capacity', false), enrolledCount: uint('enrolled_count', false, { defaultValue: 0 }), status: { type: DataTypes.ENUM('OPEN', 'CLOSED', 'CANCELLED'), allowNull: false, defaultValue: 'OPEN' },
 }, { sequelize, tableName: 'course_offering_sections', indexes: [{ unique: true, fields: ['offering_id', 'section_code'] }] });
 
 export class ProgrammeCohort extends Model {

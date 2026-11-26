@@ -1,5 +1,7 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getAdmissionSessionAccountId, getSessionUserId } from '../services/authService.js';
+import { getAdmissionSessionAccountId, getSessionUserId, removeSession } from '../services/authService.js';
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../db/connection.js';
 import { AdmissionAccount, Role, User } from '../models/index.js';
 
 declare module 'express-serve-static-core' {
@@ -38,3 +40,22 @@ export function requireRoles(...roles: string[]) { return (request: Request, res
   if (!roleName || (!roles.includes(roleName) && !admissionAliasAllowed && !academicAliasAllowed)) { response.status(403).json({ success: false, message: 'Insufficient permissions', errors: [] }); return; }
   next();
 }; }
+
+export async function requireActiveEmployee(request: Request, response: Response, next: NextFunction): Promise<void> {
+  const userId = request.authenticatedUser?.id;
+  if (!userId) { response.status(401).json({ success: false, message: 'Authentication required', errors: [] }); return; }
+  const [employee] = await sequelize.query<{ id: number }>(
+    `SELECT e.id FROM teachers_user t JOIN hr_employees e ON e.id = t.employee_id
+     JOIN hr_appointments a ON a.employee_id = e.id AND a.status IN ('APPROVED','ACTIVE') AND a.start_date <= CURRENT_DATE() AND (a.end_date IS NULL OR a.end_date >= CURRENT_DATE())
+     LEFT JOIN hr_contracts c ON c.appointment_id = a.id AND c.status = 'ACTIVE' AND c.start_date <= CURRENT_DATE() AND c.end_date >= CURRENT_DATE()
+     JOIN hr_designations d ON d.id = a.designation_id AND d.is_teaching = 1
+     WHERE t.user_id = :userId AND t.account_status = 'ACTIVE' AND e.status = 'ACTIVE' AND (a.employment_type = 'PERMANENT' OR c.id IS NOT NULL) LIMIT 1`,
+    { replacements: { userId }, type: QueryTypes.SELECT },
+  );
+  if (!employee) {
+    await removeSession(request.cookies?.campus_session);
+    response.status(403).json({ success: false, message: 'Teacher account is not linked to an active teaching appointment', errors: [] });
+    return;
+  }
+  next();
+}
