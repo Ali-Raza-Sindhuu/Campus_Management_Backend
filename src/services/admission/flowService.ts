@@ -1,5 +1,5 @@
 import { Op, type Transaction } from 'sequelize';
-import { AdmissionApplication, StudentsUser } from '../../models/index.js';
+import { AdmissionApplication, Curriculum, CurriculumVersion, StudentsUser } from '../../models/index.js';
 import { AdmissionOffer, AdmissionOfferHistory } from '../../models/admissionWorkflow.js';
 import { AdmissionCondition, AdmissionSeatAllocation, AdmissionSettings, FeeChallan, FeeStructure, ScholarshipAward, StudentAdmissionRecord, StudentIdRegistry, type Row } from '../../models/admissionManagement.js';
 import { audit } from './auditLog.js';
@@ -11,6 +11,7 @@ import { issueLetter } from './letterService.js';
 import { confirmSeat, holdSeat, nextWaitlisted, releaseSeat, removeFromWaitlist } from './seatService.js';
 import { generateStudentNumber } from './studentIdService.js';
 import { assignAcademicGrouping } from './academicHandoverService.js';
+import { StudentStatus, StudentStatusHistory } from '../../models/studentSIS.js';
 
 export async function beforeOfferIssue(input: { applicationId: number; offerId?: number | null; expiresAt?: Date | null; actorId: number | null; transaction: Transaction }): Promise<{ expiresAt: Date; conditions: Row[]; letter: Row | null }> {
   const initial = await evaluateApplicationGate(input.applicationId, 'OFFER', input.transaction);
@@ -93,36 +94,59 @@ export async function promoteWaitlistEntry(entryId: number, actorId: number | nu
 }
 
 /** Finalize the student number/record after the controller has created StudentsUser in this transaction. */
-export async function finalizeEnrollment(input: { applicationId: number; enrollment: Row; student: StudentsUser; actorId: number | null; transaction: Transaction }): Promise<{ studentNumber: string; record: Row }> {
+export async function finalizeEnrollment(input: { applicationId: number; enrollment: Row; student: StudentsUser; actorId: number | null; transaction: Transaction }): Promise<{ studentNumber: string; rollNumber: string; record: Row }> {
   const gate = await evaluateApplicationGate(input.applicationId, 'ENROLLMENT', input.transaction);
   if (!gate) throw new Error('Application not found');
   if (gate.strict && gate.blockers.length) throw new GateError('Application is blocked from enrollment', gate.blockers);
   if (gate.strict) await confirmSeat(input.applicationId, input.transaction);
-  let studentNumber: string;
-  let registryId: number | null = null;
-  try {
-    const generated = await generateStudentNumber(gate.context, input.actorId, input.transaction);
-    studentNumber = generated.studentNumber;
-    const registry = await StudentIdRegistry.findOne({ where: { applicationId: input.applicationId, studentNumber }, transaction: input.transaction });
-    if (registry) { registryId = Number(registry.id); await registry.update({ userId: input.student.userId }, { transaction: input.transaction }); }
-  } catch (error) {
-    const formatExists = await (await import('./studentIdService.js')).resolveFormat(gate.context.awardLevel, input.transaction);
-    if (formatExists) throw error;
-    studentNumber = `NB-${new Date().getFullYear()}-${String(input.student.userId).padStart(6, '0')}`;
-  }
-  await input.student.update({ studentNumber }, { transaction: input.transaction });
+  const offeringCurriculumVersionId = Number(gate.context.offering.get('curriculumVersionId') ?? 0);
+  const curriculum = await Curriculum.findOne({ where: { programId: gate.context.program.id, isActive: true }, transaction: input.transaction });
+  if (!curriculum) throw new Error('An active curriculum is required before enrollment approval');
+  const effectiveDate = gate.context.intakeSemester?.startDate ?? new Date().toISOString().slice(0, 10);
+  const publishedVersions = await CurriculumVersion.findAll({
+    where: {
+      curriculumId: curriculum.id,
+      status: 'PUBLISHED',
+      effectiveFrom: { [Op.lte]: effectiveDate },
+      [Op.and]: [
+        { [Op.or]: [{ effectiveAdmissionSessionId: gate.context.session.id }, { effectiveAdmissionSessionId: null }] },
+        { [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: effectiveDate } }] },
+      ],
+    },
+    order: [['effectiveFrom', 'DESC']],
+    transaction: input.transaction,
+    lock: input.transaction.LOCK.UPDATE,
+  });
+  const curriculumVersion = offeringCurriculumVersionId
+    ? publishedVersions.find((item) => Number(item.id) === offeringCurriculumVersionId)
+    : publishedVersions.find((item) => Number(item.effectiveAdmissionSessionId ?? 0) === gate.context.session.id)
+      ?? publishedVersions[0];
+  if (!curriculumVersion) throw new Error('No published curriculum version is effective for this intake');
+
+  const studentId = await generateStudentNumber(gate.context, input.actorId, input.transaction, 'STUDENT_ID');
+  const rollId = await generateStudentNumber(gate.context, input.actorId, input.transaction, 'ROLL_NUMBER');
+  const studentNumber = studentId.studentNumber;
+  const rollNumber = rollId.studentNumber;
+  const registryIds = await StudentIdRegistry.findAll({
+    where: { applicationId: input.applicationId, identifierType: { [Op.in]: ['STUDENT_ID', 'ROLL_NUMBER'] }, status: 'ASSIGNED' },
+    transaction: input.transaction,
+  });
+  for (const registry of registryIds) await registry.update({ userId: input.student.userId }, { transaction: input.transaction });
+  await input.student.update({ studentNumber, rollNumber }, { transaction: input.transaction });
   const allocation = await AdmissionSeatAllocation.findOne({ where: { applicationId: input.applicationId }, transaction: input.transaction });
   const issuedAssessment = await (await import('../../models/admissionManagement.js')).FeeAssessment.findOne({ where: { applicationId: input.applicationId, status: 'ISSUED' }, order: [['version', 'DESC']], transaction: input.transaction });
   const application = gate.context.application;
-  const record = await StudentAdmissionRecord.create({ studentUserId: input.student.userId, applicationId: input.applicationId, enrollmentId: input.enrollment.id, studentNumber, programId: gate.context.program.id, departmentId: gate.context.program.departmentId, degreeId: gate.context.program.degreeId, curriculumVersionId: gate.context.offering.get('curriculumVersionId') ?? null, cohortId: null, admissionSessionId: gate.context.session.id, entrySemesterId: gate.context.session.intakeSemesterId ?? null, entrySemesterNumber: application.entrySemesterNumber ?? 1, applicantType: application.applicantType, admissionCategory: application.admissionCategory, quotaCode: allocation?.quotaCode ?? null, feeAssessmentId: issuedAssessment?.id ?? null, scholarshipAwardIds: [], admissionDate: new Date().toISOString().slice(0, 10), status: 'ADMITTED' }, { transaction: input.transaction });
+  const record = await StudentAdmissionRecord.create({ studentUserId: input.student.userId, applicationId: input.applicationId, enrollmentId: input.enrollment.id, studentNumber, rollNumber, programId: gate.context.program.id, departmentId: gate.context.program.departmentId, degreeId: gate.context.program.degreeId, curriculumVersionId: curriculumVersion.id, cohortId: null, admissionSessionId: gate.context.session.id, entrySemesterId: gate.context.session.intakeSemesterId ?? null, entrySemesterNumber: application.entrySemesterNumber ?? 1, applicantType: application.applicantType, admissionCategory: application.admissionCategory, quotaCode: allocation?.quotaCode ?? null, feeAssessmentId: issuedAssessment?.id ?? null, scholarshipAwardIds: [], admissionDate: new Date().toISOString().slice(0, 10), status: 'ACTIVE' }, { transaction: input.transaction });
   await assignAcademicGrouping({ record, enrollmentId: input.enrollment.id, actorId: input.actorId, transaction: input.transaction });
+  await StudentStatus.create({ studentUserId: input.student.userId, status: 'ACTIVE', reason: 'Enrollment approved', version: 0, changedBy: input.actorId }, { transaction: input.transaction });
+  await StudentStatusHistory.create({ studentUserId: input.student.userId, previousStatus: null, newStatus: 'ACTIVE', reason: 'Enrollment approved', changedBy: input.actorId, changedAt: new Date() }, { transaction: input.transaction });
   const awards = await ScholarshipAward.findAll({ where: { applicationId: input.applicationId, status: { [Op.in]: ['PENDING_ACCEPTANCE', 'ACTIVE'] } }, transaction: input.transaction });
   for (const award of awards) await award.update({ studentUserId: input.student.userId, status: 'ACTIVE' }, { transaction: input.transaction });
   await record.update({ scholarshipAwardIds: awards.map((award) => award.id) }, { transaction: input.transaction });
   await issueLetter({ applicationId: input.applicationId, type: 'ADMISSION_CONFIRMATION', actorId: input.actorId, extra: { studentNumber }, transaction: input.transaction });
   if (application.applicantType === 'INTERNATIONAL') await issueLetter({ applicationId: input.applicationId, type: 'VISA_SUPPORT', actorId: input.actorId, extra: { studentNumber }, transaction: input.transaction });
-  await audit(input.actorId, 'ADMISSION_STUDENT_NUMBER_ISSUED', 'StudentAdmissionRecord', record.id, { studentNumber, registryId }, input.transaction);
-  return { studentNumber, record };
+  await audit(input.actorId, 'ADMISSION_STUDENT_NUMBER_ISSUED', 'StudentAdmissionRecord', record.id, { studentNumber, rollNumber, registryIds: registryIds.map((row) => row.id) }, input.transaction);
+  return { studentNumber, rollNumber, record };
 }
 
 export async function maintenanceRun(transaction: Transaction): Promise<{ expiredOffers: number; expiredConditions: number; refreshedChallans: number; promoted: number }> {

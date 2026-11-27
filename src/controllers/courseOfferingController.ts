@@ -3,8 +3,9 @@ import { Op, QueryTypes, Transaction } from 'sequelize';
 import { z } from 'zod';
 import { AdmissionSession, Course, Curriculum, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, CurriculumVersion, Department, Program, Semester } from '../models/index.js';
 import { CourseOffering, CourseOfferingSection, ProgrammeCohort } from '../models/academicStructure.js';
-import { actorId, conflict, fail, idSchema, notFound, ok, optionalQueryId, optionalQueryString, paramId, pickKnown } from '../lib/apiHelpers.js';
+import { actorId, conflict, fail, idSchema, notFound, ok, paramId, pickKnown } from '../lib/apiHelpers.js';
 import { sequelize } from '../db/connection.js';
+import { listMeta, parseListQuery } from '../lib/listQuery.js';
 
 const offeringInput = z.object({
   courseId: idSchema, programId: idSchema.nullable().optional(), curriculumVersionId: idSchema.nullable().optional(), admissionSessionId: idSchema.nullable().optional(), semesterId: idSchema, offeringCode: z.string().trim().max(80).nullable().optional(), registrationStart: z.string().date().nullable().optional(), registrationEnd: z.string().date().nullable().optional(), offeringPurpose: z.enum(['REGULAR', 'REPEAT', 'REMEDIAL', 'DEFICIENCY', 'ACCELERATED', 'SPECIAL']).optional(), offeringDepartmentId: idSchema.nullable().optional(),
@@ -33,25 +34,63 @@ async function offeringProblem(data: z.infer<typeof offeringInput>, existing?: C
   return null;
 }
 export async function listOfferings(request: Request, response: Response): Promise<void> {
-  const semesterId = optionalQueryId(request.query.semesterId); const courseId = optionalQueryId(request.query.courseId); const programId = optionalQueryId(request.query.programId); const admissionSessionId = optionalQueryId(request.query.admissionSessionId); const status = optionalQueryString(request.query.status); const purpose = optionalQueryString(request.query.purpose); const termType = optionalQueryString(request.query.termType); const q = optionalQueryString(request.query.q);
-  const rawLimit = Number(request.query.limit ?? 50); const rawOffset = Number(request.query.offset ?? 0); const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50; const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
-  const rows = await CourseOffering.findAndCountAll({ where: { ...(semesterId ? { semesterId } : {}), ...(courseId ? { courseId } : {}), ...(programId ? { programId } : {}), ...(admissionSessionId ? { admissionSessionId } : {}), ...(status ? { status } : {}), ...(purpose ? { offeringPurpose: purpose } : {}), ...(q ? { [Op.or]: [{ offeringCode: { [Op.like]: `%${q}%` } }, { notes: { [Op.like]: `%${q}%` } }] } : {}) }, include: termType ? include.map((item) => item.as === 'semester' ? { ...item, where: { termType } } : item) : include, order: [['semesterId', 'DESC'], ['courseId', 'ASC']], limit, offset, distinct: true });
-  ok(response, 'Course offerings retrieved', rows.rows, { total: rows.count, limit, offset });
+  const query = parseListQuery(request, {
+    sortFields: ['semesterId', 'courseId', 'offeringCode', 'offeringPurpose', 'status', 'createdAt'],
+    defaultSort: [['semesterId', 'DESC'], ['courseId', 'ASC']],
+    filters: z.object({
+      semesterId: idSchema.optional(),
+      courseId: idSchema.optional(),
+      programId: idSchema.optional(),
+      admissionSessionId: idSchema.optional(),
+      status: z.enum(['PLANNED', 'OPEN', 'CLOSED', 'CANCELLED', 'COMPLETED']).optional(),
+      purpose: z.enum(['REGULAR', 'REPEAT', 'REMEDIAL', 'DEFICIENCY', 'ACCELERATED', 'SPECIAL']).optional(),
+      termType: z.enum(['REGULAR', 'SUMMER']).optional(),
+    }).strict(),
+  });
+  const { purpose, termType, ...filters } = query.filters;
+  const result = await CourseOffering.findAndCountAll({
+    where: {
+      ...filters,
+      ...(purpose ? { offeringPurpose: purpose } : {}),
+      ...(query.q ? { [Op.or]: [{ offeringCode: { [Op.like]: `%${query.q}%` } }, { notes: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    include: termType ? include.map((item) => item.as === 'semester' ? { ...item, where: { termType } } : item) : include,
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
+  });
+  ok(response, 'Course offerings retrieved', result.rows, { meta: listMeta(query, result.count) });
 }
 export async function listSections(request: Request, response: Response): Promise<void> {
-  const semesterId = optionalQueryId(request.query.semesterId); const programId = optionalQueryId(request.query.programmeId ?? request.query.programId); const courseId = optionalQueryId(request.query.courseId); const status = optionalQueryString(request.query.status); const rawLimit = Number(request.query.limit ?? 50); const rawOffset = Number(request.query.offset ?? 0); const limit = Number.isFinite(rawLimit) ? Math.min(Math.max(Math.trunc(rawLimit), 1), 200) : 50; const offset = Number.isFinite(rawOffset) ? Math.max(Math.trunc(rawOffset), 0) : 0;
-  const conditions = ['1 = 1']; const replacements: Record<string, number | string> = { limit, offset };
+  const query = parseListQuery(request, {
+    sortFields: ['semesterStartDate', 'courseCode', 'sectionCode', 'capacity', 'status'],
+    defaultSort: [['semesterStartDate', 'DESC'], ['courseCode', 'ASC'], ['sectionCode', 'ASC']],
+    filters: z.object({
+      semesterId: idSchema.optional(),
+      programId: idSchema.optional(),
+      programmeId: idSchema.optional(),
+      courseId: idSchema.optional(),
+      status: z.enum(['OPEN', 'CLOSED', 'CANCELLED']).optional(),
+    }).strict(),
+  });
+  const { semesterId, courseId, status } = query.filters;
+  const programId = query.filters.programId ?? query.filters.programmeId;
+  const conditions = ['1 = 1']; const replacements: Record<string, number | string> = { limit: query.pageSize, offset: query.offset };
   if (semesterId) { conditions.push('co.semester_id = :semesterId'); replacements.semesterId = semesterId; }
   if (programId) { conditions.push('co.program_id = :programId'); replacements.programId = programId; }
   if (courseId) { conditions.push('co.course_id = :courseId'); replacements.courseId = courseId; }
   if (status) { conditions.push('cos.status = :sectionStatus'); replacements.sectionStatus = status; }
+  if (query.q) { conditions.push('(cos.section_code LIKE :searchTerm OR cos.section_name LIKE :searchTerm OR c.code LIKE :searchTerm OR c.name LIKE :searchTerm)'); replacements.searchTerm = `%${query.q}%`; }
   const where = conditions.join(' AND ');
   const base = `FROM course_offering_sections cos JOIN course_offerings co ON co.id = cos.offering_id JOIN semesters sem ON sem.id = co.semester_id JOIN courses c ON c.id = co.course_id LEFT JOIN section_instructors si ON si.section_id = cos.id AND si.status IN ('PLANNED','CONFIRMED') LEFT JOIN hr_employees he ON he.id = si.employee_id LEFT JOIN academic_timetable_slots ats ON ats.section_instructor_id = si.id AND ats.status <> 'CANCELLED' LEFT JOIN academic_rooms ar ON ar.id = ats.room_id LEFT JOIN student_course_registrations scr ON scr.section_id = cos.id AND scr.status IN ('REGISTERED','COMPLETED') WHERE ${where}`;
+  const sortColumns: Record<string, string> = { semesterStartDate: 'sem.start_date', courseCode: 'c.code', sectionCode: 'cos.section_code', capacity: 'cos.capacity', status: 'cos.status' };
+  const orderBy = query.order.map(([field, direction]) => `${sortColumns[field]} ${direction}`).join(', ');
   const [rows, countRows] = await Promise.all([
-    sequelize.query<Record<string, unknown>>(`SELECT cos.id, cos.offering_id AS offeringId, cos.section_code AS sectionCode, cos.section_name AS sectionName, cos.capacity, cos.enrolled_count AS enrolledCount, cos.status, co.semester_id AS semesterId, co.program_id AS programmeId, co.course_id AS courseId, c.code AS courseCode, c.name AS courseTitle, sem.code AS semesterCode, COUNT(DISTINCT scr.id) AS enrolled_count_live, MAX(he.id) AS instructorId, MAX(he.employee_number) AS instructorEmployeeNumber, MAX(he.full_name) AS instructorName, MAX(ar.id) AS roomId, MAX(ar.code) AS roomCode ${base} GROUP BY cos.id, co.id, sem.id, c.id ORDER BY sem.start_date DESC, c.code, cos.section_code LIMIT :limit OFFSET :offset`, { replacements, type: QueryTypes.SELECT }),
+    sequelize.query<Record<string, unknown>>(`SELECT cos.id, cos.offering_id AS offeringId, cos.section_code AS sectionCode, cos.section_name AS sectionName, cos.capacity, cos.enrolled_count AS enrolledCount, cos.status, co.semester_id AS semesterId, co.program_id AS programmeId, co.course_id AS courseId, c.code AS courseCode, c.name AS courseTitle, sem.code AS semesterCode, COUNT(DISTINCT scr.id) AS enrolled_count_live, MAX(he.id) AS instructorId, MAX(he.employee_number) AS instructorEmployeeNumber, MAX(he.full_name) AS instructorName, MAX(ar.id) AS roomId, MAX(ar.code) AS roomCode ${base} GROUP BY cos.id, co.id, sem.id, c.id ORDER BY ${orderBy} LIMIT :limit OFFSET :offset`, { replacements, type: QueryTypes.SELECT }),
     sequelize.query<{ total: number }>(`SELECT COUNT(DISTINCT cos.id) AS total ${base}`, { replacements, type: QueryTypes.SELECT }),
   ]);
-  ok(response, 'Course offering sections retrieved', rows.map((row) => ({ ...row, enrolledCount: Number(row.enrolled_count_live ?? row.enrolledCount ?? 0), instructor: row.instructorId ? { id: Number(row.instructorId), employeeNumber: row.instructorEmployeeNumber, fullName: row.instructorName } : null, room: row.roomId ? { id: Number(row.roomId), code: row.roomCode } : null })), { total: Number(countRows[0]?.total ?? 0), limit, offset });
+  ok(response, 'Course offering sections retrieved', rows.map((row) => ({ ...row, enrolledCount: Number(row.enrolled_count_live ?? row.enrolledCount ?? 0), instructor: row.instructorId ? { id: Number(row.instructorId), employeeNumber: row.instructorEmployeeNumber, fullName: row.instructorName } : null, room: row.roomId ? { id: Number(row.roomId), code: row.roomCode } : null })), { meta: listMeta(query, Number(countRows[0]?.total ?? 0)) });
 }
 export async function getOffering(request: Request, response: Response): Promise<void> { const row = await CourseOffering.findByPk(paramId(request), { include }); if (!row) return notFound(response, 'Course offering not found'); ok(response, 'Course offering retrieved', row); }
 export async function createOffering(request: Request, response: Response): Promise<void> {

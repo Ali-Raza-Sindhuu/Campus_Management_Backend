@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { Op } from 'sequelize';
 import { Course, CourseCategory, CourseCorequisite, CourseEquivalency, CoursePrerequisite, CurriculumCourse, CurriculumSemester, CurriculumVersion, Department } from '../models/index.js';
 import { updateWithVersion } from '../lib/concurrency.js';
+import { listBooleanFilter, listMeta, parseListQuery } from '../lib/listQuery.js';
 
 const idSchema = z.coerce.number().int().positive();
 const categorySchema = z.object({ code: z.string().trim().min(1).max(40), name: z.string().trim().min(2).max(120), description: z.string().trim().max(5000).nullable().optional(), isActive: z.boolean().optional() }).strict();
@@ -37,7 +38,23 @@ const requestId = (request: Request): number | undefined => { const parsed = idS
 const categoryInclude = { model: CourseCategory, as: 'category', required: false };
 const departmentInclude = { model: Department, as: 'department', required: false };
 
-export async function adminCourseCategories(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Course categories retrieved', data: await CourseCategory.findAll({ order: [['name', 'ASC']] }) }); }
+export async function adminCourseCategories(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'createdAt'],
+    defaultSort: [['name', 'ASC']],
+    filters: z.object({ isActive: listBooleanFilter.optional() }).strict(),
+  });
+  const result = await CourseCategory.findAndCountAll({
+    where: {
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [{ code: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }, { description: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+  });
+  response.json({ success: true, message: 'Course categories retrieved', data: result.rows, meta: listMeta(query, result.count) });
+}
 export async function createCourseCategory(request: Request, response: Response): Promise<void> { const parsed = categorySchema.safeParse(request.body); if (!parsed.success) return invalid(response, 'Invalid course category details', parsed.error.issues); if (await CourseCategory.findOne({ where: { code: parsed.data.code } })) return conflict(response, 'Course category code already exists'); const row = await CourseCategory.create({ ...parsed.data, createdBy: actor(request), updatedBy: actor(request) }); response.status(201).json({ success: true, message: 'Course category created', data: row }); }
 export async function updateCourseCategory(request: Request, response: Response): Promise<void> {
   const row = await CourseCategory.findByPk(requestId(request));
@@ -50,7 +67,30 @@ export async function updateCourseCategory(request: Request, response: Response)
   response.json({ success: true, message: 'Course category updated', data: row });
 }
 
-export async function adminCourses(request: Request, response: Response): Promise<void> { const limit = Math.min(200, Math.max(1, Number(request.query.limit ?? 50))); const offset = Math.max(0, Number(request.query.offset ?? 0)); const q = typeof request.query.q === 'string' ? request.query.q.trim() : ''; const departmentId = request.query.departmentId ? Number(request.query.departmentId) : undefined; const status = typeof request.query.status === 'string' ? request.query.status : undefined; const where = { ...(q ? { [Op.or]: [{ code: { [Op.like]: `%${q}%` } }, { name: { [Op.like]: `%${q}%` } }] } : {}), ...(departmentId ? { departmentId } : {}), ...(status ? { status } : {}) }; const result = await Course.findAndCountAll({ where, include: [categoryInclude, departmentInclude], order: [['code', 'ASC']], limit, offset }); response.json({ success: true, message: 'Courses retrieved', data: result.rows, meta: { total: result.count, limit, offset } }); }
+export async function adminCourses(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'creditHours', 'courseType', 'status', 'createdAt'],
+    defaultSort: [['code', 'ASC']],
+    filters: z.object({
+      departmentId: idSchema.optional(),
+      categoryId: idSchema.optional(),
+      status: z.enum(['ACTIVE', 'INACTIVE']).optional(),
+      isActive: listBooleanFilter.optional(),
+    }).strict(),
+  });
+  const result = await Course.findAndCountAll({
+    where: {
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [{ code: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    include: [categoryInclude, departmentInclude],
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
+  });
+  response.json({ success: true, message: 'Courses retrieved', data: result.rows, meta: listMeta(query, result.count) });
+}
 export async function getCourse(request: Request, response: Response): Promise<void> { const course = await Course.findByPk(requestId(request), { include: [categoryInclude, departmentInclude, { model: CoursePrerequisite, as: 'prerequisites', include: [{ model: Course, as: 'prerequisiteCourse' }] }, { model: CourseCorequisite, as: 'corequisites', include: [{ model: Course, as: 'corequisiteCourse' }] }, { model: CourseEquivalency, as: 'equivalencies', include: [{ model: Course, as: 'equivalentCourse' }] }] }); if (!course) return missing(response, 'Course not found'); response.json({ success: true, message: 'Course retrieved', data: course }); }
 async function validateReferences(categoryId: number | null | undefined, departmentId: number | null | undefined): Promise<string | null> { if (categoryId != null && !(await CourseCategory.findOne({ where: { id: categoryId, isActive: true } }))) return 'Course category not found or inactive'; if (departmentId != null && !(await Department.findOne({ where: { id: departmentId, isActive: true } }))) return 'Department not found or inactive'; return null; }
 export async function createCourse(request: Request, response: Response): Promise<void> { const parsed = courseSchema.safeParse(request.body); if (!parsed.success) return invalid(response, 'Invalid course details', parsed.error.issues); if (await Course.findOne({ where: { code: parsed.data.code } })) return conflict(response, 'Course code already exists'); const referenceError = await validateReferences(parsed.data.categoryId, parsed.data.departmentId); if (referenceError) return invalid(response, referenceError); const isCreditBearing = parsed.data.isCreditBearing ?? true; const shape: CreditShape = { creditHours: parsed.data.creditHours, theoryCreditHours: parsed.data.theoryCreditHours ?? (parsed.data.practicalCreditHours === undefined ? parsed.data.creditHours : parsed.data.creditHours - parsed.data.practicalCreditHours), practicalCreditHours: parsed.data.practicalCreditHours ?? 0, isCreditBearing, courseType: parsed.data.courseType ?? 'THEORY' }; const creditError = creditProblem(shape); if (creditError) return invalid(response, creditError); const row = await Course.create({ ...parsed.data, theoryCreditHours: shape.theoryCreditHours, practicalCreditHours: shape.practicalCreditHours, isCreditBearing, createdBy: actor(request), updatedBy: actor(request) }); response.status(201).json({ success: true, message: 'Course created', data: row }); }

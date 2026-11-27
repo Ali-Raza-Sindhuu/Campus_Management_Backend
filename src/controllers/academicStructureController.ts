@@ -5,6 +5,7 @@ import { AcademicUnit, AcademicYear, AdmissionSession, Course, Curriculum, Curri
 import { CourseOffering, ProgrammeCohort, ProgrammeCohortSection, ProgrammePathway, ProgrammeStructureRule } from '../models/academicStructure.js';
 import { StudentAdmissionRecord } from '../models/admissionManagement.js';
 import { actorId, conflict, dateOnly, fail, idSchema, notFound, nullableUint, ok, optionalQueryId, optionalQueryString, paramId, pickKnown } from '../lib/apiHelpers.js';
+import { listMeta, parseListQuery } from '../lib/listQuery.js';
 
 /* ------------------------------------------------------------------ structure rules */
 const ruleInput = z.object({
@@ -148,8 +149,29 @@ async function cohortProblem(data: z.infer<typeof cohortInput>): Promise<string 
 }
 const cohortInclude = [{ model: Program, as: 'program', attributes: ['id', 'code', 'name'] }, { model: CurriculumVersion, as: 'curriculumVersion', attributes: ['id', 'versionNumber', 'name', 'status'] }, { model: Semester, as: 'entrySemester', required: false }, { model: AdmissionSession, as: 'admissionSession', required: false, attributes: ['id', 'name', 'sessionType'] }];
 export async function listCohorts(request: Request, response: Response): Promise<void> {
-  const programId = optionalQueryId(request.query.programId); const entrySemesterId = optionalQueryId(request.query.entrySemesterId); const status = optionalQueryString(request.query.status);
-  ok(response, 'Programme cohorts retrieved', await ProgrammeCohort.findAll({ where: { ...(programId ? { programId } : {}), ...(entrySemesterId ? { entrySemesterId } : {}), ...(status ? { status } : {}) }, include: cohortInclude, order: [['code', 'ASC']] }));
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'status', 'startDate', 'endDate', 'createdAt'],
+    defaultSort: [['code', 'ASC']],
+    filters: z.object({
+      programId: idSchema.optional(),
+      entrySemesterId: idSchema.optional(),
+      admissionSessionId: idSchema.optional(),
+      curriculumVersionId: idSchema.optional(),
+      status: z.enum(['PLANNED', 'ACTIVE', 'COMPLETED', 'CANCELLED']).optional(),
+    }).strict(),
+  });
+  const result = await ProgrammeCohort.findAndCountAll({
+    where: {
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [{ code: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }, { notes: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    include: cohortInclude,
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
+  });
+  ok(response, 'Programme cohorts retrieved', result.rows, { meta: listMeta(query, result.count) });
 }
 export async function getCohort(request: Request, response: Response): Promise<void> {
   const row = await ProgrammeCohort.findByPk(paramId(request), { include: cohortInclude }); if (!row) return notFound(response, 'Programme cohort not found'); ok(response, 'Programme cohort retrieved', row);
@@ -175,16 +197,31 @@ export async function updateCohort(request: Request, response: Response): Promis
 /* ------------------------------------------------------------------ cohort sections used by admission handover and academic operations */
 const cohortSectionInput = z.object({ sectionCode: z.string().trim().min(1).max(20), sectionName: z.string().trim().min(2).max(120), capacity: z.coerce.number().int().positive().max(100000), status: z.enum(['OPEN', 'CLOSED', 'CANCELLED']).optional() }).strict();
 const sectionRows = async (cohortId: number, request: Request) => {
-  const status = optionalQueryString(request.query.status);
-  const rows = await ProgrammeCohortSection.findAll({ where: { cohortId, ...(status ? { status } : {}) }, order: [['sectionCode', 'ASC']] });
-  const counts = await StudentAdmissionRecord.findAll({ attributes: ['sectionId'], where: { cohortId, status: { [Op.ne]: 'WITHDRAWN' } } });
+  const query = parseListQuery(request, {
+    sortFields: ['sectionCode', 'sectionName', 'capacity', 'status'],
+    defaultSort: [['sectionCode', 'ASC']],
+    filters: z.object({ status: z.enum(['OPEN', 'CLOSED', 'CANCELLED']).optional() }).strict(),
+  });
+  const result = await ProgrammeCohortSection.findAndCountAll({
+    where: {
+      cohortId,
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [{ sectionCode: { [Op.like]: `%${query.q}%` } }, { sectionName: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+  });
+  const rows = result.rows;
+  const counts = rows.length ? await StudentAdmissionRecord.findAll({ attributes: ['sectionId'], where: { cohortId, sectionId: { [Op.in]: rows.map((row) => row.id) }, status: { [Op.ne]: 'WITHDRAWN' } } }) : [];
   const countMap = new Map<number, number>();
   for (const row of counts) { const id = Number(row.get('sectionId')); if (id) countMap.set(id, (countMap.get(id) ?? 0) + 1); }
-  return rows.map((row) => ({ ...row.toJSON(), currentEnrollment: countMap.get(row.id) ?? 0 }));
+  return { rows: rows.map((row) => ({ ...row.toJSON(), currentEnrollment: countMap.get(row.id) ?? 0 })), meta: listMeta(query, result.count) };
 };
 export async function listCohortSections(request: Request, response: Response): Promise<void> {
   const cohortId = Number(request.params.cohortId); if (!Number.isSafeInteger(cohortId) || cohortId <= 0) return fail(response, 'Invalid cohort id'); if (!(await ProgrammeCohort.findByPk(cohortId))) return notFound(response, 'Programme cohort not found');
-  ok(response, 'Cohort sections retrieved', await sectionRows(cohortId, request));
+  const result = await sectionRows(cohortId, request);
+  ok(response, 'Cohort sections retrieved', result.rows, { meta: result.meta });
 }
 export async function getCohortSection(request: Request, response: Response): Promise<void> {
   const row = await ProgrammeCohortSection.findByPk(paramId(request)); if (!row) return notFound(response, 'Cohort section not found');

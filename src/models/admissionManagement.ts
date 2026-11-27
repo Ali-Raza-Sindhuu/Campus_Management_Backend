@@ -203,15 +203,15 @@ export const AdmissionLetter = define('AdmissionLetter', 'admission_letters', {
 
 /* ------------------------------------------------------------------ student id and admission records */
 export const StudentIdFormat = define('StudentIdFormat', 'student_id_formats', {
-  id: A.id, code: A.str(40, false), name: A.str(150, false), template: A.str(160, false), sequenceScope: A.en(['GLOBAL', 'YEAR', 'SESSION', 'PROGRAM_SESSION', 'PROGRAM_YEAR'], false, 'PROGRAM_SESSION'), sequenceStart: A.uint(false, 1),
+  id: A.id, code: A.str(40, false), name: A.str(150, false), identifierType: A.en(['STUDENT_ID', 'ROLL_NUMBER'], false, 'STUDENT_ID'), template: A.str(160, false), sequenceScope: A.en(['GLOBAL', 'YEAR', 'SESSION', 'PROGRAM_SESSION', 'PROGRAM_YEAR'], false, 'PROGRAM_SESSION'), sequenceStart: A.uint(false, 1),
   appliesToAwardLevels: A.json('appliesToAwardLevels'), effectiveFrom: A.date(false), effectiveUntil: A.date(), status: A.en(['DRAFT', 'PUBLISHED', 'ARCHIVED'], false, 'DRAFT'), createdBy: A.uint(),
 });
 export const StudentIdSequence = define('StudentIdSequence', 'student_id_sequences', { id: A.id, formatId: A.uint(false), scopeKey: A.str(120, false), lastValue: A.uint(false, 0) });
 export const StudentIdRegistry = define('StudentIdRegistry', 'student_id_registry', {
-  id: A.id, studentNumber: A.str(60, false), formatId: A.uint(), scopeKey: A.str(120), sequenceValue: A.uint(), userId: A.uint(), applicationId: A.uint(), programId: A.uint(), status: A.en(['ASSIGNED', 'VOID'], false, 'ASSIGNED'), voidReason: A.str(500), issuedBy: A.uint(), issuedAt: A.dt(false),
+  id: A.id, studentNumber: A.str(60, false), identifierType: A.en(['STUDENT_ID', 'ROLL_NUMBER'], false, 'STUDENT_ID'), formatId: A.uint(), scopeKey: A.str(120), sequenceValue: A.uint(), userId: A.uint(), applicationId: A.uint(), programId: A.uint(), status: A.en(['ASSIGNED', 'VOID'], false, 'ASSIGNED'), voidReason: A.str(500), issuedBy: A.uint(), issuedAt: A.dt(false),
 });
 export const StudentAdmissionRecord = define('StudentAdmissionRecord', 'student_admission_records', {
-  id: A.id, studentUserId: A.uint(false), applicationId: A.uint(false), enrollmentId: A.uint(), studentNumber: A.str(60, false), programId: A.uint(false), departmentId: A.uint(), degreeId: A.uint(), curriculumVersionId: A.uint(), cohortId: A.uint(),
+  id: A.id, studentUserId: A.uint(false), applicationId: A.uint(false), enrollmentId: A.uint(), studentNumber: A.str(60, false), rollNumber: A.str(60), programId: A.uint(false), departmentId: A.uint(), degreeId: A.uint(), curriculumVersionId: A.uint(), cohortId: A.uint(),
   admissionSessionId: A.uint(false), entrySemesterId: A.uint(), entrySemesterNumber: A.uint(false, 1), applicantType: A.str(30, false), admissionCategory: A.str(40, false), quotaCode: A.str(40), feeAssessmentId: A.uint(),
   scholarshipAwardIds: A.json('scholarshipAwardIds'), sectionId: A.uint(), admissionDate: A.date(false), status: A.en(['ADMITTED', 'ACTIVE', 'WITHDRAWN', 'DEFERRED'], false, 'ADMITTED'),
 });

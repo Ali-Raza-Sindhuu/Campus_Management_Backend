@@ -102,6 +102,9 @@ const migrationNames = [
   '138-content-posts',
   '139-academic-backbone-integrity',
   '140-profile-course-grading-contracts',
+  '141-student-sis-relational-foundation',
+  '142-student-id-roll-number-formats',
+  '143-student-status-history-nullable-previous',
   '180-library',
   '181-library-unpaid-fine-threshold',
 ];

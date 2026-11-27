@@ -9,6 +9,7 @@ import { checkCreditHourLoad } from './overloadEngine.js';
 import { evaluateProgrammeCompletion, type ProgrammeCompletionResult } from './completionEngine.js';
 import { evaluateSemesterProgression } from './progressionEngine.js';
 import { audit } from '../admission/auditLog.js';
+import { getStudentStatus } from '../studentStatus.js';
 
 export class RegistrationError extends Error {
   constructor(
@@ -53,22 +54,16 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
     if (!student || !student.isActive) {
       throw new RegistrationError(404, 'Student user not found or inactive');
     }
+    const status = await getStudentStatus(input.studentUserId, transaction);
+    if (status !== 'ACTIVE') {
+      throw new RegistrationError(409, status ? `Student status ${status} does not allow course registration` : 'Student status has not been established');
+    }
 
     // Check admission record and active cohort
     const admissionRecord = await StudentAdmissionRecord.findOne({
       where: { studentUserId: input.studentUserId },
       transaction,
     });
-
-    if (admissionRecord) {
-      const recStatus = String(admissionRecord.get('status') ?? '');
-      if (recStatus === 'WITHDRAWN') {
-        throw new RegistrationError(400, 'Student is withdrawn from the university and cannot register for courses.');
-      }
-      if (recStatus === 'DEFERRED') {
-        throw new RegistrationError(400, 'Student admission is currently deferred and cannot register for courses.');
-      }
-    }
 
     // Cohort check: must be active
     const cohortId = admissionRecord?.get('cohortId') as number | undefined;

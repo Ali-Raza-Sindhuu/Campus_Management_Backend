@@ -40,6 +40,14 @@ export async function holdSeat(input: { applicationId: number; offeringId: numbe
   if (!offering) throw new Error('Programme offering not found');
   const existing = await AdmissionSeatAllocation.findOne({ where: { applicationId: input.applicationId }, transaction, lock: transaction.LOCK.UPDATE });
   if (existing && existing.status !== 'RELEASED' && existing.programAdmissionSessionId === input.offeringId) { if (input.offerId) await existing.update({ sourceOfferId: input.offerId }, { transaction }); return existing; }
+  if (input.quotaCode !== OPEN_QUOTA) {
+    const quotaRow = await ProgramSeatQuota.findOne({
+      where: { programAdmissionSessionId: input.offeringId, quotaCode: input.quotaCode },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!quotaRow) throw new Error(`Admission category ${input.quotaCode} is not configured for this offering`);
+  }
   const availability = await seatAvailability(input.offeringId, transaction);
   let quotaCode = input.quotaCode;
   let quota = quotaCode === OPEN_QUOTA ? availability.open : availability.quotas.find((item) => item.quotaCode === quotaCode);

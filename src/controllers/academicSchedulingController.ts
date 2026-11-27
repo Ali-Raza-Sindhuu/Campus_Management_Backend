@@ -3,6 +3,7 @@ import { Op, QueryTypes, type Transaction } from 'sequelize';
 import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
 import { actorId, conflict, fail, idSchema, notFound, ok, paramId } from '../lib/apiHelpers.js';
+import { listMeta, parseListQuery } from '../lib/listQuery.js';
 import { AcademicRoom, AcademicTimetableSlot, InstitutionProfile } from '../models/academicScheduling.js';
 import { audit } from '../services/admission/auditLog.js';
 import { findTimetableConflict, type TimetableConflict } from '../services/academic/timetablePolicy.js';
@@ -88,22 +89,30 @@ export async function updateInstitutionProfile(request: Request, response: Respo
 }
 
 export async function listAcademicRooms(request: Request, response: Response): Promise<void> {
-  const parsed = z.object({
-    status: z.enum(['AVAILABLE', 'UNDER_MAINTENANCE', 'INACTIVE']).optional(),
-    q: z.string().trim().max(100).optional(),
-  }).safeParse(request.query);
-  if (!parsed.success) return fail(response, 'Invalid room filters', parsed.error.issues);
-  const where = {
-    ...(parsed.data.status ? { status: parsed.data.status } : {}),
-    ...(parsed.data.q ? { [Op.or]: [
-      { code: { [Op.like]: `%${parsed.data.q}%` } },
-      { name: { [Op.like]: `%${parsed.data.q}%` } },
-      { block: { [Op.like]: `%${parsed.data.q}%` } },
-      { type: { [Op.like]: `%${parsed.data.q}%` } },
-    ] } : {}),
-  };
-  const rows = await AcademicRoom.findAll({ where, order: [['block', 'ASC'], ['code', 'ASC']] });
-  ok(response, 'Academic rooms retrieved', rows.map(roomData));
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'block', 'floor', 'type', 'capacity', 'status', 'createdAt'],
+    defaultSort: [['block', 'ASC'], ['code', 'ASC']],
+    filters: z.object({
+      status: z.enum(['AVAILABLE', 'UNDER_MAINTENANCE', 'INACTIVE']).optional(),
+      type: z.string().trim().min(1).max(80).optional(),
+      block: z.string().trim().min(1).max(120).optional(),
+    }).strict(),
+  });
+  const result = await AcademicRoom.findAndCountAll({
+    where: {
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [
+        { code: { [Op.like]: `%${query.q}%` } },
+        { name: { [Op.like]: `%${query.q}%` } },
+        { block: { [Op.like]: `%${query.q}%` } },
+        { type: { [Op.like]: `%${query.q}%` } },
+      ] } : {}),
+    },
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+  });
+  ok(response, 'Academic rooms retrieved', result.rows.map(roomData), { meta: listMeta(query, result.count) });
 }
 
 export async function createAcademicRoom(request: Request, response: Response): Promise<void> {
