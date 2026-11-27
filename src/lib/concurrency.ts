@@ -15,9 +15,11 @@ export async function withTransaction<T>(fn: (transaction: Transaction) => Promi
 }
 
 export async function nextValue(name: string, scope = 'GLOBAL', transaction?: Transaction): Promise<number> {
-  const [inserted] = await sequelize.query(`INSERT IGNORE INTO sequences (name, scope, current_value, updated_at) VALUES (:name, :scope, 0, NOW())`, { replacements: { name, scope }, type: QueryTypes.INSERT, transaction });
-  void inserted;
-  const rows = await sequelize.query<{ current_value: number }>('SELECT current_value FROM sequences WHERE name = :name AND scope = :scope FOR UPDATE', { replacements: { name, scope }, type: QueryTypes.SELECT, transaction });
+  let rows = await sequelize.query<{ current_value: number }>('SELECT current_value FROM sequences WHERE name = :name AND scope = :scope FOR UPDATE', { replacements: { name, scope }, type: QueryTypes.SELECT, transaction });
+  if (rows.length === 0) {
+    await sequelize.query(`INSERT IGNORE INTO sequences (name, scope, current_value, updated_at) VALUES (:name, :scope, 0, NOW())`, { replacements: { name, scope }, type: QueryTypes.INSERT, transaction });
+    rows = await sequelize.query<{ current_value: number }>('SELECT current_value FROM sequences WHERE name = :name AND scope = :scope FOR UPDATE', { replacements: { name, scope }, type: QueryTypes.SELECT, transaction });
+  }
   const value = Number(rows[0]?.current_value ?? 0) + 1;
   await sequelize.query('UPDATE sequences SET current_value = :value, updated_at = NOW() WHERE name = :name AND scope = :scope', { replacements: { value, name, scope }, type: QueryTypes.UPDATE, transaction });
   return value;

@@ -44,7 +44,10 @@ export const config = {
     directory: process.env.UPLOAD_DIRECTORY ?? 'storage/private/admissions',
     maxFileSize: Number(process.env.MAX_FILE_SIZE ?? 5 * 1024 * 1024),
   },
-  payment: { provider: process.env.PAYMENT_PROVIDER ?? 'none' },
+  payment: {
+    provider: process.env.PAYMENT_PROVIDER ?? 'none',
+    sandboxSecret: process.env.PAYMENT_SANDBOX_SECRET ?? 'dev-sandbox-secret-change-me',
+  },
   email: {
     host: process.env.SMTP_HOST ?? '',
     port: Number(process.env.SMTP_PORT ?? 587),

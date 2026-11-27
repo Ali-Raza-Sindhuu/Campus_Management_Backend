@@ -1,6 +1,7 @@
 import { QueryTypes, type Model, type ModelStatic, type Transaction } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { claimJob, updateWithVersion, withTransaction } from '../../lib/concurrency.js';
+import { postCharge } from '../finance/ledgerService.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
 import {
   LibraryCategory,
@@ -539,11 +540,32 @@ export async function returnLoan(loanId: number): Promise<Row> {
     const targetFine = Math.min(Number(due?.overdue_days ?? 0) * Number(settings.fine_per_day), Number(settings.fine_cap));
     const adjustment = Math.max(0, Number((targetFine - Number(loan.fine_amount)).toFixed(2)));
     if (adjustment > 0) {
-      await sequelize.query(
+      const [fineId] = await sequelize.query(
         `INSERT INTO library_fines (loan_id,member_id,amount,reason,status,ledger_entry_id,accrual_date,created_at,updated_at)
          VALUES (:loanId,:memberId,:amount,'RETURN_OVERDUE_ADJUSTMENT','UNPAID',NULL,NULL,NOW(),NOW())`,
         { replacements: { loanId, memberId: loan.member_id, amount: adjustment }, type: QueryTypes.INSERT, transaction },
       );
+      const member = await selectOne<{ member_type: string; student_id: number | null }>(
+        'SELECT member_type, student_id FROM library_members WHERE id=:memberId',
+        { memberId: loan.member_id },
+        transaction,
+      );
+      if (member?.member_type === 'STUDENT' && member.student_id) {
+        const entry = await postCharge({
+          studentUserId: Number(member.student_id),
+          entryType: 'FINE',
+          amount: adjustment,
+          referenceType: 'LIBRARY_FINE',
+          referenceId: fineId,
+          description: `Library overdue adjustment (loan #${loanId})`,
+          idempotencyKey: `library-fine:${fineId}`,
+          transaction,
+        });
+        await sequelize.query(
+          "UPDATE library_fines SET ledger_entry_id=:entryId, status='POSTED', updated_at=NOW() WHERE id=:fineId",
+          { replacements: { entryId: entry.id, fineId }, type: QueryTypes.UPDATE, transaction },
+        );
+      }
     }
     await sequelize.query(
       "UPDATE library_loans SET status='RETURNED',returned_at=NOW(),active_key=NULL,fine_amount=:fineAmount,version=version+1,updated_at=NOW() WHERE id=:loanId",
@@ -750,11 +772,32 @@ export async function accrueDailyFines(periodKey?: string): Promise<{ claimed: b
         transaction,
       );
       if (existing) continue;
-      await sequelize.query(
+      const [fineId] = await sequelize.query(
         `INSERT INTO library_fines (loan_id,member_id,amount,reason,status,ledger_entry_id,accrual_date,created_at,updated_at)
          VALUES (:loanId,:memberId,:amount,'DAILY_OVERDUE_ACCRUAL','UNPAID',NULL,:accrualDate,NOW(),NOW())`,
         { replacements: { loanId: loan.id, memberId: loan.member_id, amount, accrualDate: day.day }, type: QueryTypes.INSERT, transaction },
       );
+      const member = await selectOne<{ member_type: string; student_id: number | null }>(
+        'SELECT member_type, student_id FROM library_members WHERE id=:memberId',
+        { memberId: loan.member_id },
+        transaction,
+      );
+      if (member?.member_type === 'STUDENT' && member.student_id) {
+        const entry = await postCharge({
+          studentUserId: Number(member.student_id),
+          entryType: 'FINE',
+          amount,
+          referenceType: 'LIBRARY_FINE',
+          referenceId: fineId,
+          description: `Library daily overdue accrual (${day.day}, loan #${loan.id})`,
+          idempotencyKey: `library-fine:${fineId}`,
+          transaction,
+        });
+        await sequelize.query(
+          "UPDATE library_fines SET ledger_entry_id=:entryId, status='POSTED', updated_at=NOW() WHERE id=:fineId",
+          { replacements: { entryId: entry.id, fineId }, type: QueryTypes.UPDATE, transaction },
+        );
+      }
       await sequelize.query(
         'UPDATE library_loans SET fine_amount=:fineAmount,version=version+1,updated_at=NOW() WHERE id=:loanId',
         { replacements: { fineAmount: Number(loan.fine_amount) + amount, loanId: loan.id }, type: QueryTypes.UPDATE, transaction },

@@ -71,6 +71,8 @@ import { up as addStudentRollNumberFormats } from './migrations/142-student-id-r
 import { up as allowNullPreviousStudentStatus } from './migrations/143-student-status-history-nullable-previous.js';
 import { up as createLibrary } from './migrations/180-library.js';
 import { up as addLibraryUnpaidFineThreshold } from './migrations/181-library-unpaid-fine-threshold.js';
+import { up as createStudentFinanceCore } from './migrations/200-student-finance-core.js';
+import { up as createFinanceRolesPermissions } from './migrations/201-finance-roles-permissions.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -145,6 +147,8 @@ const migrations = [
   { name: '143-student-status-history-nullable-previous', run: allowNullPreviousStudentStatus },
   { name: '180-library', run: createLibrary },
   { name: '181-library-unpaid-fine-threshold', run: addLibraryUnpaidFineThreshold },
+  { name: '200-student-finance-core', run: createStudentFinanceCore },
+  { name: '201-finance-roles-permissions', run: createFinanceRolesPermissions },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

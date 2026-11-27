@@ -108,6 +108,8 @@ const migrationNames = [
   '144-hr-integrity-constraints',
   '180-library',
   '181-library-unpaid-fine-threshold',
+  '200-student-finance-core',
+  '201-finance-roles-permissions',
 ];
 
 try {

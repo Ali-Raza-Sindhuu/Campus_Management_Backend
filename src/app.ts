@@ -27,6 +27,7 @@ import { HrError } from './services/hr/hrErrors.js';
 import contentRoutes from './routes/contentRoutes.js';
 import { idempotency } from './middlewares/idempotency.js';
 import libraryRoutes from './routes/library/libraryRoutes.js';
+import financeRoutes from './routes/finance/financeRoutes.js';
 
 const app = express();
 
@@ -105,6 +106,7 @@ app.use('/api/v1', courseRegistrationRoutes);
 app.use('/api/v1', studentAcademicRoutes);
 app.use('/api/v1', libraryRoutes);
 app.use('/api/v1', studentSISRoutes);
+app.use('/api/v1', financeRoutes);
 
 app.use('/api', hrRoutes);
 app.use('/api', teacherRoutes);
@@ -122,6 +124,7 @@ app.use('/api', courseRegistrationRoutes);
 app.use('/api', studentAcademicRoutes);
 app.use('/api', libraryRoutes);
 app.use('/api', studentSISRoutes);
+app.use('/api', financeRoutes);
 
 app.use((_request, response) => {
   response.status(404).json({ success: false, message: 'Route not found' });

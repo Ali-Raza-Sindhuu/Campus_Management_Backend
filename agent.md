@@ -39,7 +39,7 @@ Strict TypeScript, ESM imports with `.js`, Zod request validation, Sequelize tra
 | Public departments, programmes, calendar, fees, scholarships and careers | Existing endpoints; publication audit |
 | Public news/events/FAQ content | Day 1 implementation |
 | Notifications and email outbox | Existing; outbox standard |
-| Finance | Existing integration surface; Day 4 fine sink |
+| Finance | Day 4 implementation (student ledger, assessments, challans, sandbox gateway, bank CSV import, fines, waivers, refunds, clearance) |
 | Library | Day 3 implementation; student borrowing blocked until SIS status is integrated |
 | LMS, facilities and reports | Existing integration surfaces; later completion |
 
@@ -80,6 +80,7 @@ Migrations 118, 119 and 120 have duplicate numeric prefixes by design. The runne
 | Public content | admin, audit | public website | Day 1 |
 
 | Academic backbone | admissions, HR, SIS/registration | admission windows, registration, timetable, exams, results | Day 2 hardening |
+| Student Finance | Admission (fee structures, challans, credits), SIS (student status), Academic (`FEE_PAYMENT` windows), Library (`postCharge` hook) | Registration (`getFeeClearance`), Exams, Results, Transcripts, Hostel, Transport, Graduation | Day 4 implementation |
 
 Academic connection matrix: Academic feeds Admission (published programme/curriculum and admission windows), Registration (published offerings, section capacity/enrollment), Timetable (rooms, HR teaching assignments, cohorts), Exams (semester and exam windows), and Results (published grading versions and result-declaration windows).
 
@@ -305,3 +306,42 @@ Use isolated, disposable fixtures and remove them after each check; do not run t
 - Day 3 migration names: `141-student-sis-relational-foundation`, `142-student-id-roll-number-formats`, `143-student-status-history-nullable-previous`. No applied migration was edited or renamed.
 - The `admin_module_workspaces` physical table remains until confirmed empty; no drop migration was added.
 - Connection matrix: Admissions feeds SIS; SIS is the source for Registration and the planned Fees, Exams, Library, and Hostel integrations. Library/Hostel module completion remains scheduled for later days.
+
+## Day 4 — Student Finance delivery — 2026-11-27
+
+### Reused infrastructure and migrations
+- Reused `withTransaction`, `nextValue`, `claimJob`, `updateWithVersion`, central error classes, `idempotency` / `idempotencyKey`, `getStudentStatus` (student key = `users.id`), `queueAdmissionEmail`, and existing admission fee tables (`fee_heads`, `fee_structures`, `fee_structure_items`, `installment_plans`, `fee_sponsors`, `admission_fee_assessments`, `fee_challans`, `fee_challan_lines`, `fee_payments`, `fee_fine_policies`, `fee_fine_ledger`, `fee_adjustments`, `refund_policies`, `refund_requests`, `scholarship_*`, `applicant_fee_credits`) in `src/models/admissionManagement.ts`.
+- Migrations applied:
+  - `200-student-finance-core`: adds `student_finance_accounts`, `student_ledger_entries`, `finance_settings`, `payment_intents`, `bank_file_imports`, `bank_file_rows`, `ledger_reversal_requests`, and extends the existing admission fee tables for student-semester finance.
+  - `201-finance-roles-permissions`: adds `FINANCE_OFFICER` role and `finance.read`, `finance.manage`, `finance.approve`, `finance.settings` permissions.
+
+### Endpoints
+- Student self-service (`/api/v1/student/finance/*`, `STUDENT` role):
+  - `GET /student/finance/summary`
+  - `GET /student/finance/ledger`
+  - `GET /student/finance/challans`
+  - `GET /student/finance/challans/:id`
+  - `POST /student/finance/challans/:id/pay-sandbox`
+  - `GET /student/finance/clearance`
+- Sandbox webhook:
+  - `POST /api/v1/payments/sandbox/callback` (HMAC-SHA256 verified via `PAYMENT_SANDBOX_SECRET`)
+- Admin / Finance Officer (`/api/v1/admin/finance/*`, `finance.read` / `finance.manage` / `finance.approve` / `finance.settings`):
+  - Fee heads & structures: `GET/POST /fee-heads`, `PATCH /fee-heads/:id`, `GET/POST /fee-structures`, `PATCH /fee-structures/:id`, `GET/POST /fee-structures/:structureId/items`, `PATCH /fee-structure-items/:id`
+  - Assessments: `POST /assessments/generate`, `POST /assessments/bulk`
+  - Challans & payments: `GET /challans`, `POST /challans/:id/cancel`, `GET /payments`, `POST /payments/counter`, `POST /bank-files` (CSV upload)
+  - Late fines, waivers, refunds, reversals: `POST /jobs/late-fines`, `GET/POST /waivers`, `POST /waivers/:id/decide`, `GET/POST /refunds`, `POST /refunds/:id/decide`, `GET/POST /reversals`, `POST /reversals/:id/decide`
+  - Settings & reports: `GET/PUT /settings`, `GET /reports/{receivables,defaulters,collections,aging,scholarships,refunds,daily-cash}`
+
+### Verification checklist and race results (Day 4)
+- [x] `npm run build` passes cleanly (`tsc` exit 0).
+- [x] `npm run migrate:status` shows `200-student-finance-core` and `201-finance-roles-permissions` applied with zero mismatch.
+- [x] Server starts and `GET /api/v1/health` returns `healthy`.
+- [x] Race 1 — Same sandbox callback delivered twice concurrently: 1 `FeePayment`, 1 `StudentLedgerEntry`, challan `PAID` once.
+- [x] Race 2 — Same bank CSV file uploaded twice concurrently: 1 `BankFileImport` posted, 1 `FeePayment`, 1 `StudentLedgerEntry`.
+- [x] Race 3 — Payment arrives while challan is being cancelled: mutually exclusive outcome (`CANCELLED` with 0 payments, or `PAID` with 1 payment).
+- [x] Race 4 — Two simultaneous full payments on one challan (counter + gateway): challan `PAID` (`amountPaid == amountDue`), second payment recorded as excess credit in ledger.
+- [x] Race 5 — Daily late-fine job started twice for same `periodKey`: `claimJob` grants once, 1 `FeeFineLedger` entry.
+- [x] Race 6 — Scholarship applied twice for same student and semester via `generateStudentSemesterAssessment`: 1 assessment, 1 `FeeAdjustment`, 1 `SCHOLARSHIP` ledger entry.
+- [x] Race 7 — Requester approving own waiver refused (`ForbiddenError`); two concurrent approvers apply waiver once.
+- [x] Race 8 — 20 parallel `generateChallanReference` calls: 20 unique references, 0 duplicates (`nextValue` `SELECT ... FOR UPDATE` first to prevent InnoDB S->X lock-upgrade deadlocks).
+- [x] Race 9 — `getStudentBalance` equals `SUM(amount)` across `student_ledger_entries`.

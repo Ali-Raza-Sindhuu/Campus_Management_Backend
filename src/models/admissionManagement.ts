@@ -86,17 +86,18 @@ export const AdmissionWaitlistEntry = define('AdmissionWaitlistEntry', 'admissio
 /* ------------------------------------------------------------------ fees */
 export const FeeHead = define('FeeHead', 'fee_heads', {
   id: A.id, code: A.str(40, false), name: A.str(150, false), category: A.en(['ADMISSION', 'REGISTRATION', 'TUITION', 'SECURITY', 'LIBRARY', 'LAB', 'EXAM', 'TRANSPORT', 'HOSTEL', 'UTILITIES', 'INSURANCE', 'TAX', 'OTHER']),
-  refundClass: A.en(['NON_REFUNDABLE', 'REFUNDABLE_ON_CLEARANCE', 'SCHEDULE', 'PRO_RATA', 'FULL_BEFORE_CLASSES'], false, 'SCHEDULE'), isScholarshipEligible: A.bool(false), displayOrder: A.uint(false, 100), isActive: A.bool(true),
+  refundClass: A.en(['NON_REFUNDABLE', 'REFUNDABLE_ON_CLEARANCE', 'SCHEDULE', 'PRO_RATA', 'FULL_BEFORE_CLASSES'], false, 'SCHEDULE'), isScholarshipEligible: A.bool(false), displayOrder: A.uint(false, 100), isActive: A.bool(true), version: A.uint(false, 0),
 });
 export const ExchangeRate = define('ExchangeRate', 'exchange_rates', { id: A.id, currency: A.cur(), rateToPkr: A.dec('rateToPkr', 14, 4, false), effectiveFrom: A.date(false), source: A.str(120), createdBy: A.uint() });
 export const FeeStructure = define('FeeStructure', 'fee_structures', {
-  id: A.id, code: A.str(60, false), name: A.str(180, false), programId: A.uint(false), admissionSessionId: A.uint(), academicYearId: A.uint(), feeGroup: A.en(['DOMESTIC', 'OVERSEAS_PAKISTANI', 'INTERNATIONAL'], false, 'DOMESTIC'),
+  id: A.id, code: A.str(60, false), name: A.str(180, false), programId: A.uint(false), admissionSessionId: A.uint(), academicYearId: A.uint(), semesterNumber: A.uint(), feeGroup: A.en(['DOMESTIC', 'OVERSEAS_PAKISTANI', 'INTERNATIONAL'], false, 'DOMESTIC'),
   currency: A.cur(), effectiveFrom: A.date(false), effectiveUntil: A.date(), status: A.en(['DRAFT', 'PUBLISHED', 'ARCHIVED'], false, 'DRAFT'), firstSemesterCreditHours: A.uint(),
   enrollmentPaymentRule: A.en(['NONE', 'FIRST_CHALLAN', 'PERCENT_OF_NET'], false, 'FIRST_CHALLAN'), enrollmentPaymentPercent: pct('enrollmentPaymentPercent'),
-  lateFeePerDay: money('lateFeePerDay', false, 0), lateFeeCap: money('lateFeeCap'), graceDays: A.uint(false, 0), notes: A.text(), createdBy: A.uint(), updatedBy: A.uint(),
+  lateFeePerDay: money('lateFeePerDay', false, 0), lateFeeCap: money('lateFeeCap'), graceDays: A.uint(false, 0), notes: A.text(), version: A.uint(false, 0), createdBy: A.uint(), updatedBy: A.uint(),
 });
 export const FeeStructureItem = define('FeeStructureItem', 'fee_structure_items', {
-  id: A.id, feeStructureId: A.uint(false), feeHeadId: A.uint(false), basis: A.en(['FIXED', 'PER_CREDIT_HOUR', 'PERCENT_OF_TUITION'], false, 'FIXED'), amount: money('amount', false),
+  id: A.id, feeStructureId: A.uint(false), feeHeadId: A.uint(false), basis: A.en(['FIXED', 'PER_CREDIT_HOUR', 'PER_COURSE', 'PERCENT_OF_TUITION'], false, 'FIXED'), amount: money('amount', false),
+  semesterNumber: A.uint(), internationalAmount: money('internationalAmount'), version: A.uint(false, 0),
   appliesTo: A.en(['ADMISSION_STAGE', 'FIRST_SEMESTER', 'EVERY_SEMESTER', 'SUMMER_SEMESTER', 'ONE_TIME'], false, 'FIRST_SEMESTER'), isOptional: A.bool(false), displayOrder: A.uint(false, 100),
 });
 export const InstallmentPlan = define('InstallmentPlan', 'installment_plans', {
@@ -107,19 +108,19 @@ export const FeeSponsor = define('FeeSponsor', 'fee_sponsors', {
   id: A.id, code: A.str(40, false), name: A.str(180, false), sponsorType: A.en(['GOVERNMENT', 'HEC', 'NGO', 'CORPORATE', 'EMBASSY', 'INDIVIDUAL', 'UNIVERSITY_ENDOWMENT']), contactName: A.str(150), email: A.str(190), phone: A.str(30), isActive: A.bool(true),
 });
 export const FeeAssessment = define('FeeAssessment', 'admission_fee_assessments', {
-  id: A.id, applicationId: A.uint(false), version: A.uint(false, 1), status: A.en(['DRAFT', 'ISSUED', 'SUPERSEDED', 'CANCELLED'], false, 'DRAFT'), feeStructureId: A.uint(false),
+  id: A.id, applicationId: A.uint(), studentUserId: A.uint(), semesterId: A.uint(), version: A.uint(false, 1), status: A.en(['DRAFT', 'ISSUED', 'SUPERSEDED', 'CANCELLED'], false, 'DRAFT'), feeStructureId: A.uint(false),
   feeGroup: A.en(['DOMESTIC', 'OVERSEAS_PAKISTANI', 'INTERNATIONAL']), currency: A.cur(), exchangeRate: A.dec('exchangeRate', 14, 4), creditHoursAssumed: A.uint(),
-  grossAmount: money('grossAmount', false, 0), adjustmentTotal: money('adjustmentTotal', false, 0), netAmount: money('netAmount', false, 0), installmentPlanId: A.uint(), issuedBy: A.uint(), issuedAt: A.dt(), notes: A.text(),
+  grossAmount: money('grossAmount', false, 0), adjustmentTotal: money('adjustmentTotal', false, 0), sponsorShareTotal: money('sponsorShareTotal', false, 0), scholarshipTotal: money('scholarshipTotal', false, 0), netAmount: money('netAmount', false, 0), installmentPlanId: A.uint(), issuedBy: A.uint(), issuedAt: A.dt(), notes: A.text(),
 });
 export const FeeAssessmentLine = define('FeeAssessmentLine', 'admission_fee_assessment_lines', {
-  id: A.id, assessmentId: A.uint(false), feeHeadId: A.uint(false), description: A.str(255, false), basis: A.en(['FIXED', 'PER_CREDIT_HOUR', 'PERCENT_OF_TUITION']),
+  id: A.id, assessmentId: A.uint(false), feeHeadId: A.uint(false), description: A.str(255, false), basis: A.en(['FIXED', 'PER_CREDIT_HOUR', 'PER_COURSE', 'PERCENT_OF_TUITION']),
   quantity: A.dec('quantity', 10, 2, false, 1), unitAmount: money('unitAmount', false), grossAmount: money('grossAmount', false), adjustmentAmount: money('adjustmentAmount', false, 0), netAmount: money('netAmount', false),
   refundClass: A.str(30, false), scholarshipEligible: A.bool(false), isOptional: A.bool(false),
 });
 export const FeeChallan = define('FeeChallan', 'fee_challans', {
-  id: A.id, challanNumber: A.str(50, false), applicationId: A.uint(false), assessmentId: A.uint(false), challanType: A.en(['ENROLLMENT', 'INSTALLMENT', 'ADJUSTMENT', 'LATE_FEE', 'OTHER'], false, 'ENROLLMENT'), installmentNumber: A.uint(false, 1),
-  currency: A.cur(), amountDue: money('amountDue', false), amountPaid: money('amountPaid', false, 0), lateFeeAccrued: money('lateFeeAccrued', false, 0), dueDate: A.date(false),
-  status: A.en(['UNPAID', 'PENDING_VERIFICATION', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'CANCELLED', 'WAIVED', 'REFUNDED'], false, 'UNPAID'), issuedAt: A.dt(false), cancelledReason: A.str(500),
+  id: A.id, challanNumber: A.str(50, false), challanReference: A.str(60), openPeriodKey: A.str(120), applicationId: A.uint(), studentUserId: A.uint(), semesterId: A.uint(), assessmentId: A.uint(false), challanType: A.en(['ENROLLMENT', 'INSTALLMENT', 'ADJUSTMENT', 'LATE_FEE', 'OTHER'], false, 'ENROLLMENT'), installmentNumber: A.uint(false, 1),
+  currency: A.cur(), amountDue: money('amountDue', false), amountPaid: money('amountPaid', false, 0), lateFeeAccrued: money('lateFeeAccrued', false, 0), dueDate: A.date(false), validUntil: A.date(),
+  status: A.en(['UNPAID', 'PARTIAL', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'CANCELLED', 'EXPIRED', 'PENDING_VERIFICATION', 'WAIVED', 'REFUNDED'], false, 'UNPAID'), issuedAt: A.dt(false), cancelledReason: A.str(500),
 });
 export const FeeChallanLine = define('FeeChallanLine', 'fee_challan_lines', { id: A.id, challanId: A.uint(false), assessmentLineId: A.uint(false), amount: money('amount', false) });
 export const ApplicantFeeCredit = define('ApplicantFeeCredit', 'applicant_fee_credits', {
@@ -127,10 +128,10 @@ export const ApplicantFeeCredit = define('ApplicantFeeCredit', 'applicant_fee_cr
   reason: A.en(['DEFERRAL', 'OVERPAYMENT', 'REFUND_TO_CREDIT', 'TRANSFER', 'ADJUSTMENT']), sourcePaymentId: A.uint(), status: A.en(['AVAILABLE', 'APPLIED', 'EXPIRED', 'CANCELLED'], false, 'AVAILABLE'), expiresAt: A.dt(), notes: A.str(500), createdBy: A.uint(),
 });
 export const FeePayment = define('FeePayment', 'fee_payments', {
-  id: A.id, receiptNumber: A.str(50, false), challanId: A.uint(false), applicationId: A.uint(false), amount: money('amount', false), currency: A.cur(), exchangeRate: A.dec('exchangeRate', 14, 4), amountPkr: money('amountPkr'),
+  id: A.id, receiptNumber: A.str(50, false), challanId: A.uint(false), applicationId: A.uint(), studentUserId: A.uint(), amount: money('amount', false), currency: A.cur(), exchangeRate: A.dec('exchangeRate', 14, 4), amountPkr: money('amountPkr'),
   method: A.en(['BANK_DEPOSIT', 'BANK_TRANSFER', 'WIRE_TRANSFER', 'ONLINE_GATEWAY', 'CASH_COUNTER', 'CHEQUE', 'PAY_ORDER', 'DEMAND_DRAFT', 'SPONSOR_PAYMENT', 'CREDIT_ADJUSTMENT']), channel: A.en(['ONLINE', 'OFFLINE'], false, 'OFFLINE'),
-  reference: A.str(120), bankName: A.str(120), instrumentNumber: A.str(60), instrumentDate: A.date(), depositDate: A.date(), receivedBy: A.uint(), sponsorId: A.uint(), creditId: A.uint(),
-  status: A.en(['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED', 'BOUNCED', 'REVERSED'], false, 'PENDING_VERIFICATION'), verifiedBy: A.uint(), verifiedAt: A.dt(), rejectionReason: A.str(500),
+  paymentChannel: A.str(30), reference: A.str(120), bankReference: A.str(120), bankName: A.str(120), instrumentNumber: A.str(60), instrumentDate: A.date(), paidAt: A.dt(), depositDate: A.date(), receivedBy: A.uint(), sponsorId: A.uint(), creditId: A.uint(),
+  status: A.en(['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED', 'BOUNCED', 'REVERSED'], false, 'PENDING_VERIFICATION'), verifiedBy: A.uint(), verifiedAt: A.dt(), rejectionReason: A.str(500), idempotencyKey: A.str(150), ledgerEntryId: A.uint(),
 });
 export const FeeFinePolicy = define('FeeFinePolicy', 'fee_fine_policies', {
   id: A.id, code: A.str(60, false), name: A.str(180, false), fineType: A.en(['FIXED', 'PERCENT'], false), frequency: A.en(['DAILY', 'WEEKLY', 'MONTHLY'], false),
@@ -138,8 +139,8 @@ export const FeeFinePolicy = define('FeeFinePolicy', 'fee_fine_policies', {
   effectiveFrom: A.date(false), effectiveUntil: A.date(), isActive: A.bool(false), createdBy: A.uint(), updatedBy: A.uint(),
 });
 export const FeeFineLedger = define('FeeFineLedger', 'fee_fine_ledger', {
-  id: A.id, challanId: A.uint(false), applicationId: A.uint(false), policyId: A.uint(false), periodStart: A.date(false), periodEnd: A.date(false),
-  overdueUnits: A.uint(false), baseAmount: money('baseAmount', false), rate: money('rate', false), fineAmount: money('fineAmount', false), source: A.en(['SCHEDULED', 'ON_DEMAND', 'REVERSAL'], false), createdBy: A.uint(),
+  id: A.id, challanId: A.uint(false), applicationId: A.uint(), studentUserId: A.uint(), policyId: A.uint(false), periodStart: A.date(false), periodEnd: A.date(false), accrualDate: A.date(),
+  overdueUnits: A.uint(false), baseAmount: money('baseAmount', false), rate: money('rate', false), fineAmount: money('fineAmount', false), source: A.en(['SCHEDULED', 'ON_DEMAND', 'REVERSAL'], false), ledgerEntryId: A.uint(), createdBy: A.uint(),
 });
 
 /* ------------------------------------------------------------------ scholarships and adjustments */
@@ -164,9 +165,9 @@ export const ScholarshipAward = define('ScholarshipAward', 'scholarship_awards',
   acceptedAt: A.dt(), awardLetterNumber: A.str(50), continuation: A.json('continuation'), fundingSource: A.str(20), sponsorId: A.uint(), revokedReason: A.str(500), revokedBy: A.uint(), createdBy: A.uint(),
 });
 export const FeeAdjustment = define('FeeAdjustment', 'fee_adjustments', {
-  id: A.id, applicationId: A.uint(false), assessmentId: A.uint(), adjustmentType: A.en(['SCHOLARSHIP', 'DISCOUNT', 'WAIVER', 'SURCHARGE', 'LATE_FEE_WAIVER', 'PROCESSING_FEE_WAIVER', 'CORRECTION', 'CREDIT_TRANSFER_REBATE']),
-  scholarshipAwardId: A.uint(), feeHeadId: A.uint(), calc: A.en(['PERCENT', 'FIXED'], false, 'PERCENT'), value: A.dec('value', 12, 2, false), computedAmount: money('computedAmount'), reason: A.text(false),
-  status: A.en(['REQUESTED', 'APPROVED', 'REJECTED', 'APPLIED', 'REVERSED', 'CANCELLED'], false, 'REQUESTED'), requestedBy: A.uint(), approvedBy: A.uint(), approvedAt: A.dt(), decisionNotes: A.text(), appliedAt: A.dt(), fundedBySponsorId: A.uint(),
+  id: A.id, applicationId: A.uint(), studentUserId: A.uint(), semesterId: A.uint(), assessmentId: A.uint(), adjustmentType: A.en(['SCHOLARSHIP', 'DISCOUNT', 'WAIVER', 'SURCHARGE', 'LATE_FEE_WAIVER', 'PROCESSING_FEE_WAIVER', 'CORRECTION', 'CREDIT_TRANSFER_REBATE']),
+  scholarshipAwardId: A.uint(), schemeId: A.uint(), feeHeadId: A.uint(), calc: A.en(['PERCENT', 'FIXED'], false, 'PERCENT'), value: A.dec('value', 12, 2, false), computedAmount: money('computedAmount'), reason: A.text(false),
+  status: A.en(['REQUESTED', 'APPROVED', 'REJECTED', 'APPLIED', 'REVERSED', 'CANCELLED'], false, 'REQUESTED'), requestedBy: A.uint(), approvedBy: A.uint(), approvedAt: A.dt(), decisionNotes: A.text(), appliedAt: A.dt(), fundedBySponsorId: A.uint(), idempotencyKey: A.str(150), ledgerEntryId: A.uint(),
 });
 
 /* ------------------------------------------------------------------ refunds, deferrals, transfers, letters */
@@ -180,8 +181,9 @@ export const AdmissionWithdrawal = define('AdmissionWithdrawal', 'admission_with
   requestedBy: A.uint(), requestedAt: A.dt(false), effectiveDate: A.date(false), status: A.en(['REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED'], false, 'REQUESTED'), decidedBy: A.uint(), decidedAt: A.dt(), decisionNotes: A.text(), refundRequestId: A.uint(),
 });
 export const RefundRequest = define('RefundRequest', 'refund_requests', {
-  id: A.id, refundNumber: A.str(50, false), applicationId: A.uint(false), withdrawalId: A.uint(), deferralId: A.uint(), policyId: A.uint(false), currency: A.cur(), grossPaid: money('grossPaid', false), refundableAmount: money('refundableAmount', false), retainedAmount: money('retainedAmount', false),
+  id: A.id, refundNumber: A.str(50, false), applicationId: A.uint(), studentUserId: A.uint(), semesterId: A.uint(), withdrawalId: A.uint(), deferralId: A.uint(), policyId: A.uint(false), currency: A.cur(), grossPaid: money('grossPaid', false), refundableAmount: money('refundableAmount', false), retainedAmount: money('retainedAmount', false),
   status: A.en(['CALCULATED', 'PENDING_APPROVAL', 'APPROVED', 'REJECTED', 'PAID', 'CANCELLED'], false, 'CALCULATED'), payoutMethod: A.en(['BANK_TRANSFER', 'CHEQUE', 'CASH', 'CREDIT_TO_DEFERRAL'], true), payoutAccountTitle: A.str(180), payoutAccountNumber: A.str(80), payoutReference: A.str(120),
+  reason: A.text(), ledgerEntryId: A.uint(), appliedAt: A.dt(), appliedBy: A.uint(),
   requestedBy: A.uint(), approvedBy: A.uint(), approvedAt: A.dt(), paidBy: A.uint(), paidAt: A.dt(), rejectionReason: A.str(500), calculation: A.json('calculation'),
 });
 export const RefundRequestLine = define('RefundRequestLine', 'refund_request_lines', { id: A.id, refundId: A.uint(false), feeHeadId: A.uint(), description: A.str(255, false), paidAmount: money('paidAmount', false), refundablePercent: pct('refundablePercent', false, 0), refundAmount: money('refundAmount', false, 0), retainedAmount: money('retainedAmount', false, 0), basis: A.str(200) });
