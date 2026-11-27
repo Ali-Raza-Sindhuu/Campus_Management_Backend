@@ -9,6 +9,7 @@ import {
   CourseEquivalency,
   CoursePrerequisite,
   CurriculumCourse,
+  CurriculumElectiveGroup,
   CurriculumSemester,
   Program,
   Semester,
