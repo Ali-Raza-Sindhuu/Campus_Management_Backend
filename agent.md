@@ -350,7 +350,9 @@ Use isolated, disposable fixtures and remove them after each check; do not run t
 
 - Backend and frontend production builds pass; migrations through 222 are applied. Backend health and readiness return 200.
 - Public route smoke check visited 22 routes; no HTTP 4xx/5xx responses or browser console errors were observed (React Router emitted informational future-flag warnings).
-- Public programmes, faculties, departments, degrees, calendar events, scholarships, admission sessions, and applicant admission options returned 200. Paginated public lists returned `{ page, pageSize, total }`; no currently published programme/session data is available.
-- An existing applicant account reached the application wizard and received the explicit no-published-sessions state without failed requests or console errors.
-- Assumption: programme/session records remain private until deliberately published. No records were seeded or changed to manufacture public results.
-- Admin, student, teacher, HR, SIS, library, and concurrency flows were not browser-verified; authorized accounts and eligible records were unavailable.
+- Public content, programme, faculty, department, calendar, scholarship, and applicant-option pages showed live results or explicit empty states. Public lists returned `{ page, pageSize, total }`. A UI-created `ZZ-TEST` programme was published and its public detail correctly showed no published curriculum.
+- Invalid admin credentials showed a user-facing rejection; valid admin login succeeded. Super-admin access to access-control pages was verified after the frontend route-guard fix.
+- Created a `ZZ-TEST` access group and administrator account through the UI. Group permissions appear in navigation; authorized group API requests succeed, while ungranted user-list and group-create API requests return 403. The audit log records group creation, permission changes, and user creation.
+- An existing applicant reached the wizard's no-published-sessions state. No eligible public admission session is currently configured.
+- The test group, account, and programme are intentionally retained. No existing records were deleted or edited for this verification.
+- Assumption: programme/session records remain private until deliberately published. Academic workflow completion, applicant enrolment, student/teacher, HR, SIS, library, and concurrency flows remain unverified.
