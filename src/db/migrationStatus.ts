@@ -111,6 +111,8 @@ const migrationNames = [
   '200-student-finance-core',
   '201-finance-roles-permissions',
   '220-course-registration-and-attendance',
+  '221-scholarship-publication-visibility',
+  '222-program-publication-visibility',
 ];
 
 try {

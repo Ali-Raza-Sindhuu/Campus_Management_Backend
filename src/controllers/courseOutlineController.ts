@@ -21,6 +21,9 @@ export async function publicCourseOutline(request: Request, response: Response):
   const pathways = outline.pathways as { incoming: Array<Record<string, unknown>>; outgoing: Array<Record<string, unknown>> };
   const pick = (row: Record<string, unknown>) => ({ pathwayType: row.pathwayType, fromProgram: row.fromProgram ?? null, fromQualification: row.fromQualification, toProgram: row.toProgram ?? null, entrySemesterNumber: row.entrySemesterNumber, exitAfterSemesterNumber: row.exitAfterSemesterNumber, minimumCgpa: row.minimumCgpa, maximumTransferCreditHours: row.maximumTransferCreditHours });
   const record = outline.program as Record<string, unknown>;
+  if (record.isPublic !== true || record.isActive !== true || record.programmeStatus !== 'ACTIVE') {
+    return notFound(response, 'Programme not found');
+  }
   const department = record.department as Record<string, unknown> | null;
   const degree = record.degree as Record<string, unknown> | null;
   const academicUnit = department?.academicUnit as Record<string, unknown> | null;

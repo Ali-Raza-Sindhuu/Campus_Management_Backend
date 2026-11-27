@@ -11,14 +11,16 @@ import { ConflictError } from '../lib/errors.js';
 import { listMeta, parseListQuery } from '../lib/listQuery.js';
 import { updateWithVersion } from '../lib/concurrency.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
-import { CurriculumVersion, Program, Role, StudentGuardian, StudentProfile, StudentsUser, User } from '../models/index.js';
+import { AdmissionSession, CurriculumVersion, Program, Role, StudentGuardian, StudentProfile, StudentsUser, User } from '../models/index.js';
 import { StudentAdmissionRecord } from '../models/admissionManagement.js';
 import { ProgrammeCohort, ProgrammeCohortSection } from '../models/academicStructure.js';
+import { AdmissionEnrollment } from '../models/admissionWorkflow.js';
 import { StudentCourseRegistration } from '../models/studentRegistration.js';
 import { StudentMark } from '../models/studentAcademic.js';
 import { StudentCohortHistory, StudentDisciplineCase, StudentDocument, StudentEmergencyContact, StudentStatus, StudentStatusHistory } from '../models/studentSIS.js';
 import { audit } from '../services/admission/auditLog.js';
 import { getStudentStatus } from '../services/studentStatus.js';
+import { getStudentActivationSummary } from '../services/admission/activationSummary.js';
 
 const router = Router();
 const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
@@ -97,6 +99,34 @@ async function findStudent(userId: number) {
   return user && account ? { user, account } : null;
 }
 
+async function getStudentAcademicContext(userId: number) {
+  const record = await StudentAdmissionRecord.findOne({ where: { studentUserId: userId } });
+  if (!record) {
+    return { programme: null, cohort: null, section: null, curriculumVersion: null };
+  }
+  const [program, cohort, curriculumVersion, section, intake] = await Promise.all([
+    Program.findByPk(record.programId),
+    record.cohortId ? ProgrammeCohort.findByPk(record.cohortId) : null,
+    record.curriculumVersionId ? CurriculumVersion.findByPk(record.curriculumVersionId) : null,
+    record.sectionId && record.cohortId
+      ? ProgrammeCohortSection.findOne({ where: { id: record.sectionId, cohortId: record.cohortId } })
+      : null,
+    record.admissionSessionId ? AdmissionSession.findByPk(record.admissionSessionId) : null,
+  ]);
+  return {
+    programme: program ? { id: program.id, code: program.code, name: program.name } : null,
+    cohort: cohort
+      ? { id: cohort.id, name: cohort.name, intake: intake?.name ?? null }
+      : null,
+    section: section
+      ? { id: section.id, code: section.sectionCode, name: section.sectionName }
+      : null,
+    curriculumVersion: curriculumVersion
+      ? { id: curriculumVersion.id, versionNumber: curriculumVersion.versionNumber, status: curriculumVersion.status }
+      : null,
+  };
+}
+
 function studentListQuery(request: Request) {
   return parseListQuery(request, {
     sortFields: ['id', 'name', 'email', 'createdAt'],
@@ -154,12 +184,13 @@ router.get('/admin/students/:studentId/summary', ...admin, async (request, respo
   if (userId == null) return;
   const studentAccount = await findStudent(userId);
   if (!studentAccount) return fail(response, 404, 'Student not found');
-  const [profile, status, record, registrations, results] = await Promise.all([
+  const [profile, status, record, registrations, results, enrollment] = await Promise.all([
     StudentProfile.findOne({ where: { userId } }),
     getStudentStatus(userId),
     StudentAdmissionRecord.findOne({ where: { studentUserId: userId } }),
     StudentCourseRegistration.count({ where: { studentUserId: userId } }),
     StudentMark.count({ where: { studentUserId: userId, status: 'PUBLISHED' } }),
+    AdmissionEnrollment.findOne({ where: { studentUserId: userId } }),
   ]);
   const [program, cohort, curriculumVersion] = record ? await Promise.all([
     Program.findByPk(record.programId),
@@ -177,6 +208,7 @@ router.get('/admin/students/:studentId/summary', ...admin, async (request, respo
       program: program ? { id: program.id, code: program.code, name: program.name } : null,
       cohort: cohort ? { id: cohort.id, code: cohort.code, name: cohort.name } : null,
       curriculumVersion: curriculumVersion ? { id: curriculumVersion.id, versionNumber: curriculumVersion.versionNumber, name: curriculumVersion.name } : null,
+      activation: await getStudentActivationSummary(userId, enrollment?.id ?? null),
       counts: { registrations, results },
     },
   });
@@ -669,14 +701,15 @@ router.delete('/admin/students/:studentId/discipline-cases/:caseId', ...admin, a
 router.get('/student/me', ...student, async (request, response) => {
   const userId = actorId(request);
   if (!userId || !(await findStudent(userId))) return fail(response, 404, 'Student profile not found');
-  const [user, profile, status, guardians, emergencyContacts] = await Promise.all([
+  const [user, profile, status, guardians, emergencyContacts, academicContext] = await Promise.all([
     User.findByPk(userId, { attributes: ['id', 'name', 'email', 'phone', 'avatarUrl', 'version'] }),
     StudentProfile.findOne({ where: { userId } }),
     getStudentStatus(userId),
     StudentGuardian.findAll({ where: { studentUserId: userId } }),
     StudentEmergencyContact.findAll({ where: { studentUserId: userId }, order: [['isPrimary', 'DESC'], ['id', 'ASC']] }),
+    getStudentAcademicContext(userId),
   ]);
-  response.json({ success: true, message: 'Student self-service profile retrieved', data: { user, profile, status, guardians, emergencyContacts } });
+  response.json({ success: true, message: 'Student self-service profile retrieved', data: { user, profile, status, guardians, emergencyContacts, ...academicContext } });
 });
 
 router.patch('/student/me', ...student, async (request, response) => {

@@ -218,8 +218,8 @@ export async function applicationOptions(_request: Request, response: Response):
         model: ProgramAdmissionSession,
         as: 'programs',
         where: { isAvailable: true },
-        required: false,
-        include: [{ model: Program, as: 'program', where: { isActive: true } }],
+        required: true,
+        include: [{ model: Program, as: 'program', where: { isActive: true, isPublic: true, programmeStatus: 'ACTIVE' }, required: true }],
       },
     ],
     order: [['applicationStartDate', 'ASC']],
@@ -1719,6 +1719,7 @@ export async function adminApplications(request: Request, response: Response): P
     success: true,
     message: 'Admission applications retrieved',
     data: { items: result.rows, total: result.count, page, pageSize },
+    meta: { page, pageSize, total: result.count },
   });
 }
 

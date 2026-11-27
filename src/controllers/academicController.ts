@@ -127,6 +127,7 @@ const programSchema = z
     accreditationBody: z.string().trim().max(80).nullable().optional(),
     programmeStatus: z.enum(['PLANNED', 'ACTIVE', 'SUSPENDED', 'PHASED_OUT', 'CLOSED']).optional(),
     deliveryMode: z.enum(['ON_CAMPUS', 'ONLINE', 'HYBRID']).optional(),
+    isPublic: z.boolean().optional(),
     intakeTerms: z
       .array(z.enum(['FALL', 'SPRING', 'SUMMER']))
       .max(3)
@@ -253,59 +254,119 @@ const sessionSchema = z
     isActive: z.boolean(),
   })
   .strict();
-export async function publicDepartments(_request: Request, response: Response): Promise<void> {
+export async function publicDepartments(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'createdAt'],
+    defaultSort: [['name', 'ASC']],
+    filters: z.object({}).strict(),
+  });
+  const result = await Department.findAndCountAll({
+    where: { ...active, ...(query.q ? { [Op.or]: [{ code: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }, { description: { [Op.like]: `%${query.q}%` } }] } : {}) },
+    include: [
+      { model: AcademicUnit, as: 'academicUnit', required: false, where: active, attributes: ['id', 'code', 'name', 'shortName'] },
+      { model: Program, as: 'programs', required: true, attributes: ['id'], where: { ...active, isPublic: true, programmeStatus: 'ACTIVE' } },
+    ],
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
+  });
+  response.json({ success: true, message: 'Departments retrieved', data: result.rows, meta: listMeta(query, result.count) });
+}
+export async function publicFaculties(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'createdAt'],
+    defaultSort: [['name', 'ASC']],
+    filters: z.object({}).strict(),
+  });
+  const result = await AcademicUnit.findAndCountAll({
+    where: {
+      ...active,
+      unitType: 'FACULTY',
+      ...(query.q ? { [Op.or]: [{ code: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }, { shortName: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    include: [{
+      model: Department,
+      as: 'departments',
+      where: active,
+      required: true,
+      attributes: ['id'],
+      include: [{ model: Program, as: 'programs', where: { ...active, isPublic: true, programmeStatus: 'ACTIVE' }, required: true, attributes: ['id'] }],
+    }],
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
+  });
   response.json({
     success: true,
-    message: 'Departments retrieved',
-    data: await Department.findAll({
-      where: active,
-      include: [{ model: AcademicUnit, as: 'academicUnit', required: false, where: active }],
-      order: [['name', 'ASC']],
-    }),
+    message: 'Faculties retrieved',
+    data: result.rows.map((row) => ({
+      id: row.id,
+      code: row.code,
+      name: row.name,
+      shortName: row.shortName,
+      description: row.description,
+      departmentsCount: ((row.get('departments') as Array<{ id: number }> | undefined) ?? []).length,
+    })),
+    meta: listMeta(query, result.count),
   });
 }
-export async function publicFaculties(_request: Request, response: Response): Promise<void> {
-  const rows = await AcademicUnit.findAll({
-    where: { ...active, unitType: 'FACULTY' },
-    include: [{ model: Department, as: 'departments', where: active, required: false, attributes: ['id'] }],
-    order: [['name', 'ASC']],
+export async function publicDegrees(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['abbreviation', 'name', 'createdAt'],
+    defaultSort: [['name', 'ASC']],
+    filters: z.object({}).strict(),
   });
-  response.json({ success: true, message: 'Faculties retrieved', data: rows.map((row) => ({ id: row.id, code: row.code, name: row.name, shortName: row.shortName, description: row.description, departmentsCount: ((row.get('departments') as Array<{ id: number }> | undefined) ?? []).length })) });
+  const result = await Degree.findAndCountAll({
+    where: { ...active, ...(query.q ? { [Op.or]: [{ abbreviation: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }] } : {}) },
+    include: [
+      { model: DegreeType, as: 'degreeType', required: false, where: active, attributes: ['id', 'code', 'name', 'awardLevel'] },
+      { model: Program, as: 'programs', required: true, attributes: ['id'], where: { ...active, isPublic: true, programmeStatus: 'ACTIVE' } },
+    ],
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
+  });
+  response.json({ success: true, message: 'Degrees retrieved', data: result.rows, meta: listMeta(query, result.count) });
 }
-export async function publicDegrees(_request: Request, response: Response): Promise<void> {
-  response.json({
-    success: true,
-    message: 'Degrees retrieved',
-    data: await Degree.findAll({
-      where: active,
-      include: [{ model: DegreeType, as: 'degreeType', required: false, where: active }],
-      order: [['name', 'ASC']],
-    }),
+export async function publicPrograms(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'academicLevel', 'duration', 'createdAt'],
+    defaultSort: [['name', 'ASC']],
+    filters: z.object({}).strict(),
   });
-}
-export async function publicPrograms(_request: Request, response: Response): Promise<void> {
-  response.json({
-    success: true,
-    message: 'Programs retrieved',
-    data: await Program.findAll({
-      where: active,
-      include: [
-        {
-          model: Department,
-          as: 'department',
-          where: active,
-          include: [{ model: AcademicUnit, as: 'academicUnit', required: false, where: active }],
-        },
-        {
-          model: Degree,
-          as: 'degree',
-          where: active,
-          include: [{ model: DegreeType, as: 'degreeType', required: false, where: active }],
-        },
-      ],
-      order: [['name', 'ASC']],
-    }),
+  const result = await Program.findAndCountAll({
+    attributes: ['id', 'code', 'name', 'shortName', 'academicLevel', 'description', 'duration', 'durationValue', 'durationUnit', 'creditHours', 'totalSemesters', 'entryRequirement'],
+    where: {
+      ...active,
+      isPublic: true,
+      programmeStatus: 'ACTIVE',
+      ...(query.q ? { [Op.or]: [{ code: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }, { description: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    include: [
+      {
+        model: Department,
+        as: 'department',
+        attributes: ['id', 'code', 'name', 'shortName'],
+        where: active,
+        include: [{ model: AcademicUnit, as: 'academicUnit', required: false, where: active, attributes: ['id', 'code', 'name', 'shortName'] }],
+      },
+      {
+        model: Degree,
+        as: 'degree',
+        attributes: ['id', 'name', 'abbreviation', 'typicalDuration'],
+        where: active,
+        include: [{ model: DegreeType, as: 'degreeType', required: false, where: active, attributes: ['id', 'code', 'name', 'awardLevel'] }],
+      },
+    ],
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
   });
+  response.json({ success: true, message: 'Programs retrieved', data: result.rows, meta: listMeta(query, result.count) });
 }
 export async function publicSessions(_request: Request, response: Response): Promise<void> {
   response.json({
@@ -313,6 +374,14 @@ export async function publicSessions(_request: Request, response: Response): Pro
     message: 'Admission sessions retrieved',
     data: await AdmissionSession.findAll({
       where: { ...active, status: ['UPCOMING', 'OPEN'] },
+      include: [{
+        model: ProgramAdmissionSession,
+        as: 'programs',
+        where: { isAvailable: true },
+        required: true,
+        attributes: ['id'],
+        include: [{ model: Program, as: 'program', where: { ...active, isPublic: true, programmeStatus: 'ACTIVE' }, required: true, attributes: ['id'] }],
+      }],
       order: [['applicationStartDate', 'ASC']],
     }),
   });
@@ -324,7 +393,7 @@ export async function publicSessionPrograms(request: Request, response: Response
       {
         model: Program,
         as: 'program',
-        where: active,
+        where: { ...active, isPublic: true, programmeStatus: 'ACTIVE' },
         include: [
           { model: Department, as: 'department', where: active },
           { model: Degree, as: 'degree', where: active },
@@ -703,6 +772,7 @@ export async function adminPrograms(request: Request, response: Response): Promi
       degreeId: z.coerce.number().int().positive().optional(),
       programmeStatus: z.enum(['PLANNED', 'ACTIVE', 'SUSPENDED', 'PHASED_OUT', 'CLOSED']).optional(),
       isActive: listBooleanFilter.optional(),
+      isPublic: listBooleanFilter.optional(),
     }).strict(),
   });
   const result = await Program.findAndCountAll({
@@ -729,8 +799,22 @@ export async function adminPrograms(request: Request, response: Response): Promi
   });
   response.json({ success: true, message: 'Programs retrieved', data: result.rows, meta: listMeta(query, result.count) });
 }
-export async function adminSessions(_request: Request, response: Response): Promise<void> {
-  const sessions = await AdmissionSession.findAll({
+export async function adminSessions(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['name', 'academicYear', 'sessionType', 'status', 'applicationStartDate', 'applicationEndDate', 'createdAt'],
+    defaultSort: [['applicationStartDate', 'DESC']],
+    filters: z.object({
+      academicYearId: z.coerce.number().int().positive().optional(),
+      sessionType: z.enum(['SPRING', 'FALL', 'SUMMER', 'OTHER']).optional(),
+      status: z.enum(['DRAFT', 'UPCOMING', 'OPEN', 'CLOSED', 'ARCHIVED']).optional(),
+      isActive: listBooleanFilter.optional(),
+    }).strict(),
+  });
+  const result = await AdmissionSession.findAndCountAll({
+    where: {
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [{ name: { [Op.like]: `%${query.q}%` } }, { academicYear: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
     include: [
       {
         model: ProgramAdmissionSession,
@@ -748,9 +832,12 @@ export async function adminSessions(_request: Request, response: Response): Prom
         ],
       },
     ],
-    order: [['applicationStartDate', 'DESC']],
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
   });
-  response.json({ success: true, message: 'Admission sessions retrieved', data: sessions });
+  response.json({ success: true, message: 'Admission sessions retrieved', data: result.rows, meta: listMeta(query, result.count) });
 }
 export async function adminSessionPrograms(request: Request, response: Response): Promise<void> {
   const sessionId = Number(request.params.sessionId);
@@ -765,8 +852,20 @@ export async function adminSessionPrograms(request: Request, response: Response)
       .json({ success: false, message: 'Admission session not found', errors: [] });
     return;
   }
-  const offerings = await ProgramAdmissionSession.findAll({
-    where: { admissionSessionId: sessionId },
+  const query = parseListQuery(request, {
+    sortFields: ['id', 'programId', 'applicationFee', 'availableSeats', 'isAvailable'],
+    defaultSort: [['id', 'ASC']],
+    filters: z.object({
+      programId: z.coerce.number().int().positive().optional(),
+      isAvailable: listBooleanFilter.optional(),
+    }).strict(),
+  });
+  const offerings = await ProgramAdmissionSession.findAndCountAll({
+    where: {
+      admissionSessionId: sessionId,
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [{ '$program.code$': { [Op.like]: `%${query.q}%` } }, { '$program.name$': { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
     include: [
       {
         model: Program,
@@ -778,9 +877,12 @@ export async function adminSessionPrograms(request: Request, response: Response)
       },
       { model: CurriculumVersion, as: 'curriculumVersion' },
     ],
-    order: [['id', 'ASC']],
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
   });
-  response.json({ success: true, message: 'Session programmes retrieved', data: offerings });
+  response.json({ success: true, message: 'Session programmes retrieved', data: offerings.rows, meta: listMeta(query, offerings.count) });
 }
 export async function updateDepartment(request: Request, response: Response): Promise<void> {
   const row = await Department.findByPk(pathId(request));

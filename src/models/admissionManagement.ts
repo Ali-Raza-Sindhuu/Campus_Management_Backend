@@ -151,7 +151,7 @@ export const ScholarshipScheme = define('ScholarshipScheme', 'scholarship_scheme
   appliesToCategories: A.json('appliesToCategories'), applicantTypes: A.json('applicantTypes'), degreeAwardLevels: A.json('degreeAwardLevels'), programIds: A.json('programIds'), eligibility: A.json('eligibility'),
   requiresApplication: A.bool(true), autoAward: A.bool(false), durationType: A.en(['ONE_TIME', 'FIRST_SEMESTER', 'STANDARD_DURATION', 'ACADEMIC_YEAR_RENEWABLE'], false, 'STANDARD_DURATION'), durationSemesters: A.uint(), continuation: A.json('continuation'),
   isStackable: A.bool(false), exclusivityGroup: A.str(40), maxCombinedPercent: pct('maxCombinedPercent', false, 100), seatsPerScope: A.uint(), seatScope: A.en(['NONE', 'PER_PROGRAMME', 'PER_SESSION', 'PER_PROGRAMME_SESSION'], false, 'NONE'),
-  applicationStart: A.date(), applicationEnd: A.date(), approvalTiers: A.json('approvalTiers'), status: A.en(['DRAFT', 'ACTIVE', 'SUSPENDED', 'CLOSED'], false, 'DRAFT'), effectiveFrom: A.date(), effectiveUntil: A.date(), createdBy: A.uint(), updatedBy: A.uint(),
+  applicationStart: A.date(), applicationEnd: A.date(), approvalTiers: A.json('approvalTiers'), isPublic: A.bool(false), status: A.en(['DRAFT', 'ACTIVE', 'SUSPENDED', 'CLOSED'], false, 'DRAFT'), effectiveFrom: A.date(), effectiveUntil: A.date(), createdBy: A.uint(), updatedBy: A.uint(),
 });
 export const ScholarshipMeritBand = define('ScholarshipMeritBand', 'scholarship_merit_bands', { id: A.id, schemeId: A.uint(false), qualificationLevel: A.str(40), minPercentage: pct('minPercentage', false), maxPercentage: pct('maxPercentage', false, 100), awardPercent: pct('awardPercent', false) });
 export const ScholarshipApplication = define('ScholarshipApplication', 'scholarship_applications', {

@@ -74,6 +74,8 @@ import { up as addLibraryUnpaidFineThreshold } from './migrations/181-library-un
 import { up as createStudentFinanceCore } from './migrations/200-student-finance-core.js';
 import { up as createFinanceRolesPermissions } from './migrations/201-finance-roles-permissions.js';
 import { up as createCourseRegistrationAndAttendance } from './migrations/220-course-registration-and-attendance.js';
+import { up as addScholarshipPublicationVisibility } from './migrations/221-scholarship-publication-visibility.js';
+import { up as addProgramPublicationVisibility } from './migrations/222-program-publication-visibility.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -151,6 +153,8 @@ const migrations = [
   { name: '200-student-finance-core', run: createStudentFinanceCore },
   { name: '201-finance-roles-permissions', run: createFinanceRolesPermissions },
   { name: '220-course-registration-and-attendance', run: createCourseRegistrationAndAttendance },
+  { name: '221-scholarship-publication-visibility', run: addScholarshipPublicationVisibility },
+  { name: '222-program-publication-visibility', run: addProgramPublicationVisibility },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

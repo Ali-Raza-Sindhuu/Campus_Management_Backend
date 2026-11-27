@@ -156,7 +156,28 @@ async function validateEvent(data: z.infer<typeof eventSchema>): Promise<string 
 export async function createCalendarEvent(request: Request, response: Response): Promise<void> { const parsed = eventSchema.safeParse(request.body); if (!parsed.success) return fail(response, 'Invalid academic calendar event details', parsed.error.issues); const error = await validateEvent(parsed.data); if (error) return fail(response, error); const row = await AcademicCalendarEvent.create({ ...parsed.data, windowType: parsed.data.windowType ?? null, createdBy: adminId(request), updatedBy: adminId(request) }); response.status(201).json({ success: true, message: 'Academic calendar event created', data: row }); }
 export async function updateCalendarEvent(request: Request, response: Response): Promise<void> { const row = await AcademicCalendarEvent.findByPk(id(request)); if (!row) { response.status(404).json({ success: false, message: 'Academic calendar event not found', errors: [] }); return; } const parsed = eventSchema.partial().safeParse(request.body); if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0) return fail(response, 'Invalid academic calendar event details', parsed.success ? [] : parsed.error.issues); if (row.isPublished && ['academicYearId', 'semesterId', 'startsAt', 'endsAt'].some((field) => field in parsed.data)) return fail(response, 'Published event date and academic-period references cannot be changed'); const merged = { ...row.toJSON(), ...parsed.data } as z.infer<typeof eventSchema>; const error = await validateEvent(merged); if (error) return fail(response, error); await row.update({ ...parsed.data, updatedBy: adminId(request) }); response.json({ success: true, message: 'Academic calendar event updated', data: row }); }
 
-export async function publicCalendarEvents(_request: Request, response: Response): Promise<void> { response.json({ success: true, message: 'Published academic calendar events retrieved', data: await AcademicCalendarEvent.findAll({ where: { isPublished: true, visibility: ['PUBLIC', 'STUDENTS'], endsAt: { [Op.gte]: new Date() } }, include: eventInclude, order: [['startsAt', 'ASC']] }) }); }
+export async function publicCalendarEvents(request: Request, response: Response): Promise<void> {
+  const query = parseListQuery(request, {
+    sortFields: ['title', 'eventType', 'startsAt', 'endsAt', 'createdAt'],
+    defaultSort: [['startsAt', 'ASC']],
+    filters: z.object({ eventType: eventTypes.optional() }).strict(),
+  });
+  const result = await AcademicCalendarEvent.findAndCountAll({
+    where: {
+      isPublished: true,
+      visibility: ['PUBLIC', 'STUDENTS'],
+      endsAt: { [Op.gte]: new Date() },
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [{ title: { [Op.like]: `%${query.q}%` } }, { description: { [Op.like]: `%${query.q}%` } }, { eventType: { [Op.like]: `%${query.q}%` } }] } : {}),
+    },
+    include: eventInclude,
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+    distinct: true,
+  });
+  response.json({ success: true, message: 'Published academic calendar events retrieved', data: result.rows, meta: listMeta(query, result.count) });
+}
 
 export async function currentWindows(request: Request, response: Response): Promise<void> { const semesterId = Number(request.query.semesterId); if (!Number.isInteger(semesterId) || semesterId <= 0) return fail(response, 'semesterId is required'); try { response.json({ success: true, message: 'Current academic windows retrieved', data: await currentAcademicWindows(semesterId) }); } catch (error) { if (error instanceof Error && error.message === 'Semester not found') return fail(response, error.message, [], 404); throw error; } }
 

@@ -17,6 +17,7 @@ import { enrollmentPaymentStatus } from '../services/admission/feeService.js';
 import { config } from '../config/env.js';
 import { queueAdmissionEmail } from '../services/admissionEmailService.js';
 import { StudentActivationToken } from '../models/studentSIS.js';
+import { getStudentActivationSummary } from '../services/admission/activationSummary.js';
 
 const idParam = (request: Request, key: string): number => Number(request.params[key]);
 const actorId = (request: Request): number | null => request.authenticatedUser?.id ?? null;
@@ -195,7 +196,14 @@ export async function createEnrollmentRequest(request: Request, response: Respon
 }
 
 export async function listAdminEnrollments(_request: Request, response: Response): Promise<void> {
-  response.json({ success: true, message: 'Enrollment requests retrieved', data: await AdmissionEnrollment.findAll({ include: [{ model: AdmissionApplication, as: 'application' }, { model: StudentAccountProvisioningHistory, as: 'provisioningHistory' }], order: [['createdAt', 'DESC']] }) });
+  const enrollments = await AdmissionEnrollment.findAll({ include: [{ model: AdmissionApplication, as: 'application' }, { model: StudentAccountProvisioningHistory, as: 'provisioningHistory' }], order: [['createdAt', 'DESC']] });
+  const data = await Promise.all(enrollments.map(async (enrollment) => ({
+    ...enrollment.toJSON(),
+    activation: enrollment.studentUserId
+      ? await getStudentActivationSummary(enrollment.studentUserId, enrollment.id)
+      : { tokenIssued: false, tokenExpiresAt: null, emailStatus: 'NOT_CONFIGURED' as const, activatedAt: null },
+  })));
+  response.json({ success: true, message: 'Enrollment requests retrieved', data });
 }
 
 export async function getStudentEnrollment(request: Request, response: Response): Promise<void> {
@@ -215,9 +223,10 @@ export async function approveEnrollment(request: Request, response: Response): P
       if (['PENDING_ACTIVATION', 'PROVISIONED'].includes(enrollment.status) && enrollment.studentUserId) {
         const student = await StudentsUser.findOne({ where: { userId: enrollment.studentUserId }, transaction });
         const finalized = await StudentAdmissionRecord.findOne({ where: { enrollmentId: enrollment.id }, transaction });
+        const activation = await getStudentActivationSummary(enrollment.studentUserId, enrollment.id, transaction);
         await transaction.rollback();
         if (student && finalized) {
-          response.json({ success: true, message: 'Enrollment was already approved', data: { enrollment, studentNumber: student.studentNumber, rollNumber: student.rollNumber, universityEmail: student.universityEmail, admissionRecord: finalized } });
+          response.json({ success: true, message: 'Enrollment was already approved', data: { enrollment, studentNumber: student.studentNumber, rollNumber: student.rollNumber, universityEmail: student.universityEmail, admissionRecord: finalized, activation } });
           return;
         }
       } else {
@@ -260,8 +269,9 @@ export async function approveEnrollment(request: Request, response: Response): P
     await enrollment.update({ status: 'PENDING_ACTIVATION', studentUserId: user.id, enrollmentNumber, approvedBy: actorId(request), approvedAt: now, provisioningError: null }, { transaction });
     await StudentAccountProvisioningHistory.create({ enrollmentId: enrollment.id, event: 'ACCOUNT_PROVISIONED_PENDING_ACTIVATION', details: `Student number ${studentNumber}; roll number ${finalized.rollNumber}; university email ${universityEmail}; password stored as a hash`, changedBy: actorId(request), changedAt: now }, { transaction });
     await notifyApplication(application, `enrollment-approved:${enrollment.id}`, 'ENROLLMENT_APPROVED', 'Enrollment approved', 'Your student account is ready for activation.', transaction);
+    const activation = await getStudentActivationSummary(user.id, enrollment.id, transaction);
     await transaction.commit();
-    response.json({ success: true, message: 'Enrollment approved; student account activation details were queued for email delivery', data: { enrollment, studentNumber, rollNumber: finalized.rollNumber, universityEmail, admissionRecord: finalized.record } });
+    response.json({ success: true, message: 'Enrollment approved; student account activation details were queued for email delivery', data: { enrollment, studentNumber, rollNumber: finalized.rollNumber, universityEmail, admissionRecord: finalized.record, activation } });
   } catch (error) {
     await transaction.rollback();
     if (error instanceof GateError) { response.status(error.status).json({ success: false, message: error.message, errors: error.blockers }); return; }

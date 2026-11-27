@@ -345,3 +345,12 @@ Use isolated, disposable fixtures and remove them after each check; do not run t
 - [x] Race 7 — Requester approving own waiver refused (`ForbiddenError`); two concurrent approvers apply waiver once.
 - [x] Race 8 — 20 parallel `generateChallanReference` calls: 20 unique references, 0 duplicates (`nextValue` `SELECT ... FOR UPDATE` first to prevent InnoDB S->X lock-upgrade deadlocks).
 - [x] Race 9 — `getStudentBalance` equals `SUM(amount)` across `student_ledger_entries`.
+
+## Browser verification — 2026-11-27
+
+- Backend and frontend production builds pass; migrations through 222 are applied. Backend health and readiness return 200.
+- Public route smoke check visited 22 routes; no HTTP 4xx/5xx responses or browser console errors were observed (React Router emitted informational future-flag warnings).
+- Public programmes, faculties, departments, degrees, calendar events, scholarships, admission sessions, and applicant admission options returned 200. Paginated public lists returned `{ page, pageSize, total }`; no currently published programme/session data is available.
+- An existing applicant account reached the application wizard and received the explicit no-published-sessions state without failed requests or console errors.
+- Assumption: programme/session records remain private until deliberately published. No records were seeded or changed to manufacture public results.
+- Admin, student, teacher, HR, SIS, library, and concurrency flows were not browser-verified; authorized accounts and eligible records were unavailable.

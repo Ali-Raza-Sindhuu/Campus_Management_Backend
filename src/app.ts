@@ -94,6 +94,7 @@ app.use('/api/v1', hrRoutes);
 app.use('/api/v1', teacherRoutes);
 app.use('/api/v1', contentRoutes);
 app.use('/api/v1', accessControlRoutes);
+app.use('/api/v1', studentSISRoutes);
 app.use('/api/v1', authRoutes);
 app.use('/api/v1', academicRoutes);
 app.use('/api/v1', admissionConfigRoutes);
@@ -105,13 +106,13 @@ app.use('/api/v1', adminRoutes);
 app.use('/api/v1', courseRegistrationRoutes);
 app.use('/api/v1', studentAcademicRoutes);
 app.use('/api/v1', libraryRoutes);
-app.use('/api/v1', studentSISRoutes);
 app.use('/api/v1', financeRoutes);
 
 app.use('/api', hrRoutes);
 app.use('/api', teacherRoutes);
 app.use('/api', contentRoutes);
 app.use('/api', accessControlRoutes);
+app.use('/api', studentSISRoutes);
 app.use('/api', authRoutes);
 app.use('/api', academicRoutes);
 app.use('/api', admissionConfigRoutes);
@@ -123,7 +124,6 @@ app.use('/api', adminRoutes);
 app.use('/api', courseRegistrationRoutes);
 app.use('/api', studentAcademicRoutes);
 app.use('/api', libraryRoutes);
-app.use('/api', studentSISRoutes);
 app.use('/api', financeRoutes);
 
 app.use((_request, response) => {
