@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { Op } from 'sequelize';
 import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
-import { AcademicPolicy, AcademicPolicyVersion, Course, Curriculum, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, CurriculumVersion, GradingAssignment, GradingSystemVersion, Program } from '../models/index.js';
+import { AcademicPolicy, AcademicPolicyVersion, Course, Curriculum, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, CurriculumVersion, GradingAssignment, GradingSystemVersion, ProgrammeGradingAssignment, Program } from '../models/index.js';
 import { ProgrammeRequirement, ProgrammeRequirementCourse } from '../models/academicStructure.js';
 import { validateRequirementConfiguration, type RequirementDefinition } from '../services/programmeRequirements.js';
 import { evaluateVersionCompliance } from '../services/courseOutline.js';
@@ -79,10 +79,16 @@ async function validateScope(programId: number, versionId: number | undefined) {
   const curriculumCourseIds = new Set(semesters.flatMap((semester) => ((semester.get('courses') as CurriculumCourse[] | undefined) ?? []).map((course) => course.courseId)));
   const electiveGroupIds = new Set(semesters.flatMap((semester) => ((semester.get('electiveGroups') as CurriculumElectiveGroup[] | undefined) ?? []).map((group) => group.id)));
   const allCourseIds = new Set((await Course.findAll({ where: { id: [...new Set(definitions.flatMap((item) => item.courseIds ?? []))] }, attributes: ['id'] })).map((course) => course.id));
-  const gradingAssignments = await GradingAssignment.findAll({ where: { programId, [Op.or]: [{ curriculumVersionId: versionId ?? null }, { curriculumVersionId: null }] }, include: [{ model: GradingSystemVersion, as: 'gradingSystemVersion', where: { status: 'PUBLISHED' }, required: true }] });
+  const sessionValue = version?.get('effectiveAdmissionSessionId');
+  const admissionSessionId = sessionValue == null ? null : Number(sessionValue);
+  const assignmentScopes = admissionSessionId == null ? [{ admissionSessionId: null }] : [{ admissionSessionId }, { admissionSessionId: null }];
+  const [gradingAssignments, programmeGradingAssignments] = await Promise.all([
+    GradingAssignment.findAll({ where: { programId, [Op.or]: [{ curriculumVersionId: versionId ?? null }, { curriculumVersionId: null }] }, include: [{ model: GradingSystemVersion, as: 'gradingSystemVersion', where: { status: 'PUBLISHED' }, required: true }] }),
+    ProgrammeGradingAssignment.findAll({ where: { programId, endedAt: null, [Op.or]: assignmentScopes }, include: [{ model: GradingSystemVersion, as: 'gradingSystemVersion', where: { status: ['PUBLISHED', 'SUPERSEDED'] }, required: true }] }),
+  ]);
   const hasPublishedPolicy = (await AcademicPolicyVersion.count({ where: { status: 'PUBLISHED' }, include: [{ model: AcademicPolicy, as: 'policy', where: { category: 'GRADUATION', isActive: true } }] })) > 0;
   const compliance = versionId ? (await evaluateVersionCompliance(versionId))?.compliance : undefined;
-  const result = validateRequirementConfiguration(definitions, { courseIds: allCourseIds, curriculumCourseIds, electiveGroupIds, hasPublishedGradingVersion: gradingAssignments.length > 0, hasPublishedPolicy, curriculumStatus: version?.status, curriculumCredits: compliance?.totals.totalCredits, effectiveFrom: version?.effectiveFrom, effectiveUntil: version?.effectiveUntil });
+  const result = validateRequirementConfiguration(definitions, { courseIds: allCourseIds, curriculumCourseIds, electiveGroupIds, hasPublishedGradingVersion: gradingAssignments.length > 0 || programmeGradingAssignments.length > 0, hasPublishedPolicy, curriculumStatus: version?.status, curriculumCredits: compliance?.totals.totalCredits, effectiveFrom: version?.effectiveFrom, effectiveUntil: version?.effectiveUntil });
   return { requirements, result };
 }
 export async function validateRequirements(request: Request, response: Response): Promise<void> {

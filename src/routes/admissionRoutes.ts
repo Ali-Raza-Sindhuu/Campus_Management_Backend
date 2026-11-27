@@ -30,7 +30,7 @@ router.get('/student/offers', requireAdmissionAuth, listStudentOffers);
 router.post('/student/offers/:offerId/respond', requireAdmissionAuth, respondToOffer);
 router.post('/student/offers/:offerId/enrollment', requireAdmissionAuth, createEnrollmentRequest);
 router.get('/student/enrollment', requireAdmissionAuth, getStudentEnrollment);
-router.post('/student/enrollment/activate-account', requireAdmissionAuth, activateStudentAccount);
+router.post('/student/enrollment/activate-account', activateStudentAccount);
 router.get('/student/notifications', requireAdmissionAuth, listNotifications);
 router.post('/student/notifications/:id/read', requireAdmissionAuth, markNotificationRead);
 router.post('/student/notifications/read-all', requireAdmissionAuth, markAllNotificationsRead);

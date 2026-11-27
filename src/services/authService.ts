@@ -1,16 +1,16 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
-import { Op } from 'sequelize';
+import { Op, type Transaction } from 'sequelize';
 import { sequelize } from '../db/connection.js';
 import { AdmissionAccount, AdmissionAuthSession, AdministrationUser, AuthSession, Role, StudentProfile, StudentsUser, User } from '../models/index.js';
 import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
 
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const sessionId = (token: string) => createHash('sha256').update(token).digest('hex');
-export async function createSession(userId: number): Promise<string> {
+export async function createSession(userId: number, transaction?: Transaction): Promise<string> {
   const token = randomBytes(32).toString('hex');
-  await AuthSession.destroy({ where: { expiresAt: { [Op.lte]: new Date() } } });
-  await AuthSession.create({ id: sessionId(token), userId, expiresAt: new Date(Date.now() + sessionLifetimeMs) });
+  await AuthSession.destroy({ where: { expiresAt: { [Op.lte]: new Date() } }, transaction });
+  await AuthSession.create({ id: sessionId(token), userId, expiresAt: new Date(Date.now() + sessionLifetimeMs) }, { transaction });
   return token;
 }
 export async function removeSession(token: string | undefined): Promise<void> {

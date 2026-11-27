@@ -60,7 +60,14 @@ export interface OutlineOptions { versionId?: number; publishedOnly?: boolean }
 
 export async function buildCourseOutline(programId: number, options: OutlineOptions = {}): Promise<Record<string, unknown> | null> {
   const program = await Program.findByPk(programId, { include: [{ model: Department, as: 'department', include: [{ model: AcademicUnit, as: 'academicUnit', required: false }] }, { model: Degree, as: 'degree', include: [{ model: DegreeType, as: 'degreeType', required: false }] }] });
-  if (!program || (options.publishedOnly && (!program.isActive || program.programmeStatus === 'PLANNED' || program.programmeStatus === 'CLOSED'))) return null;
+  if (!program) return null;
+  if (options.publishedOnly) {
+    const department = program.get('department') as Department | null;
+    const degree = program.get('degree') as Degree | null;
+    const academicUnit = department?.get('academicUnit') as AcademicUnit | null | undefined;
+    const degreeType = degree?.get('degreeType') as DegreeType | null | undefined;
+    if (!program.isActive || program.programmeStatus !== 'ACTIVE' || !department?.isActive || !degree?.isActive || (academicUnit && !academicUnit.isActive) || (degreeType && !degreeType.isActive)) return null;
+  }
   const curricula = await Curriculum.findAll({ where: { programId, ...(options.publishedOnly ? { isActive: true } : {}) }, include: [{ model: CurriculumVersion, as: 'versions', where: options.publishedOnly ? { status: 'PUBLISHED' } : undefined, required: false }], order: [['name', 'ASC']] });
   const allVersions = curricula.flatMap((curriculum) => ((curriculum.get('versions') as CurriculumVersion[] | undefined) ?? []).map((version) => ({ curriculum, version })));
   const asOf = today();
@@ -69,8 +76,8 @@ export async function buildCourseOutline(programId: number, options: OutlineOpti
   if (!selected && !options.publishedOnly && !options.versionId) selected = [...allVersions].sort((a, b) => b.version.versionNumber - a.version.versionNumber)[0];
   const rule = await resolveStructureRule(program, selected?.version.effectiveFrom ?? asOf);
   const [incoming, outgoing] = await Promise.all([
-    ProgrammePathway.findAll({ where: { toProgramId: programId, isActive: true }, include: [{ model: Program, as: 'fromProgram', required: false, attributes: ['id', 'code', 'name'] }], order: [['pathwayType', 'ASC']] }),
-    ProgrammePathway.findAll({ where: { fromProgramId: programId, isActive: true }, include: [{ model: Program, as: 'toProgram', attributes: ['id', 'code', 'name'] }], order: [['pathwayType', 'ASC']] }),
+    ProgrammePathway.findAll({ where: { toProgramId: programId, isActive: true }, include: [{ model: Program, as: 'fromProgram', required: true, where: { isActive: true, programmeStatus: 'ACTIVE' }, attributes: ['id', 'code', 'name'] }], order: [['pathwayType', 'ASC']] }),
+    ProgrammePathway.findAll({ where: { fromProgramId: programId, isActive: true }, include: [{ model: Program, as: 'toProgram', required: true, where: { isActive: true, programmeStatus: 'ACTIVE' }, attributes: ['id', 'code', 'name'] }], order: [['pathwayType', 'ASC']] }),
   ]);
   const base = {
     program: program.toJSON(),

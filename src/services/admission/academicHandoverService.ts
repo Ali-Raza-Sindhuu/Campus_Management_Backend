@@ -4,6 +4,7 @@ import { AdmissionEnrollment } from '../../models/admissionWorkflow.js';
 import { ProgrammeCohort, ProgrammeCohortSection } from '../../models/academicStructure.js';
 import { StudentAdmissionRecord, type Row } from '../../models/admissionManagement.js';
 import { config } from '../../config/env.js';
+import { StudentCohortHistory } from '../../models/studentSIS.js';
 
 const sectionCode = (index: number): string => String.fromCharCode(65 + index);
 
@@ -40,7 +41,19 @@ export async function assignAcademicGrouping(input: { record: Row; enrollmentId:
     const code = sectionCode(index);
     section = await ProgrammeCohortSection.create({ cohortId: cohort.id, sectionCode: code, sectionName: `Section ${code}`, capacity: Math.min(capacity, intakeCapacity - assignedToCohort), status: 'OPEN' }, { transaction: input.transaction });
   }
+  const previousCohortId = input.record.get('cohortId') == null ? null : Number(input.record.get('cohortId'));
+  const previousSectionId = input.record.get('sectionId') == null ? null : Number(input.record.get('sectionId'));
   await input.record.update({ cohortId: cohort.id, sectionId: section.id }, { transaction: input.transaction });
+  await StudentCohortHistory.create({
+    studentUserId: Number(input.record.get('studentUserId')),
+    previousCohortId,
+    newCohortId: cohort.id,
+    previousSectionId,
+    newSectionId: section.id,
+    reason: previousCohortId === null ? 'Assigned on enrollment approval' : 'Academic grouping assignment updated',
+    changedBy: input.actorId,
+    changedAt: new Date(),
+  }, { transaction: input.transaction });
   await AdmissionEnrollment.update({ cohortId: cohort.id, sectionId: section.id }, { where: { id: input.enrollmentId }, transaction: input.transaction });
   return { cohort, section };
 }

@@ -18,13 +18,13 @@ const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
 const student = [requireAuth, requireRoles('STUDENT')];
 
 // Offerings browsing for registration
-router.get('/student/registration/offerings', requireAuth, browseOfferings);
+router.get('/student/registration/offerings', ...student, browseOfferings);
 router.get('/admin/registrations/offerings', ...admin, browseOfferings);
 
 // Student registration endpoints
 router.post('/student/registrations', ...student, studentRegisterCourse);
 router.get('/student/registrations', ...student, listStudentRegistrations);
-router.delete('/student/registrations/:id', requireAuth, dropCourse);
+router.delete('/student/registrations/:id', ...student, dropCourse);
 
 // Admin registration and override endpoints
 router.post('/admin/registrations', ...admin, adminRegisterCourse);

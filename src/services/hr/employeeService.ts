@@ -195,7 +195,7 @@ export async function changeEmployeeStatus(
     };
 
     // If changing to separated/retired/archived, clear cnic_active_key and deactivate login user
-    if (['SEPARATED', 'RETIRED', 'ARCHIVED'].includes(newStatus)) {
+    if (['SUSPENDED', 'NOTICE', 'SEPARATED', 'RETIRED', 'ARCHIVED'].includes(newStatus)) {
       updates.cnicActiveKey = null;
       if (employee.userId) {
         await sequelize.query('UPDATE users SET is_active = 0 WHERE id = :userId', {
@@ -208,6 +208,7 @@ export async function changeEmployeeStatus(
           type: QueryTypes.DELETE,
           transaction: t,
         });
+        await sequelize.query("UPDATE teachers_user SET account_status = 'INACTIVE' WHERE employee_id = :employeeId", { replacements: { employeeId }, type: QueryTypes.UPDATE, transaction: t });
       }
     } else if (newStatus === 'ACTIVE') {
       // Re-assert active key if CNIC exists
@@ -220,6 +221,7 @@ export async function changeEmployeeStatus(
           type: QueryTypes.UPDATE,
           transaction: t,
         });
+        await sequelize.query("UPDATE teachers_user SET account_status = 'ACTIVE' WHERE employee_id = :employeeId", { replacements: { employeeId }, type: QueryTypes.UPDATE, transaction: t });
       }
     }
 

@@ -39,7 +39,62 @@ router.patch('/admin/admissions/conditions/:id',...admin,async(req,res)=>{const 
 const country=z.string().regex(/^[A-Z]{2}$/,'Use an ISO 3166-1 alpha-2 country code');
 const internationalSchema=z.object({nationalityCountry:country,passportNumber:z.string().trim().min(3).max(40),passportIssueDate:dateOnly,passportExpiryDate:dateOnly,passportIssuingCountry:country,countryOfResidence:country,visaStatus:z.enum(['NOT_REQUIRED','NOT_STARTED','APPLIED','ISSUED','REFUSED','EXPIRED']).optional(),visaType:z.string().max(60).nullable().optional(),visaNumber:z.string().max(60).nullable().optional(),visaIssueDate:dateOnly.nullable().optional(),visaExpiryDate:dateOnly.nullable().optional(),embassyNocStatus:z.enum(['NOT_REQUIRED','PENDING','SUBMITTED','ISSUED','REJECTED']).optional(),hecNocStatus:z.enum(['NOT_REQUIRED','PENDING','SUBMITTED','ISSUED','REJECTED']).optional(),equivalenceStatus:z.enum(['NOT_REQUIRED','PENDING','SUBMITTED','VERIFIED','REJECTED']).optional(),equivalenceBody:z.enum(['NONE','IBCC','HEC']).optional(),equivalenceCertificateNumber:z.string().max(60).nullable().optional(),equivalenceDueDate:dateOnly.nullable().optional(),englishTestType:z.enum(['NONE','IELTS','TOEFL','DET','PTE','SAT_EBRW','MOI_LETTER','EXEMPT']).optional(),englishScore:z.number().min(0).max(100).nullable().optional(),englishTestDate:dateOnly.nullable().optional(),englishExemptionReason:z.string().max(255).nullable().optional(),standardizedTestType:z.string().max(30).nullable().optional(),standardizedTestScore:z.number().min(0).nullable().optional(),fundingSource:z.enum(['SELF','FAMILY','GOVERNMENT_SCHOLARSHIP','EMBASSY','EMPLOYER','OTHER']).optional(),sponsorName:z.string().max(180).nullable().optional(),medicalClearanceStatus:z.enum(['NOT_REQUIRED','PENDING','SUBMITTED','VERIFIED']).optional(),translationNotarised:z.boolean().optional(),undertakingSignedAt:z.string().datetime().nullable().optional(),arrivalDate:dateOnly.nullable().optional(),residencePermitExpiry:dateOnly.nullable().optional()}).strict();
 function validIntl(x:z.infer<typeof internationalSchema>,res:Response):boolean{if(x.passportExpiryDate<=x.passportIssueDate){bad(res,'Passport expiry date must follow issue date');return false;}if(x.visaIssueDate&&x.visaExpiryDate&&x.visaExpiryDate<x.visaIssueDate){bad(res,'Visa expiry must follow its issue date');return false;}return true;}
-async function saveInternational(req:Request,res:Response,appId:number, applicant:boolean){const x=parseBody(internationalSchema,req,res);if(!x||!validIntl(x,res))return;const app=applicant?await applicantOwn(req,appId):await AdmissionApplication.findByPk(appId);if(!app||app.applicantType!=='INTERNATIONAL')return notFound(res,'International application not found');const tx=await sequelize.transaction();try{const [row]=await InternationalApplicantDetails.findOrCreate({where:{applicationId:appId},defaults:{...x,applicationId:appId},transaction:tx,lock:tx.LOCK.UPDATE});if(!row.isNewRecord)await row.update(x,{transaction:tx});const contextStart=await ProgramAdmissionSession.findByPk(app.programAdmissionSessionId,{transaction:tx,include:[{model:AdmissionSession,as:'admissionSession'}]});const session=(contextStart?.get('admissionSession') as AdmissionSession|undefined);const semester=session?.intakeSemesterId?await (await import('../models/index.js')).Semester.findByPk(session.intakeSemesterId,{transaction:tx}):null;await autoResolveFromInternational(appId,row,semester?.teachingStart??semester?.startDate??null,tx);await audit(actor(req)??req.admissionAccount?.userId??null,'INTERNATIONAL_DETAILS_UPDATED','InternationalApplicantDetails',row.id,{},tx);await tx.commit();const data=applicant?await InternationalApplicantDetails.findOne({where:{applicationId:appId},attributes:{exclude:['notes']}}):row;res.json({success:true,message:'International applicant details saved',data});}catch(e){await tx.rollback();throw e;}}
+async function saveInternational(req: Request, res: Response, appId: number, applicant: boolean): Promise<void> {
+  const parsed = parseBody(internationalSchema, req, res);
+  if (!parsed || !validIntl(parsed, res)) return;
+  const admissionAccountId = req.admissionAccount?.id;
+  if (applicant && !admissionAccountId) {
+    res.status(401).json({ success: false, message: 'Admission account authentication required', errors: [] });
+    return;
+  }
+
+  const ownership = applicant && admissionAccountId ? { admissionAccountId } : {};
+  const transaction = await sequelize.transaction();
+  let committed = false;
+  try {
+    const application = await AdmissionApplication.findOne({
+      where: { id: appId, ...ownership },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (!application || application.applicantType !== 'INTERNATIONAL') {
+      await transaction.rollback();
+      return notFound(res, 'International application not found');
+    }
+
+    let details = await InternationalApplicantDetails.findOne({
+      where: { applicationId: appId },
+      transaction,
+      lock: transaction.LOCK.UPDATE,
+    });
+    if (details) {
+      await details.update(parsed, { transaction });
+    } else {
+      details = await InternationalApplicantDetails.create({ ...parsed, applicationId: appId }, { transaction });
+    }
+
+    const contextStart = await ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, {
+      transaction,
+      include: [{ model: AdmissionSession, as: 'admissionSession' }],
+    });
+    const session = contextStart?.get('admissionSession') as AdmissionSession | undefined;
+    const semester = session?.intakeSemesterId
+      ? await (await import('../models/index.js')).Semester.findByPk(session.intakeSemesterId, { transaction })
+      : null;
+    await autoResolveFromInternational(appId, details, semester?.teachingStart ?? semester?.startDate ?? null, transaction);
+    await audit(actor(req) ?? req.admissionAccount?.userId ?? null, 'INTERNATIONAL_DETAILS_UPDATED', 'InternationalApplicantDetails', details.id, {}, transaction);
+    await transaction.commit();
+    committed = true;
+
+    const data = applicant
+      ? await InternationalApplicantDetails.findOne({ where: { applicationId: appId }, attributes: { exclude: ['notes'] } })
+      : details;
+    res.json({ success: true, message: 'International applicant details saved', data });
+  } catch (error) {
+    if (!committed) await transaction.rollback();
+    throw error;
+  }
+}
 router.get('/admin/admissions/applications/:id/international',...admin,async(req,res)=>{const appId=parseId(req,res,'id');if(appId==null)return;const row=await InternationalApplicantDetails.findOne({where:{applicationId:appId}});if(!row)return notFound(res,'International details not found');res.json({success:true,message:'International details retrieved',data:row});});router.put('/admin/admissions/applications/:id/international',...admin,async(req,res)=>{const appId=parseId(req,res,'id');if(appId!=null)await saveInternational(req,res,appId,false);});router.put('/student/applications/:id/international',requireAdmissionAuth,async(req,res)=>{const appId=parseId(req,res,'id');if(appId!=null)await saveInternational(req,res,appId,true);});
 router.post('/admin/admissions/duplicate-flags/:id/resolve',...admin,async(req,res)=>{const key=parseId(req,res,'id');if(key==null)return;const x=parseBody(z.object({status:z.enum(['CLEARED','CONFIRMED_DUPLICATE']),notes:z.string().trim().min(1).max(2000)}).strict(),req,res);if(!x)return;const row=await AdmissionDuplicateFlag.findByPk(key);if(!row)return notFound(res,'Duplicate flag not found');if(row.status!=='OPEN')return conflict(res,'Duplicate flag is already resolved');await row.update({status:x.status,resolvedBy:actor(req),resolvedAt:new Date(),resolutionNotes:x.notes});await audit(actor(req),'ADMISSION_DUPLICATE_RESOLVED','AdmissionDuplicateFlag',key,{status:x.status});res.json({success:true,message:'Duplicate flag resolved',data:row});});
 router.patch('/admin/admissions/applications/:id/classification',...admin,async(req,res)=>{const appId=parseId(req,res,'id');if(appId==null)return;const x=parseBody(z.object({applicantType:z.enum(['DOMESTIC','OVERSEAS_PAKISTANI','INTERNATIONAL']).optional(),admissionCategory:z.string().trim().min(1).max(40).optional(),entryType:z.enum(['FRESH','LATERAL','TRANSFER']).optional(),entrySemesterNumber:z.number().int().min(1).max(20).optional()}).strict().refine(o=>Object.keys(o).length>0),req,res);if(!x)return;const app=await AdmissionApplication.findByPk(appId);if(!app)return notFound(res,'Application not found');if(await AdmissionOffer.count({where:{applicationId:appId}}))return conflict(res,'Classification cannot change after an offer exists');await app.update(x);await audit(actor(req),'ADMISSION_CLASSIFICATION_UPDATED','AdmissionApplication',appId,x);res.json({success:true,message:'Application classification updated',data:app});});

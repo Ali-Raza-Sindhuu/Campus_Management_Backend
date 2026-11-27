@@ -2,6 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from './connection.js';
 import { connectDatabase, disconnectDatabase } from './connection.js';
 import '../models/index.js';
+import { logger } from '../lib/logger.js';
 
 const migrationNames = [
   '001-phase2',
@@ -97,23 +98,30 @@ const migrationNames = [
   '134-hr-interview-score-unique-panelist',
   '135-hr-approval-inbox-notifications',
   '136-hr-vacancy-publishing',
+  '137-concurrency-foundation',
+  '138-content-posts',
+  '139-academic-backbone-integrity',
+  '140-profile-course-grading-contracts',
+  '141-student-sis-relational-foundation',
+  '142-student-id-roll-number-formats',
+  '143-student-status-history-nullable-previous',
 ];
 
 try {
   await connectDatabase();
   const queryInterface = sequelize.getQueryInterface();
   if (!(await queryInterface.tableExists('schema_migrations'))) {
-    for (const name of migrationNames) console.log(`${name}: pending`);
+    for (const name of migrationNames) logger.info(`${name}: pending`);
   } else {
     const rows = await sequelize.query<{ name: string }>(
       'SELECT name FROM schema_migrations',
       { type: QueryTypes.SELECT },
     );
     const applied = new Set(rows.map((row) => row.name));
-    for (const name of migrationNames) console.log(`${name}: ${applied.has(name) ? 'applied' : 'pending'}`);
+    for (const name of migrationNames) logger.info(`${name}: ${applied.has(name) ? 'applied' : 'pending'}`);
   }
 } catch (error) {
-  console.error('Could not check migration status.', error);
+  logger.error('Could not check migration status.', error);
   process.exitCode = 1;
 } finally {
   await disconnectDatabase();

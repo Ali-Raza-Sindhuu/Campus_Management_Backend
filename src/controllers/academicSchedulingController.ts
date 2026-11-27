@@ -3,6 +3,7 @@ import { Op, QueryTypes, type Transaction } from 'sequelize';
 import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
 import { actorId, conflict, fail, idSchema, notFound, ok, paramId } from '../lib/apiHelpers.js';
+import { listMeta, parseListQuery } from '../lib/listQuery.js';
 import { AcademicRoom, AcademicTimetableSlot, InstitutionProfile } from '../models/academicScheduling.js';
 import { audit } from '../services/admission/auditLog.js';
 import { findTimetableConflict, type TimetableConflict } from '../services/academic/timetablePolicy.js';
@@ -53,7 +54,9 @@ const createTimetableInput = z.object(timetableFields).strict();
 const updateTimetableInput = z.object({
   ...timetableFields,
   status: z.enum(['PLANNED', 'PUBLISHED', 'CANCELLED']).optional(),
+  expectedVersion: z.coerce.number().int().nonnegative(),
 }).partial().strict();
+const bulkTimetableInput = z.object({ slots: z.array(createTimetableInput).min(1).max(500) }).strict();
 
 const actor = (request: Request): number | null => actorId(request) ?? null;
 
@@ -86,22 +89,30 @@ export async function updateInstitutionProfile(request: Request, response: Respo
 }
 
 export async function listAcademicRooms(request: Request, response: Response): Promise<void> {
-  const parsed = z.object({
-    status: z.enum(['AVAILABLE', 'UNDER_MAINTENANCE', 'INACTIVE']).optional(),
-    q: z.string().trim().max(100).optional(),
-  }).safeParse(request.query);
-  if (!parsed.success) return fail(response, 'Invalid room filters', parsed.error.issues);
-  const where = {
-    ...(parsed.data.status ? { status: parsed.data.status } : {}),
-    ...(parsed.data.q ? { [Op.or]: [
-      { code: { [Op.like]: `%${parsed.data.q}%` } },
-      { name: { [Op.like]: `%${parsed.data.q}%` } },
-      { block: { [Op.like]: `%${parsed.data.q}%` } },
-      { type: { [Op.like]: `%${parsed.data.q}%` } },
-    ] } : {}),
-  };
-  const rows = await AcademicRoom.findAll({ where, order: [['block', 'ASC'], ['code', 'ASC']] });
-  ok(response, 'Academic rooms retrieved', rows.map(roomData));
+  const query = parseListQuery(request, {
+    sortFields: ['code', 'name', 'block', 'floor', 'type', 'capacity', 'status', 'createdAt'],
+    defaultSort: [['block', 'ASC'], ['code', 'ASC']],
+    filters: z.object({
+      status: z.enum(['AVAILABLE', 'UNDER_MAINTENANCE', 'INACTIVE']).optional(),
+      type: z.string().trim().min(1).max(80).optional(),
+      block: z.string().trim().min(1).max(120).optional(),
+    }).strict(),
+  });
+  const result = await AcademicRoom.findAndCountAll({
+    where: {
+      ...query.filters,
+      ...(query.q ? { [Op.or]: [
+        { code: { [Op.like]: `%${query.q}%` } },
+        { name: { [Op.like]: `%${query.q}%` } },
+        { block: { [Op.like]: `%${query.q}%` } },
+        { type: { [Op.like]: `%${query.q}%` } },
+      ] } : {}),
+    },
+    order: query.order,
+    limit: query.pageSize,
+    offset: query.offset,
+  });
+  ok(response, 'Academic rooms retrieved', result.rows.map(roomData), { meta: listMeta(query, result.count) });
 }
 
 export async function createAcademicRoom(request: Request, response: Response): Promise<void> {
@@ -367,6 +378,8 @@ export async function updateTimetableSlot(request: Request, response: Response):
   const outcome = await sequelize.transaction(async (transaction) => {
     const row = await AcademicTimetableSlot.findByPk(paramId(request), { transaction, lock: transaction.LOCK.UPDATE });
     if (!row) return { error: 'Timetable slot not found' as const, status: 404 as const };
+    if (parsed.data.expectedVersion === undefined) return { error: 'expectedVersion is required for timetable edits' as const, status: 409 as const };
+    if (Number(row.version) !== parsed.data.expectedVersion) return { error: 'Timetable slot was changed by another user; reload before saving' as const, status: 409 as const };
     if (row.status === 'CANCELLED') return { error: 'Cancelled timetable slots cannot be modified' as const };
     if (row.status === 'PUBLISHED' && Object.keys(parsed.data).some((key) => key !== 'status')) {
       return { error: 'Published timetable slots can only be cancelled' as const };
@@ -402,6 +415,7 @@ export async function updateTimetableSlot(request: Request, response: Response):
       cohortSectionId: candidate.data.cohortSectionId ?? null,
       ...(parsed.data.status ? { status: parsed.data.status } : {}),
       updatedBy: actor(request),
+      version: Number(row.version) + 1,
     }, { transaction });
     await audit(actor(request), 'ACADEMIC_TIMETABLE_SLOT_UPDATED', 'academic_timetable_slot', row.id, parsed.data, transaction);
     return { row };
@@ -412,6 +426,20 @@ export async function updateTimetableSlot(request: Request, response: Response):
     return conflict(response, outcome.error);
   }
   ok(response, 'Timetable slot updated', outcome.row);
+}
+
+export async function validateTimetableDraft(request: Request, response: Response): Promise<void> {
+  const parsed = bulkTimetableInput.safeParse(request.body);
+  if (!parsed.success) return fail(response, 'Invalid timetable draft', parsed.error.issues);
+  const conflicts: Array<{ index: number; message: string }> = [];
+  await sequelize.transaction(async (transaction) => {
+    for (const [index, slot] of parsed.data.slots.entries()) {
+      const checked = await validateSlot(slot, undefined, transaction);
+      if ('error' in checked) conflicts.push({ index, message: checked.error });
+      else if (checked.conflict) conflicts.push({ index, message: `Schedule conflict: ${checked.conflict.resource} is already assigned in slot ${checked.conflict.slotId}` });
+    }
+  });
+  response.json({ success: true, message: conflicts.length ? 'Timetable draft has conflicts' : 'Timetable draft is valid', data: { valid: conflicts.length === 0, conflicts } });
 }
 
 export async function cancelTimetableSlot(request: Request, response: Response): Promise<void> {
