@@ -12,7 +12,7 @@ import {
   HrAttendanceRegularization,
 } from '../../models/hr/attendance.js';
 import { HrEmployee } from '../../models/hr/employee.js';
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
 import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { applyForLeave, approveLeaveRequest, getEmployeeLeaveBalance } from '../../services/hr/leaveService.js';
 import { determineAttendanceStatus } from '../../services/hr/attendanceEngine.js';
@@ -154,6 +154,8 @@ export async function recordAttendanceHandler(request: Request, response: Respon
   const employee = await HrEmployee.findByPk(data.employeeId);
   if (!employee) throw new HrError('Employee not found', 404);
   if (['SEPARATED', 'RETIRED', 'ARCHIVED'].includes(String(employee.status))) throw new HrError('Attendance cannot be recorded for an inactive employee', 409);
+  const locked = await sequelize.query<{ id: number }>(`SELECT r.id FROM hr_payroll_runs r JOIN hr_payroll_periods p ON p.id = r.period_id WHERE r.status IN ('LOCKED','PAID') AND p.period_start <= :attendanceDate AND p.period_end >= :attendanceDate LIMIT 1`, { replacements: { attendanceDate: data.attendanceDate }, type: QueryTypes.SELECT });
+  if (locked[0]) throw new HrError('Attendance edits are rejected after the payroll period is locked', 409);
   const shiftAssignment = await HrEmployeeShift.findOne({ where: { employeeId: data.employeeId, effectiveFrom: { [Op.lte]: data.attendanceDate }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: data.attendanceDate } }] }, order: [['effectiveFrom', 'DESC']] });
   const shift = shiftAssignment ? await HrShift.findByPk(shiftAssignment.shiftId) : null;
   const statusRes = determineAttendanceStatus(data.checkIn ?? null, data.checkOut ?? null, {

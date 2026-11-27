@@ -31,6 +31,7 @@ import { up as hrCandidateOnboardingEmployeeNullability, down as hrCandidateOnbo
 import { up as hrInterviewScoreUniquePanelist, down as hrInterviewScoreUniquePanelistDown } from './migrations/134-hr-interview-score-unique-panelist.js';
 import { up as hrApprovalInboxNotifications, down as hrApprovalInboxNotificationsDown } from './migrations/135-hr-approval-inbox-notifications.js';
 import { up as hrVacancyPublishing, down as hrVacancyPublishingDown } from './migrations/136-hr-vacancy-publishing.js';
+import { up as hrIntegrityConstraints, down as hrIntegrityConstraintsDown } from './migrations/138-hr-integrity-constraints.js';
 
 export const hrMigrations: Array<{ name: string; run: (queryInterface: QueryInterface) => Promise<void>; down?: (queryInterface: QueryInterface) => Promise<void> }> = [
   { name: '100-hr-foundation', run: hrFoundation, down: hrFoundationDown },
@@ -65,4 +66,5 @@ export const hrMigrations: Array<{ name: string; run: (queryInterface: QueryInte
   { name: '134-hr-interview-score-unique-panelist', run: hrInterviewScoreUniquePanelist, down: hrInterviewScoreUniquePanelistDown },
   { name: '135-hr-approval-inbox-notifications', run: hrApprovalInboxNotifications, down: hrApprovalInboxNotificationsDown },
   { name: '136-hr-vacancy-publishing', run: hrVacancyPublishing, down: hrVacancyPublishingDown },
+  { name: '138-hr-integrity-constraints', run: hrIntegrityConstraints, down: hrIntegrityConstraintsDown },
 ];

@@ -48,6 +48,12 @@ export const HrLeaveLedger = define('HrLeaveLedger', 'hr_leave_ledger', {
   notes: A.text(),
   createdBy: A.uint(),
 });
+export const HrLeaveBalance = define('HrLeaveBalance', 'hr_leave_balances', {
+  id: A.id,
+  employeeId: A.uint(false),
+  leaveTypeId: A.uint(false),
+  balanceDays: A.dec('balanceDays', 10, 2, false, 0),
+});
 
 export const HrLeaveRequest = define('HrLeaveRequest', 'hr_leave_requests', {
   id: A.id,

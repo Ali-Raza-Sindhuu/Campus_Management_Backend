@@ -36,6 +36,8 @@ import {
   resetPasswordHandler,
   deactivateAccountHandler,
   rehireEmployeeHandler,
+  createTeacherAccountHandler,
+  teacherAccountStatusHandler,
 } from '../../controllers/hr/employeeController.js';
 
 const router = Router();
@@ -88,6 +90,8 @@ router.get('/admin/hr/employees/:id/blockers', requireAuth, enforcePasswordChang
 router.post('/admin/hr/employees/:id/account', requireAuth, enforcePasswordChange, requirePermission('hr.access.manage'), provisionAccountHandler);
 router.post('/admin/hr/employees/:id/account/reset-password', requireAuth, enforcePasswordChange, requirePermission('hr.access.manage'), resetPasswordHandler);
 router.post('/admin/hr/employees/:id/account/deactivate', requireAuth, enforcePasswordChange, requirePermission('hr.access.manage'), deactivateAccountHandler);
+router.post('/admin/hr/employees/:employeeId/teacher-account', requireAuth, enforcePasswordChange, requirePermission('hr.access.manage'), createTeacherAccountHandler);
+router.patch('/admin/hr/employees/:employeeId/teacher-account/status', requireAuth, enforcePasswordChange, requirePermission('hr.access.manage'), teacherAccountStatusHandler);
 router.post('/admin/hr/employees/:id/rehire', requireAuth, enforcePasswordChange, requirePermission('hr.employee.create'), rehireEmployeeHandler);
 
 export default router;

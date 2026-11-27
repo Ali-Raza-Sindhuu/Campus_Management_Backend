@@ -25,19 +25,22 @@ export async function calculatePayrollRun(
   return sequelize.transaction(async (t: Transaction) => {
     let run = await HrPayrollRun.findOne({
       where: { periodId, runType: 'REGULAR' },
-      transaction: t,
+      transaction: t, lock: t.LOCK.UPDATE,
     });
 
     if (!run) {
-      run = await HrPayrollRun.create(
-        {
+      try {
+        run = await HrPayrollRun.create({
           periodId,
           runType: 'REGULAR',
           status: 'DRAFT',
           preparedBy: actorUserId,
-        },
-        { transaction: t }
-      );
+        }, { transaction: t });
+      } catch (error) {
+        if ((error as { name?: string }).name !== 'SequelizeUniqueConstraintError') throw error;
+        run = await HrPayrollRun.findOne({ where: { periodId, runType: 'REGULAR' }, transaction: t, lock: t.LOCK.UPDATE });
+        if (!run) throw error;
+      }
     } else if (run.status === 'LOCKED' || run.status === 'PAID') {
       throw new HrError(`Cannot recalculate payroll run in status ${run.status}`, 409);
     }
@@ -70,7 +73,7 @@ export async function calculatePayrollRun(
         transaction: t,
       });
 
-      const basicSalary = comp ? Number(comp.basicAmount) : 50000;
+      const basicSalary = comp ? Number(comp.basicAmount) : 0;
 
       // Active loan recovery check
       const loan = await HrLoan.findOne({
