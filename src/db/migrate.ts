@@ -73,6 +73,7 @@ import { up as createLibrary } from './migrations/180-library.js';
 import { up as addLibraryUnpaidFineThreshold } from './migrations/181-library-unpaid-fine-threshold.js';
 import { up as createStudentFinanceCore } from './migrations/200-student-finance-core.js';
 import { up as createFinanceRolesPermissions } from './migrations/201-finance-roles-permissions.js';
+import { up as createCourseRegistrationAndAttendance } from './migrations/220-course-registration-and-attendance.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -149,6 +150,7 @@ const migrations = [
   { name: '181-library-unpaid-fine-threshold', run: addLibraryUnpaidFineThreshold },
   { name: '200-student-finance-core', run: createStudentFinanceCore },
   { name: '201-finance-roles-permissions', run: createFinanceRolesPermissions },
+  { name: '220-course-registration-and-attendance', run: createCourseRegistrationAndAttendance },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

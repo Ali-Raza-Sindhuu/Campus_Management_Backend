@@ -28,6 +28,12 @@ export class StudentCourseRegistration extends Model {
   declare overrideBy: number | null;
   declare registeredAt: Date;
   declare droppedAt: Date | null;
+  declare withdrawnAt: Date | null;
+  declare advisorApprovalStatus: 'NOT_REQUIRED' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  declare advisorApprovedBy: number | null;
+  declare advisorApprovedAt: Date | null;
+  declare advisorNotes: string | null;
+  declare version: number;
   declare createdBy: number | null;
   declare updatedBy: number | null;
 }
@@ -53,6 +59,12 @@ StudentCourseRegistration.init({
   overrideBy: uint('override_by'),
   registeredAt: { type: DataTypes.DATE, allowNull: false, field: 'registered_at', defaultValue: DataTypes.NOW },
   droppedAt: { type: DataTypes.DATE, allowNull: true, field: 'dropped_at' },
+  withdrawnAt: { type: DataTypes.DATE, allowNull: true, field: 'withdrawn_at' },
+  advisorApprovalStatus: { type: DataTypes.ENUM('NOT_REQUIRED', 'PENDING', 'APPROVED', 'REJECTED'), allowNull: false, defaultValue: 'NOT_REQUIRED', field: 'advisor_approval_status' },
+  advisorApprovedBy: uint('advisor_approved_by'),
+  advisorApprovedAt: { type: DataTypes.DATE, allowNull: true, field: 'advisor_approved_at' },
+  advisorNotes: { type: DataTypes.TEXT, allowNull: true, field: 'advisor_notes' },
+  version: uint('version', false, { defaultValue: 0 }),
   createdBy: uint('created_by'),
   updatedBy: uint('updated_by'),
 }, {
@@ -135,3 +147,113 @@ StudentSemesterProgression.belongsTo(Semester, { foreignKey: 'semesterId', as: '
 
 StudentAdmissionRecord.hasMany(StudentSemesterProgression, { foreignKey: 'studentAdmissionRecordId', as: 'progressions' });
 StudentSemesterProgression.belongsTo(StudentAdmissionRecord, { foreignKey: 'studentAdmissionRecordId', as: 'admissionRecord' });
+
+export class RegistrationSettings extends Model {
+  declare id: number;
+  declare advisorApprovalRequired: boolean;
+  declare waitlistEnabled: boolean;
+  declare maxRepeatAttempts: number;
+  declare dropRefundAfterDeadline: boolean;
+  declare perCreditFeeAmount: number;
+  declare version: number;
+  declare updatedBy: number | null;
+}
+RegistrationSettings.init(
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    advisorApprovalRequired: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'advisor_approval_required' },
+    waitlistEnabled: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: true, field: 'waitlist_enabled' },
+    maxRepeatAttempts: uint('max_repeat_attempts', false, { defaultValue: 3 }),
+    dropRefundAfterDeadline: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'drop_refund_after_deadline' },
+    perCreditFeeAmount: { type: DataTypes.DECIMAL(12, 2), allowNull: false, defaultValue: 0, field: 'per_credit_fee_amount', get: decimal('perCreditFeeAmount') },
+    version: uint('version', false, { defaultValue: 0 }),
+    updatedBy: uint('updated_by'),
+  },
+  { sequelize, tableName: 'registration_settings', underscored: true },
+);
+
+export class RegistrationWaitlist extends Model {
+  declare id: number;
+  declare studentUserId: number;
+  declare semesterId: number;
+  declare courseOfferingId: number;
+  declare sectionId: number;
+  declare position: number;
+  declare status: 'WAITING' | 'PROMOTED' | 'EXPIRED' | 'CANCELLED';
+  declare promotedRegistrationId: number | null;
+  declare promotedAt: Date | null;
+}
+RegistrationWaitlist.init(
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    studentUserId: uint('student_user_id', false),
+    semesterId: uint('semester_id', false),
+    courseOfferingId: uint('course_offering_id', false),
+    sectionId: uint('section_id', false),
+    position: uint('position', false),
+    status: { type: DataTypes.ENUM('WAITING', 'PROMOTED', 'EXPIRED', 'CANCELLED'), allowNull: false, defaultValue: 'WAITING' },
+    promotedRegistrationId: uint('promoted_registration_id'),
+    promotedAt: { type: DataTypes.DATE, allowNull: true, field: 'promoted_at' },
+  },
+  { sequelize, tableName: 'registration_waitlist', underscored: true },
+);
+
+export class StudentRegistrationHistory extends Model {
+  declare id: number;
+  declare registrationId: number;
+  declare fromStatus: string | null;
+  declare toStatus: string;
+  declare reason: string | null;
+  declare actorId: number | null;
+  declare createdAt: Date;
+}
+StudentRegistrationHistory.init(
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    registrationId: uint('registration_id', false),
+    fromStatus: { type: DataTypes.STRING(30), allowNull: true, field: 'from_status' },
+    toStatus: { type: DataTypes.STRING(30), allowNull: false, field: 'to_status' },
+    reason: { type: DataTypes.TEXT, allowNull: true },
+    actorId: uint('actor_id'),
+    createdAt: { type: DataTypes.DATE, allowNull: false, field: 'created_at', defaultValue: DataTypes.NOW },
+  },
+  { sequelize, tableName: 'student_registration_history', underscored: true, timestamps: false },
+);
+
+export class StudentAttendanceSession extends Model {
+  declare id: number;
+  declare semesterId: number;
+  declare sectionId: number;
+  declare timetableSlotId: number;
+  declare sessionDate: string;
+  declare startTime: string;
+  declare endTime: string;
+  declare classType: 'LECTURE' | 'LAB' | 'TUTORIAL';
+  declare roomId: number | null;
+  declare employeeId: number | null;
+  declare status: 'SCHEDULED' | 'COMPLETED' | 'CANCELLED';
+}
+StudentAttendanceSession.init(
+  {
+    id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+    semesterId: uint('semester_id', false),
+    sectionId: uint('section_id', false),
+    timetableSlotId: uint('timetable_slot_id', false),
+    sessionDate: { type: DataTypes.DATEONLY, allowNull: false, field: 'session_date' },
+    startTime: { type: DataTypes.TIME, allowNull: false, field: 'start_time' },
+    endTime: { type: DataTypes.TIME, allowNull: false, field: 'end_time' },
+    classType: { type: DataTypes.ENUM('LECTURE', 'LAB', 'TUTORIAL'), allowNull: false, defaultValue: 'LECTURE', field: 'class_type' },
+    roomId: uint('room_id'),
+    employeeId: uint('employee_id'),
+    status: { type: DataTypes.ENUM('SCHEDULED', 'COMPLETED', 'CANCELLED'), allowNull: false, defaultValue: 'SCHEDULED' },
+  },
+  { sequelize, tableName: 'student_attendance_sessions', underscored: true },
+);
+
+RegistrationWaitlist.belongsTo(User, { foreignKey: 'studentUserId', as: 'student' });
+RegistrationWaitlist.belongsTo(CourseOffering, { foreignKey: 'courseOfferingId', as: 'offering' });
+RegistrationWaitlist.belongsTo(CourseOfferingSection, { foreignKey: 'sectionId', as: 'section' });
+RegistrationWaitlist.belongsTo(Semester, { foreignKey: 'semesterId', as: 'semester' });
+StudentRegistrationHistory.belongsTo(StudentCourseRegistration, { foreignKey: 'registrationId', as: 'registration' });
+StudentAttendanceSession.belongsTo(CourseOfferingSection, { foreignKey: 'sectionId', as: 'section' });
+StudentAttendanceSession.belongsTo(Semester, { foreignKey: 'semesterId', as: 'semester' });

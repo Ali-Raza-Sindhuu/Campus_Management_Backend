@@ -110,6 +110,7 @@ const migrationNames = [
   '181-library-unpaid-fine-threshold',
   '200-student-finance-core',
   '201-finance-roles-permissions',
+  '220-course-registration-and-attendance',
 ];
 
 try {
