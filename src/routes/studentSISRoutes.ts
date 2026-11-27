@@ -702,14 +702,14 @@ router.get('/student/me', ...student, async (request, response) => {
   const userId = actorId(request);
   if (!userId || !(await findStudent(userId))) return fail(response, 404, 'Student profile not found');
   const [user, profile, status, guardians, emergencyContacts, academicContext] = await Promise.all([
-    User.findByPk(userId, { attributes: ['id', 'name', 'email', 'phone', 'avatarUrl', 'version'] }),
+    User.findByPk(userId, { attributes: ['id', 'name', 'email', 'phone', 'avatarUrl', 'version', 'mustChangePassword'] }),
     StudentProfile.findOne({ where: { userId } }),
     getStudentStatus(userId),
     StudentGuardian.findAll({ where: { studentUserId: userId } }),
     StudentEmergencyContact.findAll({ where: { studentUserId: userId }, order: [['isPrimary', 'DESC'], ['id', 'ASC']] }),
     getStudentAcademicContext(userId),
   ]);
-  response.json({ success: true, message: 'Student self-service profile retrieved', data: { user, profile, status, guardians, emergencyContacts, ...academicContext } });
+  response.json({ success: true, message: 'Student self-service profile retrieved', data: { user, profile, status, guardians, emergencyContacts, mustChangePassword: user?.mustChangePassword ?? false, ...academicContext } });
 });
 
 router.patch('/student/me', ...student, async (request, response) => {
