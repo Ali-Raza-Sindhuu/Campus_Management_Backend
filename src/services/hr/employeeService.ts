@@ -177,9 +177,10 @@ export async function changeEmployeeStatus(
   newStatus: EmployeeStatus,
   effectiveDate: string,
   reason: string | null,
-  actorUserId: number | null
+  actorUserId: number | null,
+  transaction?: Transaction
 ): Promise<any> {
-  return sequelize.transaction(async (t: Transaction) => {
+  const change = async (t: Transaction) => {
     const employee = await HrEmployee.findByPk(employeeId, { transaction: t });
     if (!employee) throw new HrError('Employee not found', 404);
 
@@ -242,7 +243,8 @@ export async function changeEmployeeStatus(
     await audit(actorUserId, 'HR_EMPLOYEE_STATUS_CHANGED', 'HrEmployee', employee.id as number, { from: currentStatus, to: newStatus, effectiveDate, reason }, t);
 
     return employee.toJSON();
-  });
+  };
+  return transaction ? change(transaction) : sequelize.transaction(change);
 }
 
 export async function rehireEmployee(

@@ -118,7 +118,7 @@ export async function approveAppointment(
     // Side effect: Activate employee status
     const employee = await HrEmployee.findByPk(apt.employeeId, { transaction: t });
     if (employee && employee.status === 'ONBOARDING') {
-      await changeEmployeeStatus(employee.id as number, 'ACTIVE', apt.startDate as string, 'Appointment approved & activated', actorUserId);
+      await changeEmployeeStatus(employee.id as number, 'ACTIVE', apt.startDate as string, 'Appointment approved & activated', actorUserId, t);
     }
 
     // Create probation record if probation period exists

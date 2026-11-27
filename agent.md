@@ -35,7 +35,7 @@ Strict TypeScript, ESM imports with `.js`, Zod request validation, Sequelize tra
 | Student information system (SIS) | Day 3 relational records, status history, private documents and self-service |
 | Student academic records, attendance, progression and GPA | Existing; policy-driven |
 | HR employee master, appointments, contracts and payroll | Merged into `main`; integrity constraints (144), leave/payroll/attendance/appraisal/teaching race hardening |
-| Teacher identity linked to HR | Day 1 implementation |
+| Teacher identity linked to HR | Active employee accounts use the TEACHER role; first-login password changes are enforced in the teacher portal and API |
 | Public departments, programmes, calendar, fees, scholarships and careers | Existing endpoints; publication audit |
 | Public news/events/FAQ content | Day 1 implementation |
 | Notifications and email outbox | Existing; outbox standard |
@@ -354,5 +354,7 @@ Use isolated, disposable fixtures and remove them after each check; do not run t
 - Invalid admin credentials showed a user-facing rejection; valid admin login succeeded. Super-admin access to access-control pages was verified after the frontend route-guard fix.
 - Created a `ZZ-TEST` access group and administrator account through the UI. Group permissions appear in navigation; authorized group API requests succeed, while ungranted user-list and group-create API requests return 403. The audit log records group creation, permission changes, and user creation.
 - An existing applicant reached the wizard's no-published-sessions state. No eligible public admission session is currently configured.
+- Reran the API-first ZZ-TEST academic/HR setup without duplicate records. The teacher session was forced to `/teacher/settings`; wrong current password was refused, a valid password change retained the current session and revoked a second session, and the first-login flag cleared.
+- Screenshot: `D:\cms_test_evidence\teacher-forced-password.png`. Academic/HR lifecycle workflows, enrolment, SIS, library, and concurrency remain unverified.
 - The test group, account, and programme are intentionally retained. No existing records were deleted or edited for this verification.
 - Assumption: programme/session records remain private until deliberately published. Academic workflow completion, applicant enrolment, student/teacher, HR, SIS, library, and concurrency flows remain unverified.

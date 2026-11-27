@@ -23,6 +23,23 @@ export async function provisionAccount(
       throw new HrError('An account is already linked to this employee', 409);
     }
 
+    if (roleName === 'TEACHER') {
+      const [appointment] = await sequelize.query<{ id: number }>(
+        `SELECT a.id
+         FROM hr_appointments a
+         JOIN hr_designations d ON d.id = a.designation_id AND d.is_teaching = 1
+         WHERE a.employee_id = :employeeId
+           AND a.status IN ('APPROVED', 'ACTIVE')
+           AND a.start_date <= CURRENT_DATE()
+           AND (a.end_date IS NULL OR a.end_date >= CURRENT_DATE())
+         LIMIT 1`,
+        { replacements: { employeeId }, type: QueryTypes.SELECT, transaction: t }
+      );
+      if (employee.status !== 'ACTIVE' || !appointment) {
+        throw new HrError('Employee must have an active teaching appointment', 409);
+      }
+    }
+
     const email = employee.officialEmail || employee.personalEmail;
     if (!email) {
       throw new HrError('Employee must have an official or personal email to provision an account', 400);
@@ -56,6 +73,13 @@ export async function provisionAccount(
     );
 
     const userId = typeof userRes === 'number' ? userRes : (userRes as any)?.insertId;
+    if (role.name === 'TEACHER') {
+      await sequelize.query(
+        `INSERT INTO teachers_user (user_id, employee_id, account_status)
+         VALUES (:userId, :employeeId, 'ACTIVE')`,
+        { replacements: { userId, employeeId }, type: QueryTypes.INSERT, transaction: t }
+      );
+    }
     await employee.update({ userId, updatedBy: actorUserId }, { transaction: t });
 
     await audit(actorUserId, 'HR_ACCOUNT_PROVISIONED', 'User', userId, { employeeId, role: role.name }, t);

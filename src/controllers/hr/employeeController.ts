@@ -611,17 +611,40 @@ export async function deactivateAccountHandler(request: Request, response: Respo
 
 export async function createTeacherAccountHandler(request: Request, response: Response): Promise<void> {
   const id = paramId(request, 'employeeId');
-  const result = await provisionAccount(id, 'FACULTY', request.authenticatedUser?.id ?? null);
+  const result = await provisionAccount(id, 'TEACHER', request.authenticatedUser?.id ?? null);
   created(response, 'Teacher account created', result);
 }
 
 export async function teacherAccountStatusHandler(request: Request, response: Response): Promise<void> {
   const id = paramId(request, 'employeeId');
   const { active } = parseBody(z.object({ active: z.boolean() }).strict(), request.body);
-  const employee = await HrEmployee.findByPk(id);
-  if (!employee || !employee.userId) throw new HrError('Teacher account not found', 404);
-  await sequelize.query('UPDATE users SET is_active = :active, updated_at = NOW() WHERE id = :userId', { replacements: { active: active ? 1 : 0, userId: employee.userId }, type: QueryTypes.UPDATE });
-  await audit(request.authenticatedUser?.id ?? null, active ? 'HR_TEACHER_ACCOUNT_ACTIVATED' : 'HR_TEACHER_ACCOUNT_DEACTIVATED', 'HrEmployee', id, { userId: employee.userId });
+  await sequelize.transaction(async (transaction) => {
+    const employee = await HrEmployee.findByPk(id, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!employee || !employee.userId) throw new HrError('Teacher account not found', 404);
+    await sequelize.query(
+      'UPDATE users SET is_active = :active, updated_at = NOW() WHERE id = :userId',
+      { replacements: { active: active ? 1 : 0, userId: employee.userId }, type: QueryTypes.UPDATE, transaction }
+    );
+    await sequelize.query(
+      'UPDATE teachers_user SET account_status = :status WHERE employee_id = :employeeId',
+      { replacements: { status: active ? 'ACTIVE' : 'INACTIVE', employeeId: id }, type: QueryTypes.UPDATE, transaction }
+    );
+    if (!active) {
+      await sequelize.query('DELETE FROM auth_sessions WHERE user_id = :userId', {
+        replacements: { userId: employee.userId },
+        type: QueryTypes.DELETE,
+        transaction,
+      });
+    }
+    await audit(
+      request.authenticatedUser?.id ?? null,
+      active ? 'HR_TEACHER_ACCOUNT_ACTIVATED' : 'HR_TEACHER_ACCOUNT_DEACTIVATED',
+      'HrEmployee',
+      id,
+      { userId: employee.userId },
+      transaction
+    );
+  });
   ok(response, active ? 'Teacher account activated' : 'Teacher account deactivated', { employeeId: id, active });
 }
 
