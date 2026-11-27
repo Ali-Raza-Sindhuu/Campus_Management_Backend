@@ -34,7 +34,7 @@ Strict TypeScript, ESM imports with `.js`, Zod request validation, Sequelize tra
 | Course catalogue, offerings and registration | Existing; ownership hardening |
 | Student information system (SIS) | Day 3 relational records, status history, private documents and self-service |
 | Student academic records, attendance, progression and GPA | Existing; policy-driven |
-| HR employee master, appointments, contracts and payroll | Existing; connected |
+| HR employee master, appointments, contracts and payroll | Merged into `main`; integrity constraints (144), leave/payroll/attendance/appraisal/teaching race hardening |
 | Teacher identity linked to HR | Day 1 implementation |
 | Public departments, programmes, calendar, fees, scholarships and careers | Existing endpoints; publication audit |
 | Public news/events/FAQ content | Day 1 implementation |
@@ -112,10 +112,25 @@ The academic JSON entry in `admin_module_workspaces` is deprecated and is no lon
 - [x] Start the overdue-fine job twice with one day key: one claim succeeded, one claim was rejected, and exactly one daily fine row was created.
 - [x] Change a student's live profile status to `WITHDRAWN`, then issue: refused with 403. The local schema has no `student_profiles.status`, so this branch was exercised with a temporary test-only column that was removed; production student lending fails closed until SIS supplies the status source.
 - [x] At the same moment, create the same barcode twice: one insert succeeded and the unique constraint rejected the other.
+- [x] Two simultaneous approvals of the same HR leave request (`approveLeaveRequest`): one succeeded, one rejected (409), remaining balance `2`, 1 `USAGE` ledger row.
+- [x] Two simultaneous payroll run creations for the same period (`calculatePayrollRun`): one succeeded, one rejected (`uq_hr_payroll_run_period_type`), 1 `HrPayrollRun` row.
+- [x] Assigning one teacher to two overlapping timetable slots at the same moment (`POST /api/v1/admin/academic/timetable`): `201` and `409` (`Schedule conflict: instructor is already assigned in slot 1`).
+- [x] Ending an active HR contract (`PATCH /api/v1/admin/hr/contracts/:id/end`): `200`, linked `users.is_active` set to `false` and `auth_sessions` revoked (`0` remaining).
 
 ## Daily handoff
 
 Record changed files, migration names, endpoint contracts, verification commands/results, and unresolved blockers here. Never modify or delete an applied migration.
+
+## HR integration & race hardening — 2026-11-27
+
+- Merged `day1-hr` (`df4e8db`) into `main`.
+- Renamed unapplied `138-hr-integrity-constraints.ts` to `144-hr-integrity-constraints.ts` (avoiding collision with applied `138-content-posts`) and registered it in `src/db/hrMigrations.ts` and `src/db/migrationStatus.ts`; applied via `npm run migrate` (`uq_hr_payroll_run_period_type`, `uq_hr_att_emp_date`, `hr_appraisals.version`, `hr_leave_balances`).
+- New HR endpoints:
+  - `PATCH /api/v1/admin/hr/contracts/:id/end` (requires `hr.contract.manage`): terminates active contract, ends appointment, sets employee `SEPARATED`, and deactivates linked user + revokes `auth_sessions`.
+  - `POST /api/v1/admin/hr/employees/:employeeId/teacher-account` (requires `hr.access.manage`): provisions teacher user/account linked to employee.
+  - `PATCH /api/v1/admin/hr/employees/:employeeId/teacher-account/status` (requires `hr.access.manage`): updates linked teacher account status.
+- Removed `D:/Campus-Management-System/Campus_Management_Backend_hr` worktree and deleted `day1-hr`.
+- `npm run build` passed; `npm run migrate:status` shows all migrations through `144-hr-integrity-constraints`, `180-library`, and `181-library-unpaid-fine-threshold` applied; `GET /api/v1/health` returned `200` (`healthy`).
 
 ## Day 2 contract delivery — 2026-11-25
 
