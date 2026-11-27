@@ -29,6 +29,7 @@ export const HrAppraisalCycle = define('HrAppraisalCycle', 'hr_appraisal_cycles'
 
 export const HrAppraisal = define('HrAppraisal', 'hr_appraisals', {
   id: A.id,
+  version: A.uint(false, 0),
   cycleId: A.uint(false),
   employeeId: A.uint(false),
   reviewerEmployeeId: A.uint(),

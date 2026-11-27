@@ -141,11 +141,12 @@ export async function submitSelfScoresHandler(request: Request, response: Respon
 
 export async function submitManagerReviewHandler(request: Request, response: Response): Promise<void> {
   const id = paramId(request);
-  const { managerScores, recommendation, comments } = parseBody(
+  const { managerScores, recommendation, comments, expectedVersion } = parseBody(
     z.object({
       managerScores: z.array(z.object({ key: z.string(), score: z.number().min(0).max(100), weight: z.number() })),
       recommendation: z.enum(['NONE', 'INCREMENT', 'PROMOTION', 'TENURE', 'IMPROVEMENT_PLAN', 'NO_ACTION']).optional(),
       comments: z.record(z.string(), z.any()).optional(),
+      expectedVersion: z.number().int().nonnegative(),
     }).strict(),
     request.body
   );
@@ -160,7 +161,7 @@ export async function submitManagerReviewHandler(request: Request, response: Res
   const scoreRes = calculateOverallAppraisalScore(managerScores, levels);
   if (!scoreRes.valid) throw new HrError(scoreRes.error ?? 'Invalid scores or weights', 400);
 
-  await appraisal.update({
+  const [updated] = await HrAppraisal.update({
     managerScores,
     finalScores: managerScores,
     overallScore: scoreRes.overallScore,
@@ -168,7 +169,10 @@ export async function submitManagerReviewHandler(request: Request, response: Res
     recommendation: recommendation ?? 'NONE',
     comments: comments ?? null,
     status: 'FINAL',
-  });
+    version: Number(appraisal.version) + 1,
+  }, { where: { id, version: expectedVersion } });
+  if (updated !== 1) throw new HrError('Appraisal was changed by another reviewer; reload before saving', 409);
+  await appraisal.reload();
 
   ok(response, 'Manager review finalized', appraisal.toJSON());
 }

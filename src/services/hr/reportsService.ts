@@ -4,7 +4,7 @@ import { HrSavedReport, HrNotificationRule, HrNotification } from '../../models/
 import { HrEmployee } from '../../models/hr/employee.js';
 import { HrError } from './hrErrors.js';
 
-export const REPORT_KEYS = ['HEADCOUNT', 'STAFFING', 'PAYROLL_SUMMARY', 'LEAVE', 'WORKLOAD', 'RECRUITMENT_PROGRESS'] as const;
+export const REPORT_KEYS = ['HEADCOUNT', 'STAFFING', 'PAYROLL_SUMMARY', 'LEAVE', 'CONTRACT_EXPIRIES', 'WORKLOAD', 'RECRUITMENT_PROGRESS'] as const;
 export type ReportKey = typeof REPORT_KEYS[number];
 
 async function tableExists(name: string): Promise<boolean> {
@@ -75,6 +75,8 @@ export async function runReport(key: ReportKey, filters: Record<string, unknown>
       return runPayrollSummaryReport(filters);
     case 'LEAVE':
       return runLeaveReport();
+    case 'CONTRACT_EXPIRIES':
+      return runContractExpiryReport(filters);
     case 'WORKLOAD':
       return runWorkloadReport();
     case 'RECRUITMENT_PROGRESS':
@@ -89,17 +91,15 @@ async function runHeadcountReport(filters: Record<string, unknown>): Promise<Rep
   if (!(await tableExists('hr_employees'))) {
     return { key: 'HEADCOUNT', available: false, reason: 'hr_employees table not installed', rows: [], generatedAt };
   }
-  const where: Record<string, unknown> = {};
-  if (filters.departmentId) where.departmentId = filters.departmentId;
-  if (filters.status) where.status = filters.status;
-  const employees = (await HrEmployee.findAll({ where })) as any[];
-  const byCategory = new Map<string, number>();
-  for (const emp of employees) {
-    const key = String(emp.employeeCategory ?? emp.category ?? 'UNKNOWN');
-    byCategory.set(key, (byCategory.get(key) ?? 0) + 1);
-  }
-  const rows = [...byCategory.entries()].map(([category, count]) => ({ category, count }));
-  return { key: 'HEADCOUNT', available: true, rows, generatedAt };
+  const [rows] = await sequelize.query(`SELECT e.primary_department_id AS departmentId, d.title AS designation, COUNT(DISTINCT e.id) AS headcount FROM hr_employees e LEFT JOIN hr_appointments a ON a.employee_id = e.id AND a.status IN ('ACTIVE','APPROVED') LEFT JOIN hr_designations d ON d.id = a.designation_id WHERE e.status IN ('ACTIVE','ON_LEAVE','NOTICE') ${filters.departmentId ? 'AND e.primary_department_id = :departmentId' : ''} GROUP BY e.primary_department_id, d.title ORDER BY e.primary_department_id, d.title`, { replacements: filters.departmentId ? { departmentId: Number(filters.departmentId) } : undefined });
+  return { key: 'HEADCOUNT', available: true, rows: rows as Record<string, unknown>[], generatedAt };
+}
+
+async function runContractExpiryReport(filters: Record<string, unknown>): Promise<ReportResult> {
+  const generatedAt = new Date().toISOString();
+  const withinDays = Math.max(1, Number(filters.withinDays ?? 90));
+  const [rows] = await sequelize.query(`SELECT c.id, c.contract_number AS contractNumber, c.end_date AS endDate, a.employee_id AS employeeId, e.full_name AS employeeName FROM hr_contracts c JOIN hr_appointments a ON a.id = c.appointment_id JOIN hr_employees e ON e.id = a.employee_id WHERE c.status = 'ACTIVE' AND c.end_date BETWEEN CURRENT_DATE AND DATE_ADD(CURRENT_DATE, INTERVAL :withinDays DAY) ORDER BY c.end_date`, { replacements: { withinDays } });
+  return { key: 'CONTRACT_EXPIRIES', available: true, rows: rows as Record<string, unknown>[], generatedAt };
 }
 
 async function runStaffingReport(): Promise<ReportResult> {

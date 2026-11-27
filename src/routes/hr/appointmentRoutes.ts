@@ -21,6 +21,7 @@ import {
   endRoleAssignmentHandler,
   listLettersHandler,
   getLetterHandler,
+  endContractHandler,
 } from '../../controllers/hr/appointmentController.js';
 
 const router = Router();
@@ -33,6 +34,7 @@ router.post('/admin/hr/appointments/:id/approve', requireAuth, enforcePasswordCh
 // Contracts
 router.get('/admin/hr/appointments/:id/contracts', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), listContractsHandler);
 router.post('/admin/hr/appointments/:id/contracts', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), createContractHandler);
+router.patch('/admin/hr/contracts/:id/end', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), endContractHandler);
 router.get('/admin/hr/contract-templates', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), listContractTemplatesHandler);
 router.post('/admin/hr/contract-templates', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), createContractTemplateHandler);
 router.patch('/admin/hr/contract-templates/:id', requireAuth, enforcePasswordChange, requirePermission('hr.contract.manage'), patchContractTemplateHandler);

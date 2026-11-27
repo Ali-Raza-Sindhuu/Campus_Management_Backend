@@ -3,6 +3,7 @@ import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import {
   HrLeaveType,
   HrLeaveLedger,
+  HrLeaveBalance,
   HrLeaveRequest,
   HrHoliday,
 } from '../../models/hr/attendance.js';
@@ -101,13 +102,20 @@ export async function approveLeaveRequest(
   actorUserId: number | null
 ): Promise<any> {
   return sequelize.transaction(async (t: Transaction) => {
-    const req = await HrLeaveRequest.findByPk(requestId, { transaction: t });
+    const req = await HrLeaveRequest.findByPk(requestId, { transaction: t, lock: t.LOCK.UPDATE });
     if (!req) throw new HrError('Leave request not found', 404);
 
     if (req.status !== 'SUBMITTED') {
       throw new HrError(`Cannot approve leave request in status ${req.status}`, 409);
     }
 
+    const [balance] = await HrLeaveBalance.findOrCreate({
+      where: { employeeId: req.employeeId, leaveTypeId: req.leaveTypeId },
+      defaults: { employeeId: req.employeeId, leaveTypeId: req.leaveTypeId, balanceDays: await getEmployeeLeaveBalance(req.employeeId, req.leaveTypeId) },
+      transaction: t,
+    });
+    await balance.reload({ transaction: t, lock: t.LOCK.UPDATE });
+    if (Number(balance.balanceDays) < Number(req.days)) throw new HrError(`Insufficient leave balance. Available: ${balance.balanceDays} days`, 409);
     await req.update({ status: 'APPROVED' }, { transaction: t });
 
     // Append to ledger (USAGE)
@@ -127,6 +135,7 @@ export async function approveLeaveRequest(
       },
       { transaction: t }
     );
+    await balance.update({ balanceDays: Number(balance.balanceDays) - Number(req.days) }, { transaction: t });
 
     await audit(actorUserId, 'HR_LEAVE_APPROVED', 'HrLeaveRequest', req.id as number, { employeeId: req.employeeId, days: req.days }, t);
 

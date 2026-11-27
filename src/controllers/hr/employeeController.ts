@@ -23,7 +23,8 @@ import {
   HrEmployeeChangeLog,
 } from '../../models/hr/employee.js';
 import { addDays, todayIso } from '../../services/hr/dates.js';
-import { Op } from 'sequelize';
+import { Op, QueryTypes } from 'sequelize';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 
 const hrDocumentStorageDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../storage/private/hr-documents');
 
@@ -606,6 +607,22 @@ export async function deactivateAccountHandler(request: Request, response: Respo
   const id = paramId(request);
   await deactivateAccount(id, request.authenticatedUser?.id ?? null);
   ok(response, 'Account deactivated', null);
+}
+
+export async function createTeacherAccountHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request, 'employeeId');
+  const result = await provisionAccount(id, 'FACULTY', request.authenticatedUser?.id ?? null);
+  created(response, 'Teacher account created', result);
+}
+
+export async function teacherAccountStatusHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request, 'employeeId');
+  const { active } = parseBody(z.object({ active: z.boolean() }).strict(), request.body);
+  const employee = await HrEmployee.findByPk(id);
+  if (!employee || !employee.userId) throw new HrError('Teacher account not found', 404);
+  await sequelize.query('UPDATE users SET is_active = :active, updated_at = NOW() WHERE id = :userId', { replacements: { active: active ? 1 : 0, userId: employee.userId }, type: QueryTypes.UPDATE });
+  await audit(request.authenticatedUser?.id ?? null, active ? 'HR_TEACHER_ACCOUNT_ACTIVATED' : 'HR_TEACHER_ACCOUNT_DEACTIVATED', 'HrEmployee', id, { userId: employee.userId });
+  ok(response, active ? 'Teacher account activated' : 'Teacher account deactivated', { employeeId: id, active });
 }
 
 export async function rehireEmployeeHandler(request: Request, response: Response): Promise<void> {

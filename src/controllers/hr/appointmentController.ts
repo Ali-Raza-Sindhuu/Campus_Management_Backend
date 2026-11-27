@@ -1,6 +1,7 @@
 import type { Request, Response } from 'express';
 import { z } from 'zod';
-import { Op } from 'sequelize';
+import { Op, QueryTypes, type Transaction } from 'sequelize';
+import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { ok, created, parseBody, paramId } from '../../lib/hrHttp.js';
 import {
   HrAppointment,
@@ -12,6 +13,8 @@ import {
   HrContractTemplate,
 } from '../../models/hr/appointments.js';
 import { createAppointment, approveAppointment, syncRoleAssignment } from '../../services/hr/appointmentService.js';
+import { changeEmployeeStatus } from '../../services/hr/employeeService.js';
+import { deactivateAccount } from '../../services/hr/accountService.js';
 import { audit } from '../../services/hr/audit.js';
 import { HrError } from '../../services/hr/hrErrors.js';
 
@@ -80,8 +83,32 @@ export async function createContractHandler(request: Request, response: Response
     request.body
   );
 
-  const contract = await HrContract.create({ ...data, appointmentId, status: 'ACTIVE' });
+  const contract = await sequelize.transaction(async (transaction: Transaction) => {
+    const appointment = await HrAppointment.findByPk(appointmentId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (!appointment) throw new HrError('Appointment not found', 404);
+    const [employeeOverlap] = await sequelize.query<{ id: number }>(`SELECT c.id FROM hr_contracts c JOIN hr_appointments a ON a.id = c.appointment_id WHERE a.employee_id = :employeeId AND c.status = 'ACTIVE' AND c.start_date <= :endDate AND c.end_date >= :startDate LIMIT 1 FOR UPDATE`, { replacements: { employeeId: appointment.employeeId, startDate: data.startDate, endDate: data.endDate }, type: QueryTypes.SELECT, transaction });
+    if (employeeOverlap) throw new HrError('Employee already has an overlapping active contract', 409);
+    const overlap = await HrContract.findOne({ where: { appointmentId, status: 'ACTIVE', startDate: { [Op.lte]: data.endDate }, endDate: { [Op.gte]: data.startDate } }, transaction, lock: transaction.LOCK.UPDATE });
+    if (overlap) throw new HrError('Employee already has an overlapping active contract', 409);
+    return HrContract.create({ ...data, appointmentId, status: 'ACTIVE' }, { transaction });
+  });
   created(response, 'Contract created', contract.toJSON());
+}
+
+export async function endContractHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request);
+  const contract = await HrContract.findByPk(id);
+  if (!contract) throw new HrError('Contract not found', 404);
+  if (contract.status !== 'ACTIVE') throw new HrError(`Cannot end contract in status ${contract.status}`, 409);
+  await contract.update({ status: 'TERMINATED', endDate: new Date() });
+  const appointment = await HrAppointment.findByPk(contract.appointmentId as number);
+  if (appointment) {
+    await appointment.update({ status: 'ENDED', endDate: new Date() });
+    await changeEmployeeStatus(appointment.employeeId as number, 'SEPARATED', new Date().toISOString().slice(0, 10), 'Contract ended', request.authenticatedUser?.id ?? null);
+    await deactivateAccount(appointment.employeeId as number, request.authenticatedUser?.id ?? null).catch((error) => { if (!(error instanceof HrError) || error.status !== 404) throw error; });
+  }
+  await audit(request.authenticatedUser?.id ?? null, 'HR_CONTRACT_ENDED', 'HrContract', id, { appointmentId: contract.appointmentId });
+  ok(response, 'Contract ended and employee access deactivated', contract.toJSON());
 }
 
 export async function listContractTemplatesHandler(_request: Request, response: Response): Promise<void> {
