@@ -1,0 +1,9 @@
+import { DataTypes, type QueryInterface } from 'sequelize';
+import { addColumns, createTable, enumOf, fk, idColumn, json, text, timestamps, uint } from '../migrationHelpers.js';
+export async function up(q: QueryInterface): Promise<void> {
+  await addColumns(q, 'student_transcripts', { verification_code: { type: DataTypes.STRING(100), allowNull: true, unique: true }, serial: { type: DataTypes.STRING(80), allowNull: true, unique: true }, fee_ledger_entry_id: uint(), version: uint(false, 0) });
+  await createTable(q, 'transcript_requests', { id: idColumn, student_user_id: fk('users'), type: enumOf(['OFFICIAL','PROVISIONAL']), status: enumOf(['REQUESTED','PAID','ISSUED','REJECTED'], false, 'REQUESTED'), transcript_id: fk('student_transcripts', true, 'SET NULL'), fee_ledger_entry_id: uint(), serial: { type: DataTypes.STRING(80), allowNull: true, unique: true }, ...timestamps });
+  await createTable(q, 'graduation_applications', { id: idColumn, student_user_id: fk('users'), status: enumOf(['APPLIED','AUDITED','CLEARED','APPROVED','DEGREE_ISSUED'], false, 'APPLIED'), audit_snapshot: json(true), reason: text(), approved_by: fk('users', true, 'SET NULL'), approved_at: { type: DataTypes.DATE, allowNull: true }, ...timestamps }, [{ fields: ['student_user_id'], name: 'uq_graduation_student', unique: true }]);
+  await createTable(q, 'degree_certificates', { id: idColumn, graduation_application_id: fk('graduation_applications'), student_user_id: fk('users'), serial: { type: DataTypes.STRING(80), allowNull: false, unique: true }, issued_at: { type: DataTypes.DATE, allowNull: false }, ...timestamps }, [{ fields: ['student_user_id'], name: 'uq_degree_student', unique: true }]);
+}
+export async function down(q: QueryInterface): Promise<void> { for (const t of ['degree_certificates','graduation_applications','transcript_requests']) if (await q.tableExists(t)) await q.dropTable(t); }

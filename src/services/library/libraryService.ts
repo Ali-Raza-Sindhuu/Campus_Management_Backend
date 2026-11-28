@@ -2,6 +2,7 @@ import { QueryTypes, type Model, type ModelStatic, type Transaction } from 'sequ
 import { sequelize } from '../../db/connection.js';
 import { claimJob, updateWithVersion, withTransaction } from '../../lib/concurrency.js';
 import { postCharge } from '../finance/ledgerService.js';
+import { getStudentStatus } from '../studentStatus.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
 import {
   LibraryCategory,
@@ -324,16 +325,8 @@ async function assertEligible(member: LibraryMemberRow, transaction: Transaction
     if (!employee) throw new ForbiddenError('The linked HR employee is not active.');
     return;
   }
-  const columns = await sequelize.getQueryInterface().describeTable('student_profiles');
-  if (!columns.status) {
-    throw new ConflictError('Student eligibility cannot be verified: student_profiles.status is missing and no getStudentStatus helper exists.');
-  }
-  const profile = await selectOne<Row>(
-    'SELECT status FROM student_profiles WHERE user_id = :userId FOR UPDATE',
-    { userId: member.student_id },
-    transaction,
-  );
-  if (!profile || profile.status !== 'ACTIVE') throw new ForbiddenError('The linked student is not active.');
+  const status = await getStudentStatus(Number(member.student_id), transaction);
+  if (status !== 'ACTIVE') throw new ForbiddenError(`The linked student is not active; current status is ${status ?? 'unknown'}.`);
 }
 
 async function getSelfMember(context: MemberContext, transaction: Transaction, create: boolean): Promise<LibraryMemberRow | null> {

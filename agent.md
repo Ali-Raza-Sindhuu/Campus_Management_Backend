@@ -111,7 +111,7 @@ The academic JSON entry in `admin_module_workspaces` is deprecated and is no lon
 - [x] At the same moment, renew and return the same loan: the test renew serialized first, then return succeeded; final status was `RETURNED` with `activeKey: null`.
 - [x] At the same moment, return two copies of one title with queue positions 1 and 2: both returns completed; holds advanced in positions 1 then 2, once each.
 - [x] Start the overdue-fine job twice with one day key: one claim succeeded, one claim was rejected, and exactly one daily fine row was created.
-- [x] Change a student's live profile status to `WITHDRAWN`, then issue: refused with 403. The local schema has no `student_profiles.status`, so this branch was exercised with a temporary test-only column that was removed; production student lending fails closed until SIS supplies the status source.
+- [ ] Change a student's live SIS status to `WITHDRAWN`, then issue: expected refusal with 403 from `getStudentStatus`; not run in this environment.
 - [x] At the same moment, create the same barcode twice: one insert succeeded and the unique constraint rejected the other.
 - [x] Two simultaneous approvals of the same HR leave request (`approveLeaveRequest`): one succeeded, one rejected (409), remaining balance `2`, 1 `USAGE` ledger row.
 - [x] Two simultaneous payroll run creations for the same period (`calculatePayrollRun`): one succeeded, one rejected (`uq_hr_payroll_run_period_type`), 1 `HrPayrollRun` row.
@@ -121,6 +121,136 @@ The academic JSON entry in `admin_module_workspaces` is deprecated and is no lon
 ## Daily handoff
 
 Record changed files, migration names, endpoint contracts, verification commands/results, and unresolved blockers here. Never modify or delete an applied migration.
+
+## Day 4 satellite delivery — Campus Facilities, Hostel and Transport — 2026-11-28
+
+### Module status
+
+Campus facilities, hostel operations, transport operations, and the aggregated operations clearance hook are implemented in the backend. The implementation reuses `withTransaction`, `updateWithVersion`-style locked version checks, the global idempotency middleware, `getStudentStatus`, `ensureAndLockFinanceAccount`, `postCharge`, `postCredit`, `getFeeClearance`, and the existing `hr_employees`/`student_profiles` records. Existing `academic_rooms` rows retain `block` and gain nullable `building_id`.
+
+### Migrations
+
+- `240-campus-facilities`: buildings, blocks, services, and nullable academic-room building link.
+- `241-hostel`: hostels, rooms, beds, fee plans, applications, allocations, allocation history, and incidents; unique active student/bed keys and room/bed uniqueness.
+- `242-transport`: vehicles, routes, stops, route vehicles, fee plans, settings, subscriptions, and subscription history; unique active person key and route/vehicle/shift uniqueness.
+- `243-operations-roles`: adds the `HOSTEL_WARDEN` role when absent.
+
+### Endpoint contracts
+
+All responses use `{ success, message, data, errors? }`; list responses use `data: { items, meta: { page, pageSize, total } }`. Versioned PATCH bodies accept `{ version, ...changedFields }` and return the updated row with its incremented version.
+
+- Public: `GET /api/v1/public/campus/facilities` → active buildings; `GET /api/v1/public/campus/services` → active services with `is_public=1`.
+- Campus admin CRUD: `/admin/campus/buildings`, `/admin/campus/blocks`, `/admin/campus/services` with GET/POST/PATCH `/:id`. Create accepts the table fields; PATCH accepts version plus changed fields.
+- Hostel admin CRUD: `/admin/hostel/hostels`, `/admin/hostel/rooms`, `/admin/hostel/beds`, `/admin/hostel/feePlans`, `/admin/hostel/incidents` with GET/POST/PATCH `/:id`.
+- `POST /admin/hostel/allocations` accepts `{ studentUserId, bedId, semesterId?, feePlanId?, startDate }` and returns the ACTIVE allocation. `POST /admin/hostel/allocations/:id/vacate` and `/transfer` close it and return the allocation. `GET /admin/hostel/clearance/:studentId` returns `{ cleared, activeAllocation, openIncidents, unpaidHostelDues, finance }`.
+- Transport admin CRUD: `/admin/transport/vehicles`, `/admin/transport/routes`, `/admin/transport/stops`, `/admin/transport/routeVehicles`, `/admin/transport/transportFeePlans` with GET/POST/PATCH `/:id`.
+- `POST /admin/transport/subscriptions` accepts `{ personType: 'STUDENT'|'STAFF', studentUserId?|hrEmployeeId?, routeVehicleId, stopId, startDate, feePlanId? }`; it returns the ACTIVE subscription. `POST /admin/transport/subscriptions/:id/end` and `DELETE /admin/transport/subscriptions/:id` release one seat and return the closed subscription. `GET /admin/transport/clearance/:personId` returns `{ cleared, activeSubscription, unpaidTransportDues }`.
+- Student self-service: `GET /student/hostel`, `POST /student/hostel/applications` with `{ semesterId?, preferences? }`, `GET /student/transport`, and `GET /student/operations/clearance`.
+- Staff self-service: `GET /staff/transport`.
+
+### Connection matrix
+
+| Module | Depends on | Feeds |
+|---|---|---|
+| Facilities | Academic rooms | Public campus facilities and timetable room linkage |
+| Hostel | SIS status/profile, HR wardens, Finance ledger/fee heads, semesters | Graduation and exam clearance through `getOperationsClearance` |
+| Transport | SIS status, active HR employees, Finance ledger/fee heads | Graduation and exam clearance through `getOperationsClearance` |
+| Operations clearance | Library clearance data, Hostel clearance, Transport clearance | Future Graduation and Exam clearance |
+
+### Verification checklist
+
+- [x] `npm.cmd run build`.
+- [ ] `npm.cmd run migrate`: blocked before application by Node `uv_os_get_passwd returned ENOMEM` in the host environment; no migration was applied from this session.
+- [ ] Server start/health: blocked by the same host-level Node startup limitation; run `npm.cmd start`, then `GET /api/v1/health` after resolving the host error.
+- [ ] Race 1, two students allocating one bed: exact command is two concurrent `POST /api/v1/admin/hostel/allocations` calls for the same `bedId`; expected one success and one 409. Not run because the server/database could not start.
+- [ ] Race 2, one student allocating two beds: two concurrent allocation POSTs with the same student; expected one success and one 409 from the unique active student key. Not run for the same blocker.
+- [ ] Race 3, two subscriptions for the last seat: two concurrent subscription POSTs for one route vehicle; expected one success, one 409, and `seats_taken <= seats_total`. Not run for the same blocker.
+- [ ] Race 4, repeated allocation/subscription idempotency key: repeat the same request with the same `Idempotency-Key`; expected one ledger charge. Not run for the same blocker.
+- [ ] Race 5, concurrent vacates/cancels: send two close requests; expected one success, one 409, one credit, and one released bed/seat. Not run for the same blocker.
+- [ ] Race 6, concurrent waitlist promotion: not run; waitlist promotion job remains a follow-up item.
+- [ ] Race 7, status changes during allocation: not run; allocation checks SIS status and locks the finance account inside its transaction.
+- [ ] Race 8, duplicate building/room/bed/vehicle values: not run; schema unique indexes provide the final defence.
+
+### Blockers and follow-up
+
+The local migration/server checks could not execute because Node 24 failed in `uv_os_get_passwd` with `ENOMEM`. Hostel application review/promotion endpoints, bulk bed generation, detailed occupancy/seat reports, and configurable prorated refund calculations remain follow-up work; the core transactional allocation/subscription and clearance hooks are present.
+
+## Day 4 completion — Hostel, Transport and Facilities hardening — 2026-11-28
+
+### What existed and what was added
+
+Migrations `240–243`, the operations service, controller, and routes already existed. I preserved those migrations and added only migration `244-transport-subscription-requests` for non-auto-approved transport self-service. The existing facilities public handlers already filter active buildings and active public services; no public facilities query was broadened.
+
+Added:
+
+- Hostel application review (`APPROVED`, `REJECTED`, `WAITLISTED`) with reviewer and reason, student-owned cancellation, gender/room-type availability, bulk bed generation, occupancy report, claimed ordered waitlist promotion, and promotion after a successful bed release.
+- Hostel transfer now locks the source allocation and target bed, creates the new active allocation, preserves history, and posts idempotent refund/charge adjustments.
+- Hostel and transport vacate/cancel credits now follow `NONE`, `FULL`, and date-based `PRORATA` fee-plan rules.
+- Transport self-service subscribe requests respect `transport_settings.auto_approve`; pending requests have admin decision endpoints. Added cancellation, route transfer, seats/subscribers/unpaid-dues reports, and self-service student/staff subscribe routes.
+- Library student eligibility now calls `getStudentStatus` using the student user ID inside the issue transaction.
+
+### New migration
+
+- `244-transport-subscription-requests`: adds `transport_subscription_requests` with student/staff ownership, route/stop/fee-plan fields, pending/approved/rejected/cancelled state, reviewer, reason, and indexes. It is registered in `src/db/migrate.ts` and `src/db/migrationStatus.ts`.
+
+The single command `npm.cmd run migrate` attempt was blocked before database access by Node 24: `uv_os_get_passwd returned ENOMEM`. Do not retry it in a loop. Exact command to run later after resolving the host issue:
+
+```powershell
+cd D:\Campus-Management-System\Campus_Management_Backend
+npm run migrate
+npm run migrate:status
+```
+
+### Endpoint shapes
+
+- `POST /api/v1/admin/hostel/applications/:id/review` body `{ status: 'APPROVED'|'REJECTED'|'WAITLISTED', reason?: string|null }`; returns the reviewed application.
+- `DELETE /api/v1/student/hostel/applications/:id`; returns the caller-owned cancelled application.
+- `GET /api/v1/student/hostel/availability?gender=MALE|FEMALE&roomType=...`; returns available bed counts grouped by hostel and room.
+- `POST /api/v1/admin/hostel/rooms/:roomId/beds/bulk` body `{ count }`; returns `{ roomId, createdBedIds, count }`.
+- `GET /api/v1/admin/hostel/reports/occupancy`; returns hostel room, bed, occupied-bed, and available-bed totals.
+- `POST /api/v1/admin/hostel/beds/:bedId/promote-waitlist`; claims `hostel-waitlist-promotion` once per bed/date and returns `{ claimed, promoted }`.
+- `POST /api/v1/admin/hostel/allocations/:id/transfer` body `{ toBedId }`; returns the new active allocation. Vacate remains `POST /api/v1/admin/hostel/allocations/:id/vacate`.
+- `POST /api/v1/student/transport/subscribe` and `POST /api/v1/staff/transport/subscribe` body `{ routeVehicleId, stopId, startDate, feePlanId? }`; returns either `{ approved: true, subscription }` or `{ approved: false, request }`.
+- `GET /api/v1/admin/transport/requests` uses `{ page, pageSize, q, sort }` and returns `{ items, meta: { page, pageSize, total } }`; `POST /api/v1/admin/transport/requests/:id/decide` body `{ decision: 'APPROVE'|'REJECT', reason?: string|null }`.
+- `DELETE /api/v1/student/transport/subscriptions/:id` and the staff equivalent cancel and release one seat. `POST /api/v1/admin/transport/subscriptions/:id/transfer` body `{ routeVehicleId, stopId }` transfers one subscription.
+- `GET /api/v1/admin/transport/reports` returns `{ seatsByRoute, subscribersByRoute, unpaidTransportDues }`.
+- Public facilities remain `GET /api/v1/public/campus/facilities` (active buildings) and `GET /api/v1/public/campus/services` (active `is_public=1` services).
+
+### Course registration and attendance sessions
+
+Migration `220-course-registration-and-attendance` adds `registration_settings`, `registration_waitlist`, `student_registration_history`, advisor approval/version/withdrawal fields on `student_course_registrations`, and `student_attendance_sessions` with unique section/date/timetable protection. Migration `221-scholarship-publication-visibility` adds `scholarship_schemes.is_public`. Migration `222-program-publication-visibility` adds `programs.is_public`.
+
+Real registration endpoints:
+
+- `GET /api/v1/student/registration/offerings?semesterId=<id>` and `GET /api/v1/admin/registrations/offerings?semesterId=<id>` return open offerings with sections `{ id, offeringId, sectionCode, capacity, status, enrolledCount, waitlistCount, availableSeats }`.
+- `POST /api/v1/student/registrations` body `{ offeringId, sectionId, allowWaitlist? }`; returns `{ message, registrationId, status, waitlisted, ... }`.
+- `GET /api/v1/student/registrations` and `GET /api/v1/admin/students/:studentId/registrations` return registration rows including course, semester, and section associations.
+- `DELETE /api/v1/student/registrations/:id` and the admin equivalent drop a registration; `POST /api/v1/admin/registrations/waitlist/:id/promote` promotes one waitlist row.
+- `POST /api/v1/admin/registrations` body `{ studentUserId, offeringId, sectionId, allowWaitlist?, overrideApproved?, overrideReason? }` supports admin registration overrides.
+- Attendance-session persistence exists in migration `220`; no attendance-session route is registered yet. Registration reports, advisor approval routes, bulk registration route, timetable route for a student's generated timetable, and teacher roster routes are not present in the current route table.
+
+### Verification status and exact commands
+
+- [x] `npm.cmd run build` passed with zero TypeScript errors.
+- [x] `GET http://localhost:8000/api/v1/health` returned HTTP 200. `npm.cmd start` itself could not bind because port 8000 was already occupied by an existing process.
+- [ ] Migration application: run `cd D:\Campus-Management-System\Campus_Management_Backend; npm run migrate; npm run migrate:status` after the Node ENOMEM host issue is resolved. Not run successfully here.
+- [ ] Race 1 — two allocations for one bed: issue two concurrent `POST /api/v1/admin/hostel/allocations` requests with the same `bedId`; expected exactly one success and one 409. Not run; no database fixture/session.
+- [ ] Race 2 — one student, two beds: issue two concurrent allocation requests for one student and different beds; expected exactly one success from the active-student unique key. Not run.
+- [ ] Race 3 — last transport seat: issue two concurrent subscribe requests; expected exactly one success/request and `seats_taken <= seats_total`. Not run.
+- [ ] Race 4 — repeated allocation/subscription idempotency key: repeat the same request concurrently; expected one ledger charge. Not run.
+- [ ] Race 5 — two vacates/cancels: issue two concurrent close requests; expected one credit and one release. Not run.
+- [ ] Race 6 — two beds freed simultaneously: call two concurrent `POST /admin/hostel/beds/:bedId/promote-waitlist`; expected ordered, once-only promotion under `claimJob`. Not run.
+- [ ] Race 7 — WITHDRAWN during allocation: concurrently change SIS status and allocate; expected one consistent transaction outcome. Not run.
+- [ ] Race 8 — duplicate building code, room number, bed number, vehicle registration: submit duplicate creates concurrently; expected one success per unique key. Not run.
+- [ ] Extra — two vacates at once, status change during allocation, ten parallel transport subscribes, and duplicate room/bed/vehicle values: not run for the same database/fixture blocker.
+
+### Remaining blocked items
+
+Migration `244` is coded and registered but not applied in this session because the one migration command hit `uv_os_get_passwd`/`ENOMEM`. The existing port-8000 process was not stopped or modified. Race checks require a running database plus authenticated student/admin/HR fixtures and therefore remain explicitly unticked.
+
+### Migration correction — 2026-11-28
+
+The first database-backed migration attempt reported `Unknown column 'description' in 'field list'` from `243-operations-roles`. The existing `roles` schema contains `name` only, so the still-unapplied migration was corrected to use `INSERT IGNORE INTO roles (name) VALUES ('HOSTEL_WARDEN')`. `npm.cmd run build` passed afterward. A single rerun of `npm.cmd run migrate` then hit the host-level Node `uv_os_get_passwd returned ENOMEM` before database access; `243`/`244` still need the exact commands above after that host issue is resolved.
 
 ## HR integration & race hardening — 2026-11-27
 
@@ -177,7 +307,7 @@ All responses use `{ success, message, data, errors? }`; numeric resource versio
 ### Shared prerequisite verification
 
 - `withTransaction`, `updateWithVersion`, `claimJob`, the idempotency middleware, central `ConflictError`/`ForbiddenError`/`NotFoundError` handling, and the `LIBRARIAN` role are present.
-- Missing: there is no `getStudentStatus` helper, and `student_profiles` has no `status` column. The library checks for the profile column and refuses student circulation with a clear 409 until SIS provides the required live source; staff eligibility uses an active `hr_employees` row.
+- Library student eligibility now calls `getStudentStatus(users.id)` inside the issue/reserve transaction; staff eligibility continues to use an active `hr_employees` row.
 
 ### Migrations and verification
 
@@ -186,7 +316,7 @@ All responses use `{ success, message, data, errors? }`; numeric resource versio
 - Settings are per `STUDENT`/`STAFF`: `loanDays`, `maxLoans`, `maxRenewals`, `finePerDay`, `fineCap`, `unpaidFineThreshold`, `overdueBlockDays`, `version`. A zero `unpaidFineThreshold` blocks on any positive unpaid/posted balance.
 - `npm run build` passed. `npm run migrate:status` reports 180 and 181 applied. The backend started on port 8128 and `/api/v1/health` and `/api/v1/health/ready` returned `healthy` and `ready`.
 - Six requested concurrency checks passed on local service-level concurrent calls. A separate threshold check confirmed that a balance equal to its configured threshold blocks issue. All temporary members, loans, fines, titles, copies, reservations, settings, student fixture, and temporary profile status column were cleaned up.
-- Blocker: the student eligibility race was verified with a temporary test-only `student_profiles.status` column because the shared SIS model/schema does not provide it. With the actual schema, student issue/reserve attempts fail closed with 409 until SIS adds the required status source. No source was guessed from admission records.
+- Student eligibility race verification remains not run because no authenticated SIS fixture was available; production code uses the shared SIS status source and does not read `student_profiles.status`.
 
 ### API contracts
 
@@ -358,3 +488,89 @@ Use isolated, disposable fixtures and remove them after each check; do not run t
 - Screenshot: `D:\cms_test_evidence\teacher-forced-password.png`. Academic/HR lifecycle workflows, enrolment, SIS, library, and concurrency remain unverified.
 - The test group, account, and programme are intentionally retained. No existing records were deleted or edited for this verification.
 - Assumption: programme/session records remain private until deliberately published. Academic workflow completion, applicant enrolment, student/teacher, HR, SIS, library, and concurrency flows remain unverified.
+
+## Day 5 â€” Attendance marking and assessment schemes â€” 2026-11-28
+
+### Status and migrations
+
+Implemented the first connected attendance/assessment slice without editing any applied migration. New migrations are `300-attendance-marking` and `301-assessment-schemes`, registered in both migration runners. Migration 300 adds attendance settings, attendance leave requests, condonation/override audit tables, attendance session version/submission fields, and a compatible `LEAVE` attendance status. Migration 301 adds section assessment schemes/components, component submission state, and per-student component marks.
+
+Existing registration migration 220 remains unchanged and is the source of truth for `student_attendance_sessions` (`semester_id`, `section_id`, `timetable_slot_id`, dates/times, room, employee, status). The new routes use that schema and the existing `section_instructors`, `teachers_user`, `hr_employees`, and registered-course rows.
+
+### Endpoint contracts
+
+Responses use `{ success, message, data, errors? }`.
+
+- Teacher: `GET /teacher/sections`; `GET /teacher/sections/:sectionId/sessions`; `GET /teacher/attendance/sessions/:sessionId` returns the assigned section roster and existing marks; `PUT /teacher/attendance/sessions/:sessionId` accepts `{ version, marks: [{ studentUserId, status: PRESENT|ABSENT|LATE|EXCUSED|LEAVE }] }`; `POST /teacher/attendance/sessions/:sessionId/submit` accepts `{ version }`.
+- Student: `GET /student/attendance`; `GET /student/attendance/:sectionId/summary`; `POST /student/attendance/leave-requests` accepts `{ sectionId, startDate, endDate, reason, documentPath? }`; `GET /student/assessment/:sectionId` returns approved/locked components and the caller's marks.
+- Assessment: teacher `GET|POST /teacher/assessment/schemes/:sectionId`; POST accepts `{ version?, components: [{ type, title, weightPercent, maxMarks }] }`; `PUT /teacher/assessment/components/:componentId/marks` accepts `{ marks: [{ studentUserId, registrationId, marks?, status? }] }`.
+- Admin: `PUT /admin/attendance/sessions/:sessionId` uses the teacher mark body plus mandatory `reason` for overrides; `GET /admin/attendance/reports/shortage-by-student` returns shortage rows.
+
+Teacher section ownership, active HR linkage, registered-on-session-date checks, marking-window checks, locked-session overrides, and optimistic version conflicts are enforced in the service transaction. The registration/finance modules were not altered.
+
+### Verification
+
+- [x] `npm.cmd run build` passed with zero TypeScript errors and no new `any`.
+- [ ] `npm.cmd run migrate` and `npm.cmd run migrate:status`: not run after the earlier Node `uv_os_get_passwd returned ENOMEM` failure; do not retry in a loop. Run from `D:\Campus-Management-System\Campus_Management_Backend` with `npm run migrate`, then `npm run migrate:status` after resolving the host Node issue.
+- [ ] Server start and health 200: not run for the same host-level Node blocker. Exact commands: `npm run start`, then `Invoke-WebRequest http://127.0.0.1:8000/api/v1/health`.
+- [ ] Generate assessment, open challan, post counter payment, ledger zero and challan PAID: not run; finance flow requires a live database and fixture IDs.
+- [ ] Duplicate payment twice quickly: not run; existing finance idempotency implementation is unchanged.
+- [ ] Registration clearance changes after payment: not run; existing registration/finance integration was not changed in this slice.
+- [ ] Last-seat two-context registration: not run; existing registration race checks remain documented in the earlier section.
+- [ ] Requester self-approval refusal: not run for Day 5; existing finance maker-checker implementation remains unchanged.
+- [ ] Attendance/assessment races: not run without a live database: two teachers marking the same session version (expect one 409), two marks for one student/component (expect one unique row), two admin overrides on a locked session (expect serialized audit rows), and status change to WITHDRAWN during marking (expect registration validation refusal).
+
+### Not yet connected / open problems
+
+The legacy examination/marks tables and routes from migration 052 remain in place; this delivery does not yet add an examination scheduling/publishing workflow, moderator queue endpoints, component moderation/publish transition endpoints, attendance condonation decision endpoints, leave approval endpoints, bulk session generation UI/API beyond the existing generator, timetable-specific teacher response, or the full below-threshold/daily-compliance report family. The new assessment scheme save path also needs a follow-up approval transition that validates component weights equal 100 before setting `APPROVED`. These are explicitly not claimed as complete.
+
+## Day 5 Part 2 — Examinations, results, transcripts and graduation — 2026-11-28
+
+### What existed and what was reused
+
+The repository already had migration-052 tables/models for `student_examinations`, `student_marks`, `student_gpa_snapshots`, `student_transcripts`, academic calendar windows, registration records, grading versions/scales and programme grading assignments. This delivery reuses those tables, `getStudentStatus`, `getFeeClearance`, the previous attendance summary, locked `nextValue` sequences, and existing authentication middleware. No applied migration was edited.
+
+### New migrations
+
+- `320-examination-scheduling`: exam sessions, papers, invigilators, seats, hall tickets, exam attendance and UFM cases.
+- `321-results-and-standing`: result batches/holds, academic standings, revaluation requests, result versions, and optimistic fields on student marks.
+- `322-transcripts-graduation`: transcript requests, verification/serial fields, graduation applications, and degree certificates.
+- `323-exam-controller-role`: adds the `EXAM_CONTROLLER` reference role.
+
+All four are registered in `src/db/migrate.ts` and `src/db/migrationStatus.ts`.
+
+### Endpoint shapes
+
+Protected responses use `{ success, message, data, errors? }`.
+
+- Exam admin: `POST /admin/exams/sessions` body `{ semesterId, type: MIDTERM|FINAL|SUPPLEMENTARY|IMPROVEMENT, title }`; `POST /admin/exams/date-sheet/validate` body `{ semesterId, sectionId, date, start, end, roomId?, employeeIds? }` returns clash objects; `POST /admin/exams/papers` accepts the schedule fields plus `{ sessionId, offeringId, maxMarks }`; `POST /admin/exams/papers/:paperId/seats` accepts `{ confirm: true }`; `GET /admin/exams/students/:studentId/sessions/:sessionId/eligibility` returns `{ eligible, reasons, fee, status }`; `POST /admin/exams/students/:studentId/sessions/:sessionId/hall-ticket` accepts `{ overrideReason? }`.
+- Results: `POST /admin/results/batches/:batchId/transition` accepts `{ action: COMPUTE|APPROVE|LOCK|PUBLISH }`; `GET /student/results` returns published, unheld legacy marks; `GET /student/results/gpa` returns GPA snapshots.
+- Transcripts: `POST /student/transcript/requests` accepts `{ type: OFFICIAL|PROVISIONAL }`; `POST /admin/transcript/requests/:requestId/issue` issues a serial and verification code; `GET /public/verify/transcript/:code` returns only `{ valid, issueDate?, status? }`.
+- Graduation: `POST /student/graduation/apply` creates/returns the student application; `POST /admin/graduation/:studentId/approve` approves only a `CLEARED` application and creates one degree serial.
+
+### Connection matrix
+
+| Module | Depends on | Feeds |
+|---|---|---|
+| Examinations | Registration, Timetable, Attendance, Finance, HR | Hall tickets, conduct and results |
+| Results | Examinations, assessment components/marks, grading versions | GPA, standing, transcripts and graduation |
+| Graduation | Results, Finance clearance, Operations clearance, SIS status | Degree certificate and convocation data |
+
+### Verification checklist
+
+- [x] `npm.cmd run build` passes with zero TypeScript errors and no new `any`.
+- [ ] Migrations: not run because Node previously failed before DB access with `uv_os_get_passwd returned ENOMEM`. After resolving Node: `cd D:\Campus-Management-System\Campus_Management_Backend`; `npm run migrate`; `npm run migrate:status`.
+- [ ] Server/health: not run for the same blocker. Commands: `npm run start`; `Invoke-WebRequest http://127.0.0.1:8000/api/v1/health`.
+- [ ] Result computation, publication-versus-late-mark, GPA recompute, hall-ticket duplicate, seat/date-sheet races, graduation double approval, revaluation duplicate, 20 transcript serials, and status/registration race: not run without a live database and fixtures. Result computation, standing, revaluation application, and graduation clearance are also incomplete.
+
+### Not yet connected / open problems
+
+Final result computation from moderated components, grading assignment use, GPA/CGPA recomputation, academic-policy standing thresholds, result hold release, revaluation fee/application, exam attendance/UFM decisions, student hall-ticket GET/print, transcript fee posting and student GET, curriculum graduation audit, `getOperationsClearance` during approval, SIS transition to `GRADUATED`, convocation list, teacher published-result endpoints, and moderator/revaluation queues remain open. `EXAM_CONTROLLER` exists, but no permission rows were seeded because the exact permission contract was not present in the existing role schema.
+
+## Course advertisements — 2026-11-28
+
+Added migration `324-admission-program-advertisements`, registered in both migration runners. It creates `admission_program_advertisements` (one versioned row per `program_admission_sessions` offering, banner URL, tagline, highlights, brochure URL, public-list flag and audit actors) and `admission_walk_in_centers` (session, location, contact details, dates, notes, status and version). It does not reference Finance, Hostel, Transport, Library or LMS.
+
+Endpoints: `GET/POST/PATCH /api/v1/admin/admission-advertisements`, `GET /api/v1/admin/admission-advertisements/:id`, `GET/POST/PATCH /api/v1/admin/walk-in-centers`; public `GET /api/v1/public/admission-advertisements`, `GET /api/v1/public/admission-advertisements/:id`, and `GET /api/v1/public/walk-in-centers`. List responses use `{ success, message, data: { items, meta: { page, pageSize, total } } }`; public queries filter to listed advertisements, active/public programmes, open sessions, and published/current walk-in centres.
+
+`npm.cmd run build` passed. Migration application and live HTTP verification were not run because the earlier environment blocker (`uv_os_get_passwd returned ENOMEM`) prevented reliable database/server startup. The existing admissions pipeline remains intact and is the next stage; no admission workflow tables or routes were replaced.

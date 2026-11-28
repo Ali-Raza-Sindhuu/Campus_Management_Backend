@@ -1,0 +1,16 @@
+import { Router } from 'express';
+import { requireAuth, requireRoles } from '../middlewares/auth.js';
+import { adminAdvertisements, adminWalkIns, advertisementDetail, publicAdvertisementDetail, publicAdvertisements, publicWalkIns, saveAdvertisementController, saveWalkIn } from '../controllers/admissionAdvertisementController.js';
+const router = Router();
+const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ADMISSION_MANAGER', 'ADMISSION_OFFICER')];
+router.get('/public/admission-advertisements', publicAdvertisements);
+router.get('/public/admission-advertisements/:id', publicAdvertisementDetail);
+router.get('/public/walk-in-centers', publicWalkIns);
+router.get('/admin/admission-advertisements', ...admin, adminAdvertisements);
+router.get('/admin/admission-advertisements/:id', ...admin, advertisementDetail);
+router.post('/admin/admission-advertisements', ...admin, saveAdvertisementController);
+router.patch('/admin/admission-advertisements/:id', ...admin, saveAdvertisementController);
+router.get('/admin/walk-in-centers', ...admin, adminWalkIns);
+router.post('/admin/walk-in-centers', ...admin, saveWalkIn);
+router.patch('/admin/walk-in-centers/:id', ...admin, saveWalkIn);
+export default router;

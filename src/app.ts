@@ -28,6 +28,10 @@ import contentRoutes from './routes/contentRoutes.js';
 import { idempotency } from './middlewares/idempotency.js';
 import libraryRoutes from './routes/library/libraryRoutes.js';
 import financeRoutes from './routes/finance/financeRoutes.js';
+import operationsRoutes from './routes/operationsRoutes.js';
+import attendanceAssessmentRoutes from './routes/attendanceAssessmentRoutes.js';
+import examinationResultsRoutes from './routes/examinationResultsRoutes.js';
+import admissionAdvertisementRoutes from './routes/admissionAdvertisementRoutes.js';
 
 const app = express();
 
@@ -107,6 +111,10 @@ app.use('/api/v1', courseRegistrationRoutes);
 app.use('/api/v1', studentAcademicRoutes);
 app.use('/api/v1', libraryRoutes);
 app.use('/api/v1', financeRoutes);
+app.use('/api/v1', operationsRoutes);
+app.use('/api/v1', attendanceAssessmentRoutes);
+app.use('/api/v1', examinationResultsRoutes);
+app.use('/api/v1', admissionAdvertisementRoutes);
 
 app.use('/api', hrRoutes);
 app.use('/api', teacherRoutes);
@@ -125,6 +133,10 @@ app.use('/api', courseRegistrationRoutes);
 app.use('/api', studentAcademicRoutes);
 app.use('/api', libraryRoutes);
 app.use('/api', financeRoutes);
+app.use('/api', operationsRoutes);
+app.use('/api', attendanceAssessmentRoutes);
+app.use('/api', examinationResultsRoutes);
+app.use('/api', admissionAdvertisementRoutes);
 
 app.use((_request, response) => {
   response.status(404).json({ success: false, message: 'Route not found' });

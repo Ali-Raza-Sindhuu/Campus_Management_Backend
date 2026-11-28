@@ -113,6 +113,18 @@ const migrationNames = [
   '220-course-registration-and-attendance',
   '221-scholarship-publication-visibility',
   '222-program-publication-visibility',
+  '240-campus-facilities',
+  '241-hostel',
+  '242-transport',
+  '243-operations-roles',
+  '244-transport-subscription-requests',
+  '300-attendance-marking',
+  '301-assessment-schemes',
+  '320-examination-scheduling',
+  '321-results-and-standing',
+  '322-transcripts-graduation',
+  '323-exam-controller-role',
+  '324-admission-program-advertisements',
 ];
 
 try {

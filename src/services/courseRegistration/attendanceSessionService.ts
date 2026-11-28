@@ -3,6 +3,7 @@ import { sequelize } from '../../db/connection.js';
 import { claimJob, withTransaction } from '../../lib/concurrency.js';
 import { AcademicCalendarEvent } from '../../models/index.js';
 import { StudentAttendanceSession } from '../../models/studentRegistration.js';
+import { attendanceSummary as liveAttendanceSummary } from '../attendanceAssessmentService.js';
 
 const DAY_INDEX: Record<string, number> = {
   SUNDAY: 0,
@@ -25,23 +26,12 @@ export interface AttendanceSummaryHook {
   percentage: number;
 }
 
-/**
- * Day 5 hook: returns zeros until student_attendance_records marking is built.
- */
 export async function getAttendanceSummary(
   studentUserId: number,
   sectionId: number,
 ): Promise<AttendanceSummaryHook> {
-  return {
-    studentUserId,
-    sectionId,
-    totalSessions: 0,
-    attended: 0,
-    absent: 0,
-    late: 0,
-    excused: 0,
-    percentage: 0,
-  };
+  const summary = await liveAttendanceSummary(studentUserId, sectionId);
+  return { studentUserId, sectionId, totalSessions: Number(summary.totalSessions), attended: Number(summary.attended), absent: Number(summary.absent), late: Number(summary.late), excused: Number(summary.excused), percentage: Number(summary.percentage) };
 }
 
 interface SlotRow {

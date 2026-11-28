@@ -76,6 +76,18 @@ import { up as createFinanceRolesPermissions } from './migrations/201-finance-ro
 import { up as createCourseRegistrationAndAttendance } from './migrations/220-course-registration-and-attendance.js';
 import { up as addScholarshipPublicationVisibility } from './migrations/221-scholarship-publication-visibility.js';
 import { up as addProgramPublicationVisibility } from './migrations/222-program-publication-visibility.js';
+import { up as createCampusFacilities } from './migrations/240-campus-facilities.js';
+import { up as createHostel } from './migrations/241-hostel.js';
+import { up as createTransport } from './migrations/242-transport.js';
+import { up as createOperationsRoles } from './migrations/243-operations-roles.js';
+import { up as createTransportSubscriptionRequests } from './migrations/244-transport-subscription-requests.js';
+import { up as createAttendanceMarking } from './migrations/300-attendance-marking.js';
+import { up as createAssessmentSchemes } from './migrations/301-assessment-schemes.js';
+import { up as createExaminationScheduling } from './migrations/320-examination-scheduling.js';
+import { up as createResultsAndStanding } from './migrations/321-results-and-standing.js';
+import { up as createTranscriptsGraduation } from './migrations/322-transcripts-graduation.js';
+import { up as createExamControllerRole } from './migrations/323-exam-controller-role.js';
+import { up as createAdmissionProgramAdvertisements } from './migrations/324-admission-program-advertisements.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -155,6 +167,18 @@ const migrations = [
   { name: '220-course-registration-and-attendance', run: createCourseRegistrationAndAttendance },
   { name: '221-scholarship-publication-visibility', run: addScholarshipPublicationVisibility },
   { name: '222-program-publication-visibility', run: addProgramPublicationVisibility },
+  { name: '240-campus-facilities', run: createCampusFacilities },
+  { name: '241-hostel', run: createHostel },
+  { name: '242-transport', run: createTransport },
+  { name: '243-operations-roles', run: createOperationsRoles },
+  { name: '244-transport-subscription-requests', run: createTransportSubscriptionRequests },
+  { name: '300-attendance-marking', run: createAttendanceMarking },
+  { name: '301-assessment-schemes', run: createAssessmentSchemes },
+  { name: '320-examination-scheduling', run: createExaminationScheduling },
+  { name: '321-results-and-standing', run: createResultsAndStanding },
+  { name: '322-transcripts-graduation', run: createTranscriptsGraduation },
+  { name: '323-exam-controller-role', run: createExamControllerRole },
+  { name: '324-admission-program-advertisements', run: createAdmissionProgramAdvertisements },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the
