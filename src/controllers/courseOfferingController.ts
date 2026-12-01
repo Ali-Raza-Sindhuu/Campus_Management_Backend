@@ -206,3 +206,13 @@ export async function generateOfferings(request: Request, response: Response): P
   });
   ok(response, `${created.length} planned offerings created`, { created, skippedCourseIds: skipped });
 }
+
+export async function openOffering(request: Request, response: Response): Promise<void> {
+  request.body = { ...(request.body as Record<string, unknown>), status: 'OPEN' };
+  return updateOffering(request, response);
+}
+
+export async function closeOffering(request: Request, response: Response): Promise<void> {
+  request.body = { ...(request.body as Record<string, unknown>), status: 'CLOSED' };
+  return updateOffering(request, response);
+}

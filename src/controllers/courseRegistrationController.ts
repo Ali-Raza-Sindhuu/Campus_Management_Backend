@@ -11,6 +11,7 @@ import {
   promoteWaitlistStudent,
   recordCourseGrade,
   registerStudentForCourse,
+  decideAdvisorApproval,
   RegistrationError,
 } from '../services/courseRegistration/registrationService.js';
 
@@ -192,6 +193,19 @@ export async function dropCourse(request: Request, response: Response): Promise<
     if (error instanceof RegistrationError) {
       return fail(response, error.message, error.errors, error.status);
     }
+    throw error;
+  }
+}
+
+export async function decideRegistrationAdvisorApproval(request: Request, response: Response): Promise<void> {
+  const registrationId = paramId(request, 'id');
+  const parsed = z.object({ decision: z.enum(['APPROVE', 'REJECT']), notes: z.string().trim().max(2000).nullable().optional() }).strict().safeParse(request.body);
+  if (!registrationId || !parsed.success) return fail(response, 'Invalid advisor decision', parsed.success ? [] : parsed.error.issues);
+  try {
+    const result = await decideAdvisorApproval({ registrationId, decision: parsed.data.decision, notes: parsed.data.notes, actorUserId: actorId(request) ?? 0, isAdmin: ['SUPER_ADMIN', 'ADMIN'].includes(request.authenticatedRole?.name ?? '') });
+    ok(response, 'Advisor decision recorded', result);
+  } catch (error: unknown) {
+    if (error instanceof RegistrationError) return fail(response, error.message, error.errors, error.status);
     throw error;
   }
 }

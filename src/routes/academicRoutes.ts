@@ -5,6 +5,7 @@ import {
   adminDegrees,
   adminDepartments,
   adminPrograms,
+  getProgram,
   adminSessions,
   adminSessionPrograms,
   createAcademicUnit,
@@ -31,6 +32,20 @@ import {
   updateSession,
   updateSessionProgram,
 } from '../controllers/academicController.js';
+import {
+  archiveSpecialization,
+  approveAcademicCurriculum,
+  createCourseRelation,
+  createLearningOutcome,
+  createSpecialization,
+  deleteCourseRelation,
+  deleteLearningOutcome,
+  listCourseRelations,
+  listLearningOutcomes,
+  listSpecializations,
+  updateLearningOutcome,
+  updateSpecialization,
+} from '../controllers/academicStructureWorkflowController.js';
 import {
   adminAcademicYears,
   adminCalendarEvents,
@@ -154,6 +169,8 @@ import {
   deleteOffering,
   deleteSection,
   generateOfferings,
+  openOffering,
+  closeOffering,
   getOffering,
   listOfferings,
   offeringSuggestions,
@@ -178,6 +195,10 @@ import {
   cancelTimetableSlot,
   createAcademicRoom,
   createTimetableSlot,
+  listAcademicBuildings,
+  createAcademicBuilding,
+  updateAcademicBuilding,
+  archiveAcademicBuilding,
   getInstitutionProfile,
   listAcademicRooms,
   listTimetableSlots,
@@ -186,6 +207,9 @@ import {
   updateTimetableSlot,
   validateTimetableDraft,
 } from '../controllers/academicSchedulingController.js';
+import { academicLookup, academicSidebarBadges, listAcademicResource } from '../controllers/academicModuleController.js';
+import { requireAcademicResourcePermission } from '../middlewares/hrPermissions.js';
+import { requirePermission } from '../middlewares/hrPermissions.js';
 
 const router = Router();
 router.get('/public/departments', publicDepartments);
@@ -198,6 +222,32 @@ router.get('/public/academic-calendar-events', publicCalendarEvents);
 router.get('/academic/windows/current', currentWindows);
 const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
 const academicAdmin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'FACULTY_DEAN', 'DEPARTMENT_HEAD')];
+const academicCrud = (permission: string) => [...academicAdmin, requirePermission(permission)];
+router.get('/admin/academic/sidebar-badges', ...academicAdmin, academicSidebarBadges);
+router.get('/admin/academic/lookups/:resource', ...academicAdmin, requireAcademicResourcePermission('view'), academicLookup);
+
+// Chunk 1: academic structure and curriculum workflows.
+router.get('/admin/academic/programs', ...academicCrud('academic.program.view'), adminPrograms);
+router.get('/admin/academic/programs/:id', ...academicCrud('academic.program.view'), getProgram);
+router.post('/admin/academic/programs', ...academicCrud('academic.program.create'), createProgram);
+router.patch('/admin/academic/programs/:id', ...academicCrud('academic.program.update'), updateProgram);
+router.get('/admin/academic/courses', ...academicCrud('academic.course.view'), adminCourses);
+router.get('/admin/academic/courses/:id', ...academicCrud('academic.course.view'), getCourse);
+router.post('/admin/academic/courses', ...academicCrud('academic.course.create'), createCourse);
+router.patch('/admin/academic/courses/:id', ...academicCrud('academic.course.update'), updateCourse);
+router.get('/admin/academic/courses/:courseId/learning-outcomes', ...academicCrud('academic.course.view'), listLearningOutcomes);
+router.post('/admin/academic/courses/:courseId/learning-outcomes', ...academicCrud('academic.course.update'), createLearningOutcome);
+router.patch('/admin/academic/courses/:courseId/learning-outcomes/:outcomeId', ...academicCrud('academic.course.update'), updateLearningOutcome);
+router.delete('/admin/academic/courses/:courseId/learning-outcomes/:outcomeId', ...academicCrud('academic.course.update'), deleteLearningOutcome);
+router.get('/admin/academic/courses/:courseId/relations', ...academicCrud('academic.prerequisite.view'), listCourseRelations);
+router.post('/admin/academic/courses/:courseId/relations', ...academicCrud('academic.prerequisite.create'), createCourseRelation);
+router.delete('/admin/academic/courses/:courseId/relations/:relationId', ...academicCrud('academic.prerequisite.delete'), deleteCourseRelation);
+router.get('/admin/academic/specializations', ...academicCrud('academic.specialization.view'), listSpecializations);
+router.post('/admin/academic/specializations', ...academicCrud('academic.specialization.create'), createSpecialization);
+router.patch('/admin/academic/specializations/:id', ...academicCrud('academic.specialization.update'), updateSpecialization);
+router.delete('/admin/academic/specializations/:id', ...academicCrud('academic.specialization.delete'), archiveSpecialization);
+router.post('/admin/academic/curriculum-versions/:versionId/approve', ...academicCrud('academic.curriculum.approve'), approveAcademicCurriculum);
+router.get('/admin/academic/:resource', ...academicAdmin, requireAcademicResourcePermission('view'), listAcademicResource);
 router.get('/admin/institution/profile', ...admin, getInstitutionProfile);
 router.put('/admin/institution/profile', ...admin, updateInstitutionProfile);
 router.get('/admin/academic/rooms', ...academicAdmin, listAcademicRooms);
@@ -208,6 +258,10 @@ router.post('/admin/academic/timetable', ...academicAdmin, createTimetableSlot);
 router.post('/admin/academic/timetable/validate', ...academicAdmin, validateTimetableDraft);
 router.patch('/admin/academic/timetable/:id', ...academicAdmin, updateTimetableSlot);
 router.delete('/admin/academic/timetable/:id', ...academicAdmin, cancelTimetableSlot);
+router.get('/admin/academic/buildings', ...academicCrud('academic.room.view'), listAcademicBuildings);
+router.post('/admin/academic/buildings', ...academicCrud('academic.room.create'), createAcademicBuilding);
+router.patch('/admin/academic/buildings/:id', ...academicCrud('academic.room.update'), updateAcademicBuilding);
+router.delete('/admin/academic/buildings/:id', ...academicCrud('academic.room.delete'), archiveAcademicBuilding);
 router.get('/admin/academic-years', ...admin, adminAcademicYears);
 router.get('/admin/academic-years/:id', ...admin, getAcademicYear);
 router.post('/admin/academic-years', ...admin, createAcademicYear);
@@ -347,6 +401,8 @@ router.post('/admin/course-offerings', ...admin, createOffering);
 router.get('/admin/course-offerings/:id', ...admin, getOffering);
 router.get('/admin/course-offering-sections', ...admin, listSections);
 router.patch('/admin/course-offerings/:id', ...admin, updateOffering);
+router.post('/admin/course-offerings/:id/open', ...academicCrud('academic.offering.update'), openOffering);
+router.post('/admin/course-offerings/:id/close', ...academicCrud('academic.offering.update'), closeOffering);
 router.delete('/admin/course-offerings/:id', ...admin, deleteOffering);
 router.post('/admin/course-offerings/:id/sections', ...admin, createSection);
 router.patch('/admin/course-offering-sections/:id', ...admin, updateSection);

@@ -574,3 +574,33 @@ Added migration `324-admission-program-advertisements`, registered in both migra
 Endpoints: `GET/POST/PATCH /api/v1/admin/admission-advertisements`, `GET /api/v1/admin/admission-advertisements/:id`, `GET/POST/PATCH /api/v1/admin/walk-in-centers`; public `GET /api/v1/public/admission-advertisements`, `GET /api/v1/public/admission-advertisements/:id`, and `GET /api/v1/public/walk-in-centers`. List responses use `{ success, message, data: { items, meta: { page, pageSize, total } } }`; public queries filter to listed advertisements, active/public programmes, open sessions, and published/current walk-in centres.
 
 `npm.cmd run build` passed. Migration application and live HTTP verification were not run because the earlier environment blocker (`uv_os_get_passwd returned ENOMEM`) prevented reliable database/server startup. The existing admissions pipeline remains intact and is the next stage; no admission workflow tables or routes were replaced.
+
+## Academic sidebar compatibility — 2026-12-01
+
+Added forward-only migration `325-academic-sidebar-and-catalog`, registering specialization, program-offering, catalog-page, publishing-event, registration-window, add/drop-request, and advisor-assignment tables. It also seeds the `academic.*` permission keys and assigns them to `SUPER_ADMIN` and `ADMIN`. Existing academic tables and workflows remain the source of truth; no sample records are created.
+
+New admin contracts include `GET /admin/academic/sidebar-badges`, `GET /admin/academic/lookups/:resource`, and paginated `GET /admin/academic/:resource` for the sidebar resource keys. All use the standard response envelope and require the existing academic admin roles. The migration and live HTTP checks still need to be run against the configured MySQL database.
+
+## Academic structure and curriculum workflows — 2026-12-01
+
+Chunk 1 adds migration `326-academic-structure-workflows`. It adds course learning outcomes, typed prerequisite/corequisite/antirequisite relations with prerequisite cycle checks, and stored curriculum total credits. New focused workflow endpoints cover specialization CRUD/archive, learning outcomes, course relations, and curriculum-version approval with semester/elective/program credit validation, immutable approved status, history, and audit logging. Existing curriculum clone and draft-only item editing remain in `curriculumController.ts`. No sample records are created.
+
+## Calendar and teaching operations — 2026-12-01
+
+Chunk 2 adds migration `327-calendar-teaching-operations`. Academic years and semesters now store an `is_current` flag with controller-level single-current enforcement; existing date-range and status-transition validation remains active. Buildings are added with archive protection, offering open/close actions are exposed, and rooms can reference buildings. Existing batch, section, HR instructor, and timetable workflows remain reused; timetable validation continues to reject room/instructor/cohort conflicts. No sample records are created.
+
+## Registration windows — 2026-12-01
+
+Chunk 3 adds registration-window CRUD using the existing `academic_registration_windows` table, with date ordering, add/drop deadline, credit-load, status, audit, and academic permission validation. Student and admin registration already share `registrationService`, whose registration/drop paths use transactions, section row locks, capacity rechecks, and enrolled-count updates. No sample records are created.
+
+Chunk 3 continuation adds scoped registration-window checks inside registration transactions, typed prerequisite minimum-grade/corequisite/antirequisite checks, add/drop request lifecycle endpoints, required-note advisor/admin decisions, student cancellation, and advisor-assignment CRUD. Approval executes the enrollment change through `registrationService`; a lost seat returns a conflict without approving the request.
+
+## Academic Chunk 4
+- Added migration `328-assessment-results-degree-audit` for result records, amendment approvals, student term records, default grading-version storage, and the `GRADING` semester state.
+- Added focused assessment/result service, controller and routes: assessment components and mark entry, weighted result computation, draft/submitted/approved/published transitions, amendment requests/decisions, transcript and degree-audit reads.
+- Existing grading-system/version/scale CRUD remains in use; no PDF generator dependency exists in the project, so transcript PDF generation is intentionally not added silently.
+
+## Academic Chunk 5
+- Added focused program-offering/catalog publishing service, controller and routes with the required workflow transitions and publishing-event history.
+- Added protected publishing queue/CRUD endpoints and rate-limited public program list, detail, and program-lead endpoints; public responses omit internal IDs and seat counts.
+- Publishing is blocked unless the program is active, an approved active curriculum exists, and a program catalog page exists. Published offerings auto-close on date or zero seats.

@@ -125,6 +125,11 @@ const migrationNames = [
   '322-transcripts-graduation',
   '323-exam-controller-role',
   '324-admission-program-advertisements',
+  '325-academic-sidebar-and-catalog',
+  '326-academic-structure-workflows',
+  '327-calendar-teaching-operations',
+  '328-assessment-results-degree-audit',
+  '329-academic-dashboard-aggregates',
 ];
 
 try {

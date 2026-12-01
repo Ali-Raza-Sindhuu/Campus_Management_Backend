@@ -33,7 +33,7 @@ import { audit } from '../admission/auditLog.js';
 import { getFeeClearance } from '../finance/clearanceService.js';
 import { ensureAndLockFinanceAccount, postCharge, postCredit } from '../finance/ledgerService.js';
 import { getStudentStatus } from '../studentStatus.js';
-import { checkStudentEligibility, getAcademicStanding, getSectionTimetableSlots, loadRegistrationSettings, resolveCreditLimits, resolveGradingRulesForProgram, resolveWindowStatus, slotsOverlap } from './eligibilityService.js';
+import { checkStudentEligibility, getAcademicStanding, getSectionTimetableSlots, getServerNow, loadRegistrationSettings, resolveCreditLimits, resolveGradingRulesForProgram, resolveWindowStatus, slotsOverlap } from './eligibilityService.js';
 import { evaluateProgrammeCompletion, type ProgrammeCompletionResult } from './completionEngine.js';
 import { checkCreditHourLoad } from './overloadEngine.js';
 import { checkPrerequisitesAndCorequisites } from './prerequisiteEngine.js';
@@ -166,9 +166,18 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
     }
 
     // Server-time academic window check
-    const windows = await resolveWindowStatus(semester.id, transaction);
-    if (!hasOverride && !windows.registrationOpen && !windows.addDropOpen) {
-      throw new RegistrationError(400, 'Course registration is outside the permitted registration/add-drop window.');
+    if (!hasOverride) {
+      const now = await getServerNow(transaction);
+      const windowRows = await sequelize.query<{ id: number }>(
+        `SELECT id FROM academic_registration_windows
+         WHERE term_id = :termId AND status = 'OPEN'
+           AND opens_at <= :now AND closes_at >= :now
+           AND (program_id IS NULL OR program_id = :programId)
+           AND (batch_id IS NULL OR batch_id = :batchId)
+         ORDER BY batch_id IS NOT NULL DESC, program_id IS NOT NULL DESC, id DESC LIMIT 1`,
+        { replacements: { termId: semester.id, now, programId: admissionRecord?.get('programId') ?? null, batchId: cohortId ?? null }, type: QueryTypes.SELECT, transaction },
+      );
+      if (!windowRows.length) throw new RegistrationError(400, 'No open registration window applies to the student programme and batch.');
     }
 
     // Fee clearance check
@@ -276,6 +285,21 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
         }),
         CourseEquivalency.findAll({ transaction }),
       ]);
+
+      const typedRelations = await sequelize.query<{ prerequisite_course_id: number; relation_type: string; minimum_grade: string | null; is_mandatory: number }>(
+        'SELECT prerequisite_course_id, relation_type, minimum_grade, is_mandatory FROM course_prerequisites WHERE course_id = :courseId',
+        { replacements: { courseId: course.id }, type: QueryTypes.SELECT, transaction },
+      );
+      const heldCourseIds = new Set([...passedRegs.map((r) => r.courseId), ...concurrentRegs.map((r) => r.courseId)]);
+      const gradeOrder = ['F', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+'];
+      for (const relation of typedRelations) {
+        if (relation.relation_type === 'ANTIREQUISITE' && heldCourseIds.has(Number(relation.prerequisite_course_id))) throw new RegistrationError(409, `Antirequisite course ${relation.prerequisite_course_id} is already held or registered.`);
+        if (relation.relation_type === 'PREREQUISITE' && relation.minimum_grade && relation.is_mandatory) {
+          const matching = passedRegs.find((r) => r.courseId === Number(relation.prerequisite_course_id));
+          if (!matching || !matching.grade || gradeOrder.indexOf(String(matching.grade).toUpperCase()) < gradeOrder.indexOf(String(relation.minimum_grade).toUpperCase())) throw new RegistrationError(400, `Prerequisite course ${relation.prerequisite_course_id} does not meet the minimum grade ${relation.minimum_grade}.`);
+        }
+        if (relation.relation_type === 'COREQUISITE' && !heldCourseIds.has(Number(relation.prerequisite_course_id))) throw new RegistrationError(400, `Corequisite course ${relation.prerequisite_course_id} must be taken concurrently or completed first.`);
+      }
 
       const prereqResult = checkPrerequisitesAndCorequisites({
         courseId: course.id,

@@ -88,6 +88,11 @@ import { up as createResultsAndStanding } from './migrations/321-results-and-sta
 import { up as createTranscriptsGraduation } from './migrations/322-transcripts-graduation.js';
 import { up as createExamControllerRole } from './migrations/323-exam-controller-role.js';
 import { up as createAdmissionProgramAdvertisements } from './migrations/324-admission-program-advertisements.js';
+import { up as createAcademicSidebarAndCatalog } from './migrations/325-academic-sidebar-and-catalog.js';
+import { up as createAcademicStructureWorkflows } from './migrations/326-academic-structure-workflows.js';
+import { up as createCalendarTeachingOperations } from './migrations/327-calendar-teaching-operations.js';
+import { up as createAssessmentResultsDegreeAudit } from './migrations/328-assessment-results-degree-audit.js';
+import { up as createAcademicDashboardAggregates } from './migrations/329-academic-dashboard-aggregates.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -179,6 +184,11 @@ const migrations = [
   { name: '322-transcripts-graduation', run: createTranscriptsGraduation },
   { name: '323-exam-controller-role', run: createExamControllerRole },
   { name: '324-admission-program-advertisements', run: createAdmissionProgramAdvertisements },
+  { name: '325-academic-sidebar-and-catalog', run: createAcademicSidebarAndCatalog },
+  { name: '326-academic-structure-workflows', run: createAcademicStructureWorkflows },
+  { name: '327-calendar-teaching-operations', run: createCalendarTeachingOperations },
+  { name: '328-assessment-results-degree-audit', run: createAssessmentResultsDegreeAudit },
+  { name: '329-academic-dashboard-aggregates', run: createAcademicDashboardAggregates },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

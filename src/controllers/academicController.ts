@@ -1087,3 +1087,11 @@ export async function updateSessionProgram(request: Request, response: Response)
   await row.update(parsed.data);
   response.json({ success: true, message: 'Program-session configuration updated', data: row });
 }
+
+export async function getProgram(request: Request, response: Response): Promise<void> {
+  const id = Number(request.params.id);
+  if (!Number.isInteger(id) || id <= 0) { response.status(400).json({ success: false, message: 'Invalid programme id', errors: [] }); return; }
+  const row = await Program.findByPk(id);
+  if (!row) { response.status(404).json({ success: false, message: 'Programme not found', errors: [] }); return; }
+  response.json({ success: true, message: 'Programme retrieved', data: row });
+}

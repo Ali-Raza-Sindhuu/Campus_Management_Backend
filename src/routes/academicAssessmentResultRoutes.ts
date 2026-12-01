@@ -1,0 +1,18 @@
+import { Router } from 'express';
+import { requireAuth } from '../middlewares/auth.js';
+import { requirePermission } from '../middlewares/hrPermissions.js';
+import { createComponent, updateComponent, deleteComponent, listComponents, enterMarks, computeResults, transitionResult, getTranscript, getDegreeAudit, requestAmendment, decideAmendment } from '../controllers/academicAssessmentResultController.js';
+const router = Router();
+router.use(requireAuth);
+router.get('/admin/academic/sections/:sectionId/assessment-components', requirePermission('academic.result.view'), listComponents);
+router.post('/admin/academic/sections/:sectionId/assessment-components', requirePermission('academic.result.create'), createComponent);
+router.patch('/admin/academic/assessment-components/:componentId', requirePermission('academic.result.update'), updateComponent);
+router.delete('/admin/academic/assessment-components/:componentId', requirePermission('academic.result.delete'), deleteComponent);
+router.post('/admin/academic/assessment-components/:componentId/marks', requirePermission('academic.result.create'), enterMarks);
+router.post('/admin/academic/sections/:sectionId/results/compute', requirePermission('academic.result.create'), computeResults);
+router.post('/admin/academic/results/:resultId/transition', requirePermission('academic.result_approval.approve'), transitionResult);
+router.post('/academic/results/:resultId/amendments', requirePermission('academic.result.create'), requestAmendment);
+router.post('/admin/academic/result-amendments/:amendmentId/decide', requirePermission('academic.result_approval.approve'), decideAmendment);
+router.get('/academic/students/:studentId/transcript', requirePermission('academic.transcript.view'), getTranscript);
+router.get('/academic/students/:studentId/degree-audit', requirePermission('academic.result.view'), getDegreeAudit);
+export default router;

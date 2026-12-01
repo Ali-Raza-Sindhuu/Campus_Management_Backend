@@ -38,3 +38,21 @@ export function requireAnyPermission(...codes: string[]) {
     next();
   };
 }
+
+const academicResourceAliases: Record<string, string> = {
+  'academic-years': 'academic_year', terms: 'term', offerings: 'offering', sections: 'section', rooms: 'room', batches: 'batch', curricula: 'curriculum', courses: 'course', programs: 'program', faculties: 'faculty', departments: 'department', specializations: 'specialization', 'program-offerings': 'program_offering', 'grading-schemes': 'grading_scheme',
+};
+
+export function requireAcademicResourcePermission(action: 'view' | 'create' | 'update' | 'delete' = 'view') {
+  return async (request: Request, response: Response, next: NextFunction): Promise<void> => {
+    const resourceParam = request.params.resource;
+    const resource = typeof resourceParam === 'string' ? academicResourceAliases[resourceParam] : undefined;
+    if (!resource) { response.status(404).json({ success: false, message: 'Academic resource not found', errors: [] }); return; }
+    const role = request.authenticatedRole;
+    if (!role) { response.status(401).json({ success: false, message: 'Authentication required', errors: [] }); return; }
+    const permissions = await getPermissionsForRole(role.name);
+    if (!roleHasPermission(permissions, `academic.${resource}.${action}`)) { response.status(403).json({ success: false, message: 'Insufficient permissions', errors: [], code: 'FORBIDDEN' }); return; }
+    await attachScope(request);
+    next();
+  };
+}
