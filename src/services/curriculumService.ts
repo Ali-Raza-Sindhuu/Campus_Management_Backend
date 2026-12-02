@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { audit } from './admission/auditLog.js';
+import { canTransitionCurriculumVersion, type CurriculumVersionStatus } from '../constants/curriculumLifecycle.js';
 
 const id = z.coerce.number().int().positive();
 export const curriculumCreateSchema = z.object({
@@ -710,8 +711,8 @@ export async function approveCurriculum(curriculumId: number, actorId: number): 
   return sequelize.transaction(async (transaction) => {
     const [version] = await rows<Row>('SELECT * FROM curriculum_versions WHERE id = :id FOR UPDATE', { id: curriculumId }, transaction);
     if (!version) throw new NotFoundError('Curriculum not found');
-    if (!['DRAFT','PENDING_REVIEW','REJECTED'].includes(String(version.status))) {
-      throw new ConflictError('Only draft, pending-review or rejected curricula can be approved');
+    if (!canTransitionCurriculumVersion(String(version.status) as CurriculumVersionStatus, 'APPROVED')) {
+      throw new ConflictError(`Invalid curriculum version transition from ${String(version.status)} to APPROVED`);
     }
     const summary = await curriculumSummary(curriculumId, transaction);
     if (!summary.valid) {
@@ -732,16 +733,18 @@ export async function activateCurriculum(curriculumId: number, actorId: number):
   return sequelize.transaction(async (transaction) => {
     const [version] = await rows<Row>('SELECT * FROM curriculum_versions WHERE id = :id FOR UPDATE', { id: curriculumId }, transaction);
     if (!version) throw new NotFoundError('Curriculum not found');
-    if (String(version.status) !== 'APPROVED') throw new ConflictError('Only approved curricula can be activated');
+    if (!canTransitionCurriculumVersion(String(version.status) as CurriculumVersionStatus, 'PUBLISHED')) {
+      throw new ConflictError(`Invalid curriculum version transition from ${String(version.status)} to PUBLISHED`);
+    }
     const [curriculum] = await rows<Row>('SELECT * FROM curricula WHERE id = :id FOR UPDATE', { id: n(version.curriculum_id) }, transaction);
     if (!curriculum) throw new NotFoundError('Curriculum not found');
     await sequelize.query(
       `UPDATE curriculum_versions cv
        JOIN curricula cu ON cu.id = cv.curriculum_id
-       SET cv.status = 'RETIRED', cv.updated_at = NOW()
+       SET cv.status = 'SUPERSEDED', cv.updated_at = NOW()
        WHERE cu.program_id = :programId
          AND cu.specialization_id <=> :specializationId
-         AND cv.status = 'ACTIVE'
+         AND cv.status = 'PUBLISHED'
          AND cv.effective_admission_session_id <=> :sessionId
          AND cv.id <> :curriculumId`,
       { replacements: {
@@ -752,7 +755,7 @@ export async function activateCurriculum(curriculumId: number, actorId: number):
       }, type: QueryTypes.UPDATE, transaction },
     );
     await sequelize.query(
-      'UPDATE curriculum_versions SET status = \'ACTIVE\', updated_by = :actorId, updated_at = NOW() WHERE id = :curriculumId',
+      'UPDATE curriculum_versions SET status = \'PUBLISHED\', published_by = :actorId, published_at = NOW(), updated_by = :actorId, updated_at = NOW() WHERE id = :curriculumId',
       { replacements: { actorId, curriculumId }, type: QueryTypes.UPDATE, transaction },
     );
     await audit(actorId, 'CURRICULUM_ACTIVATED', 'CurriculumVersion', curriculumId, {}, transaction);
@@ -764,9 +767,12 @@ export async function retireCurriculum(curriculumId: number, actorId: number): P
   return sequelize.transaction(async (transaction) => {
     const [version] = await rows<Row>('SELECT * FROM curriculum_versions WHERE id = :id FOR UPDATE', { id: curriculumId }, transaction);
     if (!version) throw new NotFoundError('Curriculum not found');
-    if (!['ACTIVE','APPROVED','PUBLISHED'].includes(String(version.status))) throw new ConflictError('Only active, approved or published curricula can be retired');
+    if (!canTransitionCurriculumVersion(String(version.status) as CurriculumVersionStatus, 'SUPERSEDED')
+      && !canTransitionCurriculumVersion(String(version.status) as CurriculumVersionStatus, 'ARCHIVED')) {
+      throw new ConflictError(`Invalid curriculum version transition from ${String(version.status)} to retired status`);
+    }
     await sequelize.query(
-      'UPDATE curriculum_versions SET status = \'RETIRED\', updated_by = :actorId, updated_at = NOW() WHERE id = :curriculumId',
+      'UPDATE curriculum_versions SET status = \'SUPERSEDED\', updated_by = :actorId, updated_at = NOW() WHERE id = :curriculumId',
       { replacements: { actorId, curriculumId }, type: QueryTypes.UPDATE, transaction },
     );
     await audit(actorId, 'CURRICULUM_RETIRED', 'CurriculumVersion', curriculumId, {}, transaction);

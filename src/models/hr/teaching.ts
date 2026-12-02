@@ -21,6 +21,7 @@ export const SectionInstructor = define('SectionInstructor', 'section_instructor
   sectionId: A.uint(false),
   employeeId: A.uint(false),
   role: A.en(['LEAD', 'CO_INSTRUCTOR', 'LAB_INSTRUCTOR', 'TEACHING_ASSISTANT'], false, 'LEAD'),
+  isPrimary: A.bool(),
   creditShare: A.dec('creditShare', 5, 2, false, 3.0),
   contactHoursPerWeek: A.dec('contactHoursPerWeek', 4, 1),
   status: A.en(['PLANNED', 'CONFIRMED', 'REPLACED', 'CANCELLED'], false, 'PLANNED'),

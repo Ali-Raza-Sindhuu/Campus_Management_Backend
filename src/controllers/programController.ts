@@ -4,6 +4,7 @@ import { z } from 'zod';
 import { fail, ok, notFound } from '../lib/apiHelpers.js';
 import { listBooleanFilter, listMeta, parseListQuery } from '../lib/listQuery.js';
 import { DegreeLevel, Department, Program } from '../models/index.js';
+import { effectiveProgramMinimumCgpa, resolveProgramMinimumCgpa } from '../services/programMinimumCgpa.js';
 
 const idSchema = z.coerce.number().int().positive();
 const programInputSchema = z.object({
@@ -16,6 +17,7 @@ const programInputSchema = z.object({
   durationSemesters: z.coerce.number().int().min(1),
   maxDurationSemesters: z.coerce.number().int().min(1),
   totalCreditHours: z.coerce.number().int().min(1),
+  minGraduationCgpa: z.coerce.number().min(0).max(4).multipleOf(0.01).nullable().optional(),
   description: z.string().trim().max(5000).nullable().optional(),
   isActive: z.boolean().optional(),
 }).strict().superRefine((value, context) => {
@@ -139,7 +141,7 @@ async function serializePrograms(rows: Program[]): Promise<Record<string, unknow
       totalCreditHours: row.totalCreditHours,
       description: row.description,
       isActive: row.isActive,
-      minGraduationCgpa: degreeLevel?.minGraduationCgpa ?? null,
+      minGraduationCgpa: effectiveProgramMinimumCgpa(row.minGraduationCgpa, degreeLevel?.minGraduationCgpa),
       createdAt: row.get('createdAt'),
       updatedAt: row.get('updatedAt'),
     };
@@ -153,7 +155,7 @@ const programIncludes = [
 
 function validateDegreeLevelLimits(
   level: DegreeLevel,
-  values: { durationSemesters: number; maxDurationSemesters: number; totalCreditHours: number },
+  values: { durationSemesters: number; maxDurationSemesters: number; totalCreditHours: number; minGraduationCgpa?: number | null },
   response: Response,
 ): boolean {
   const issues: Array<{ code: 'custom'; path: string[]; message: string }> = [];
@@ -183,6 +185,15 @@ function validateDegreeLevelLimits(
       code: 'custom',
       path: ['totalCreditHours'],
       message: `Credit hours cannot exceed ${level.maxCreditHours} for ${level.name}`,
+    });
+  }
+  try {
+    resolveProgramMinimumCgpa(level, values.minGraduationCgpa);
+  } catch (error) {
+    issues.push({
+      code: 'custom',
+      path: ['minGraduationCgpa'],
+      message: error instanceof Error ? error.message : 'Minimum CGPA is below the degree-level minimum',
     });
   }
   if (issues.length) {
@@ -250,11 +261,13 @@ export async function createProgram(request: Request, response: Response): Promi
   if (!(await validateReferences(parsed.data.departmentId, parsed.data.degreeLevelId, response))) return;
   const degreeLevel = await DegreeLevel.findByPk(parsed.data.degreeLevelId);
   if (!degreeLevel || !validateDegreeLevelLimits(degreeLevel, parsed.data, response)) return;
+  const minGraduationCgpa = resolveProgramMinimumCgpa(degreeLevel, parsed.data.minGraduationCgpa);
   if (!(await validateUniqueFields(parsed.data, response))) return;
 
   try {
     const row = await Program.create({
       ...parsed.data,
+      minGraduationCgpa,
       launchedOn: parsed.data.launchedOn ?? null,
       description: parsed.data.description ?? null,
       isActive: parsed.data.isActive ?? true,
@@ -285,12 +298,27 @@ export async function updateProgram(request: Request, response: Response): Promi
   if (!parsed.success) return validationFailure(response, 'Invalid program details', parsed.error.issues);
   if (!(await validateReferences(parsed.data.departmentId, parsed.data.degreeLevelId, response))) return;
   const degreeLevel = await DegreeLevel.findByPk(parsed.data.degreeLevelId);
-  if (!degreeLevel || !validateDegreeLevelLimits(degreeLevel, parsed.data, response)) return;
+  const degreeChanged = parsed.data.degreeLevelId !== row.degreeLevelId;
+  const ruleChanged = parsed.data.minGraduationCgpa !== undefined || degreeChanged;
+  const minimumOverride = parsed.data.minGraduationCgpa !== undefined
+    ? parsed.data.minGraduationCgpa
+    : degreeChanged
+      ? null
+      : row.minGraduationCgpa;
+  if (!degreeLevel || !validateDegreeLevelLimits(
+    degreeLevel,
+    ruleChanged ? { ...parsed.data, minGraduationCgpa: minimumOverride } : parsed.data,
+    response,
+  )) return;
+  const minGraduationCgpa = ruleChanged
+    ? resolveProgramMinimumCgpa(degreeLevel, minimumOverride)
+    : effectiveProgramMinimumCgpa(row.minGraduationCgpa, degreeLevel.minGraduationCgpa);
   if (!(await validateUniqueFields(parsed.data, response, row.id))) return;
 
   try {
     await row.update({
       ...parsed.data,
+      minGraduationCgpa,
       launchedOn: parsed.data.launchedOn ?? null,
       description: parsed.data.description ?? null,
       totalSemesters: parsed.data.durationSemesters,

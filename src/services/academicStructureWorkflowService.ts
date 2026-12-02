@@ -1,6 +1,7 @@
 import { QueryTypes, type Transaction } from 'sequelize';
 import { sequelize } from '../db/connection.js';
 import { audit } from './admission/auditLog.js';
+import { canTransitionCurriculumVersion, type CurriculumVersionStatus } from '../constants/curriculumLifecycle.js';
 
 export type RelationType = 'PREREQUISITE' | 'COREQUISITE' | 'ANTIREQUISITE';
 
@@ -22,7 +23,9 @@ export async function approveCurriculumVersion(versionId: number, actorId: numbe
     const versions = await sequelize.query<Record<string, unknown>>('SELECT cv.*, c.program_id AS program_id, p.credit_hours AS program_credit_hours FROM curriculum_versions cv JOIN curricula c ON c.id = cv.curriculum_id JOIN programs p ON p.id = c.program_id WHERE cv.id = :versionId FOR UPDATE', { replacements: { versionId }, type: QueryTypes.SELECT, transaction });
     const version = versions[0];
     if (!version) throw Object.assign(new Error('Curriculum version not found'), { status: 404 });
-    if (!['DRAFT', 'PENDING_REVIEW', 'REJECTED'].includes(String(version.status))) throw Object.assign(new Error('Only draft, pending-review or rejected curricula can be approved'), { status: 409 });
+    if (!canTransitionCurriculumVersion(String(version.status) as CurriculumVersionStatus, 'APPROVED')) {
+      throw Object.assign(new Error(`Invalid curriculum version transition from ${String(version.status)} to APPROVED`), { status: 409 });
+    }
     const semesters = await sequelize.query<Record<string, unknown>>('SELECT * FROM curriculum_semesters WHERE curriculum_version_id = :versionId ORDER BY semester_number', { replacements: { versionId }, type: QueryTypes.SELECT, transaction });
     if (!semesters.length) throw Object.assign(new Error('At least one curriculum semester is required'), { status: 409 });
     const items = await sequelize.query<Record<string, unknown>>('SELECT cc.*, COALESCE(cc.credits_override, co.credit_hours) AS credits FROM curriculum_courses cc JOIN curriculum_semesters cs ON cs.id = cc.curriculum_semester_id JOIN courses co ON co.id = cc.course_id WHERE cs.curriculum_version_id = :versionId', { replacements: { versionId }, type: QueryTypes.SELECT, transaction });

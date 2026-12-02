@@ -39,6 +39,19 @@ import {
   updateSpecialization,
 } from '../controllers/academicStructureWorkflowController.js';
 import {
+  archiveProgramLearningOutcomeController,
+  createCloPloMappingController,
+  createProgramLearningOutcomeController,
+  deleteCloPloMappingController,
+  listMappingsByCourseController,
+  listMappingsByPloController,
+  listProgramLearningOutcomesController,
+  programCloPloCoverageController,
+  replaceCourseMappingsController,
+  updateCloPloMappingController,
+  updateProgramLearningOutcomeController,
+} from '../controllers/academicOutcomeMappingController.js';
+import {
   adminCalendarEvents,
   createCalendarEvent,
   getCalendarEvent,
@@ -121,6 +134,20 @@ import {
   endProgrammeGradingAssignment,
   listProgrammeGradingAssignments,
 } from '../controllers/gradingAssignmentController.js';
+import {
+  archiveGradingSchemeController,
+  cloneGradingSchemeController,
+  convertWithGradingSchemeController,
+  createGradingSchemeController,
+  deleteGradingSchemeController,
+  getGradingSchemeController,
+  listGradingSchemes as listManagedGradingSchemes,
+  lookupGradingSchemesController,
+  replaceGradingSchemeEntriesController,
+  setDefaultGradingSchemeController,
+  updateGradingSchemeController,
+  validateGradingSchemeController,
+} from '../controllers/gradingSchemeController.js';
 
 import {
   academicStructureOverview,
@@ -143,22 +170,31 @@ import {
   updateStructureRule,
 } from '../controllers/academicStructureController.js';
 import {
-  createOffering,
-  createSection,
-  listSections,
-  closeSection,
+  offeringSuggestions,
+} from '../controllers/courseOfferingController.js';
+import {
+  assignInstructor,
   cancelSection,
-  deleteOffering,
+  closeSection,
+  createSection,
   deleteSection,
-  generateOfferings,
-  openOffering,
+  getSection,
+  listSectionInstructors,
+  listSections,
+  updateSection,
+} from '../controllers/sectionController.js';
+import {
+  cancelOffering,
   closeOffering,
+  createOffering,
+  deleteOffering,
+  generateFromCurriculum,
   getOffering,
   listOfferings,
-  offeringSuggestions,
+  lookupOfferings,
+  openOffering,
   updateOffering,
-  updateSection,
-} from '../controllers/courseOfferingController.js';
+} from '../controllers/offeringController.js';
 import {
   archiveRequirement,
   createRequirement,
@@ -181,9 +217,11 @@ import {
   createAcademicBuilding,
   updateAcademicBuilding,
   archiveAcademicBuilding,
+  getWeeklyTimetableGrid,
   getInstitutionProfile,
   listAcademicRooms,
   listTimetableSlots,
+  publishTimetableSlot,
   updateAcademicRoom,
   updateInstitutionProfile,
   updateTimetableSlot,
@@ -309,6 +347,18 @@ const academicAdmin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEM
 const academicCrud = (permission: string) => [...academicAdmin, requirePermission(permission)];
 router.get('/admin/academic/sidebar-badges', ...academicAdmin, academicSidebarBadges);
 router.get('/admin/academic/lookups/:resource', ...academicAdmin, requireAcademicResourcePermission('view'), academicLookup);
+router.get('/admin/academic/grading-schemes/lookup', ...academicCrud('academic.grading_scheme.view'), lookupGradingSchemesController);
+router.get('/admin/academic/grading-schemes', ...academicCrud('academic.grading_scheme.view'), listManagedGradingSchemes);
+router.post('/admin/academic/grading-schemes', ...academicCrud('academic.grading_scheme.create'), createGradingSchemeController);
+router.get('/admin/academic/grading-schemes/:id', ...academicCrud('academic.grading_scheme.view'), getGradingSchemeController);
+router.patch('/admin/academic/grading-schemes/:id', ...academicCrud('academic.grading_scheme.update'), updateGradingSchemeController);
+router.put('/admin/academic/grading-schemes/:id/entries', ...academicCrud('academic.grading_scheme.update'), replaceGradingSchemeEntriesController);
+router.post('/admin/academic/grading-schemes/:id/validate', ...academicCrud('academic.grading_scheme.validate'), validateGradingSchemeController);
+router.post('/admin/academic/grading-schemes/:id/clone', ...academicCrud('academic.grading_scheme.clone'), cloneGradingSchemeController);
+router.post('/admin/academic/grading-schemes/:id/set-default', ...academicCrud('academic.grading_scheme.default'), setDefaultGradingSchemeController);
+router.post('/admin/academic/grading-schemes/:id/archive', ...academicCrud('academic.grading_scheme.archive'), archiveGradingSchemeController);
+router.post('/admin/academic/grading-schemes/:id/convert', ...academicCrud('academic.grading_scheme.convert'), convertWithGradingSchemeController);
+router.delete('/admin/academic/grading-schemes/:id', ...academicCrud('academic.grading_scheme.delete'), deleteGradingSchemeController);
 
 // Chunk 1: academic structure and curriculum workflows.
 router.get('/admin/academic/programs', ...academicCrud('academic.program.view'), listPrograms);
@@ -376,6 +426,17 @@ router.put('/admin/academic/courses/:courseId/outcomes/reorder', ...academicCrud
 router.put('/admin/academic/courses/:courseId/outcomes/:outcomeId', ...academicCrud('academic.course.update'), updateCourseOutcome);
 router.patch('/admin/academic/courses/:courseId/outcomes/:outcomeId', ...academicCrud('academic.course.update'), updateCourseOutcome);
 router.delete('/admin/academic/courses/:courseId/outcomes/:outcomeId', ...academicCrud('academic.course.update'), deleteCourseOutcome);
+router.get('/admin/academic/programs/:programId/plos', ...academicCrud('academic.program.view'), listProgramLearningOutcomesController);
+router.post('/admin/academic/programs/:programId/plos', ...academicCrud('academic.program.update'), createProgramLearningOutcomeController);
+router.put('/admin/academic/programs/:programId/plos/:ploId', ...academicCrud('academic.program.update'), updateProgramLearningOutcomeController);
+router.post('/admin/academic/programs/:programId/plos/:ploId/archive', ...academicCrud('academic.program.update'), archiveProgramLearningOutcomeController);
+router.get('/admin/academic/courses/:courseId/clo-plo-mappings', ...academicCrud('academic.course.view'), listMappingsByCourseController);
+router.post('/admin/academic/courses/:courseId/clo-plo-mappings', ...academicCrud('academic.course.update'), createCloPloMappingController);
+router.put('/admin/academic/courses/:courseId/clo-plo-mappings', ...academicCrud('academic.course.update'), replaceCourseMappingsController);
+router.get('/admin/academic/plos/:ploId/mappings', ...academicCrud('academic.program.view'), listMappingsByPloController);
+router.get('/admin/academic/programs/:programId/clo-plo-coverage', ...academicCrud('academic.program.view'), programCloPloCoverageController);
+router.patch('/admin/academic/clo-plo-mappings/:mappingId', ...academicCrud('academic.course.update'), updateCloPloMappingController);
+router.delete('/admin/academic/clo-plo-mappings/:mappingId', ...academicCrud('academic.course.update'), deleteCloPloMappingController);
 router.get('/admin/academic/prerequisites', ...academicCrud('academic.prerequisite.view'), listPrerequisiteRelationships);
 router.post('/admin/academic/prerequisites', ...academicCrud('academic.prerequisite.create'), addPrerequisiteRelationship);
 router.put('/admin/academic/prerequisites/:id', ...academicCrud('academic.prerequisite.update'), updatePrerequisiteRelationship);
@@ -410,17 +471,20 @@ router.post('/admin/academic/specializations', ...academicCrud('academic.special
 router.patch('/admin/academic/specializations/:id', ...academicCrud('academic.specialization.update'), updateSpecialization);
 router.delete('/admin/academic/specializations/:id', ...academicCrud('academic.specialization.delete'), archiveSpecialization);
 router.post('/admin/academic/curriculum-versions/:versionId/approve', ...academicCrud('academic.curriculum.approve'), approveAcademicCurriculum);
+router.get('/admin/academic/timetable', ...academicCrud('academic.timetable.view'), listTimetableSlots);
+router.get('/admin/academic/timetable/weekly-grid', ...academicCrud('academic.timetable.view'), getWeeklyTimetableGrid);
+router.post('/admin/academic/timetable', ...academicCrud('academic.timetable.create'), createTimetableSlot);
+router.post('/admin/academic/timetable/validate', ...academicCrud('academic.timetable.validate'), validateTimetableDraft);
+router.patch('/admin/academic/timetable/:id', ...academicCrud('academic.timetable.update'), updateTimetableSlot);
+router.post('/admin/academic/timetable/:id/publish', ...academicCrud('academic.timetable.publish'), publishTimetableSlot);
+router.post('/admin/academic/timetable/:id/cancel', ...academicCrud('academic.timetable.cancel'), cancelTimetableSlot);
+router.delete('/admin/academic/timetable/:id', ...academicCrud('academic.timetable.cancel'), cancelTimetableSlot);
 router.get('/admin/academic/:resource', ...academicAdmin, requireAcademicResourcePermission('view'), listAcademicResource);
 router.get('/admin/institution/profile', ...admin, getInstitutionProfile);
 router.put('/admin/institution/profile', ...admin, updateInstitutionProfile);
 router.get('/admin/academic/rooms', ...academicAdmin, listAcademicRooms);
 router.post('/admin/academic/rooms', ...academicAdmin, createAcademicRoom);
 router.patch('/admin/academic/rooms/:id', ...academicAdmin, updateAcademicRoom);
-router.get('/admin/academic/timetable', ...academicAdmin, listTimetableSlots);
-router.post('/admin/academic/timetable', ...academicAdmin, createTimetableSlot);
-router.post('/admin/academic/timetable/validate', ...academicAdmin, validateTimetableDraft);
-router.patch('/admin/academic/timetable/:id', ...academicAdmin, updateTimetableSlot);
-router.delete('/admin/academic/timetable/:id', ...academicAdmin, cancelTimetableSlot);
 router.get('/admin/academic/buildings', ...academicCrud('academic.room.view'), listAcademicBuildings);
 router.post('/admin/academic/buildings', ...academicCrud('academic.room.create'), createAcademicBuilding);
 router.patch('/admin/academic/buildings/:id', ...academicCrud('academic.room.update'), updateAcademicBuilding);
@@ -467,24 +531,24 @@ router.post('/admin/curriculum-versions/:id/reject', ...admin, rejectVersion);
 router.post('/admin/curriculum-versions/:id/publish', ...admin, publishVersion);
 router.post('/admin/curricula/versions/:id/archive', ...admin, archiveVersion);
 router.post('/admin/curriculum-versions/:id/archive', ...admin, archiveVersion);
-router.get('/admin/grading-systems', ...admin, listGradingSystems);
-router.post('/admin/grading-systems', ...admin, createGradingSystem);
-router.get('/admin/grading-systems/:id', ...admin, getGradingSystem);
-router.patch('/admin/grading-systems/:id', ...admin, updateGradingSystem);
-router.get('/admin/grading-systems/:id/versions', ...admin, listGradingVersions);
-router.post('/admin/grading-systems/:id/versions', ...admin, createGradingVersion);
-router.get('/admin/grading-versions/:id', ...admin, getGradingVersion);
-router.post('/admin/grading-versions/:id/grade-scales', ...admin, createGradeScale);
-router.patch('/admin/grade-scales/:id', ...admin, updateGradeScale);
-router.delete('/admin/grade-scales/:id', ...admin, deleteGradeScale);
-router.post('/admin/grading-versions/:id/submit', ...admin, submitGradingVersion);
-router.post('/admin/grading-versions/:id/approve', ...admin, approveGradingVersion);
-router.post('/admin/grading-versions/:id/reject', ...admin, rejectGradingOrPolicyVersion);
-router.post('/admin/grading-versions/:id/publish', ...admin, publishGradingVersion);
-router.post('/admin/grading-versions/:id/archive', ...admin, archiveGradingVersion);
-router.get('/admin/programmes/:programId/grading-assignments', ...admin, listProgrammeGradingAssignments);
-router.post('/admin/programmes/:programId/grading-assignments', ...admin, createProgrammeGradingAssignment);
-router.patch('/admin/grading-assignments/:id/end', ...admin, endProgrammeGradingAssignment);
+router.get('/admin/grading-systems', ...academicCrud('academic.grading_scheme.view'), listGradingSystems);
+router.post('/admin/grading-systems', ...academicCrud('academic.grading_scheme.create'), createGradingSystem);
+router.get('/admin/grading-systems/:id', ...academicCrud('academic.grading_scheme.view'), getGradingSystem);
+router.patch('/admin/grading-systems/:id', ...academicCrud('academic.grading_scheme.update'), updateGradingSystem);
+router.get('/admin/grading-systems/:id/versions', ...academicCrud('academic.grading_scheme.view'), listGradingVersions);
+router.post('/admin/grading-systems/:id/versions', ...academicCrud('academic.grading_scheme.create'), createGradingVersion);
+router.get('/admin/grading-versions/:id', ...academicCrud('academic.grading_scheme.view'), getGradingVersion);
+router.post('/admin/grading-versions/:id/grade-scales', ...academicCrud('academic.grading_scheme.create'), createGradeScale);
+router.patch('/admin/grade-scales/:id', ...academicCrud('academic.grading_scheme.update'), updateGradeScale);
+router.delete('/admin/grade-scales/:id', ...academicCrud('academic.grading_scheme.delete'), deleteGradeScale);
+router.post('/admin/grading-versions/:id/submit', ...academicCrud('academic.grading_scheme.update'), submitGradingVersion);
+router.post('/admin/grading-versions/:id/approve', ...academicCrud('academic.grading_scheme.approve'), approveGradingVersion);
+router.post('/admin/grading-versions/:id/reject', ...academicCrud('academic.grading_scheme.approve'), rejectGradingOrPolicyVersion);
+router.post('/admin/grading-versions/:id/publish', ...academicCrud('academic.grading_scheme.publish'), publishGradingVersion);
+router.post('/admin/grading-versions/:id/archive', ...academicCrud('academic.grading_scheme.archive'), archiveGradingVersion);
+router.get('/admin/programmes/:programId/grading-assignments', ...academicCrud('academic.grading_scheme.view'), listProgrammeGradingAssignments);
+router.post('/admin/programmes/:programId/grading-assignments', ...academicCrud('academic.grading_scheme.update'), createProgrammeGradingAssignment);
+router.patch('/admin/grading-assignments/:id/end', ...academicCrud('academic.grading_scheme.update'), endProgrammeGradingAssignment);
 router.get('/admin/academic-policies', ...admin, listPolicies);
 router.post('/admin/academic-policies', ...admin, createPolicy);
 router.get('/admin/academic-policies/:id', ...admin, getPolicy);
@@ -550,21 +614,47 @@ router.post('/admin/programme-cohorts/:cohortId/sections', ...admin, createCohor
 router.get('/admin/programme-cohort-sections/:id', ...admin, getCohortSection);
 router.patch('/admin/programme-cohort-sections/:id', ...admin, updateCohortSection);
 router.delete('/admin/programme-cohort-sections/:id', ...admin, deleteCohortSection);
-router.get('/admin/course-offerings', ...admin, listOfferings);
-router.post('/admin/course-offerings', ...admin, createOffering);
-router.get('/admin/course-offerings/:id', ...admin, getOffering);
-router.get('/admin/course-offering-sections', ...admin, listSections);
-router.patch('/admin/course-offerings/:id', ...admin, updateOffering);
+router.get('/admin/academic/offerings/lookup', ...academicCrud('academic.offering.view'), lookupOfferings);
+router.get('/admin/academic/offerings', ...academicCrud('academic.offering.view'), listOfferings);
+router.post('/admin/academic/offerings', ...academicCrud('academic.offering.create'), createOffering);
+router.post('/admin/academic/offerings/generate-from-curriculum', ...academicCrud('academic.offering.create'), generateFromCurriculum);
+router.get('/admin/academic/offerings/:id', ...academicCrud('academic.offering.view'), getOffering);
+router.put('/admin/academic/offerings/:id', ...academicCrud('academic.offering.update'), updateOffering);
+router.patch('/admin/academic/offerings/:id', ...academicCrud('academic.offering.update'), updateOffering);
+router.post('/admin/academic/offerings/:id/open', ...academicCrud('academic.offering.update'), openOffering);
+router.post('/admin/academic/offerings/:id/close', ...academicCrud('academic.offering.update'), closeOffering);
+router.post('/admin/academic/offerings/:id/cancel', ...academicCrud('academic.offering.update'), cancelOffering);
+router.delete('/admin/academic/offerings/:id', ...academicCrud('academic.offering.delete'), deleteOffering);
+router.get('/admin/course-offerings', ...academicCrud('academic.offering.view'), listOfferings);
+router.post('/admin/course-offerings', ...academicCrud('academic.offering.create'), createOffering);
+router.get('/admin/course-offerings/:id', ...academicCrud('academic.offering.view'), getOffering);
+router.put('/admin/course-offerings/:id', ...academicCrud('academic.offering.update'), updateOffering);
+router.patch('/admin/course-offerings/:id', ...academicCrud('academic.offering.update'), updateOffering);
 router.post('/admin/course-offerings/:id/open', ...academicCrud('academic.offering.update'), openOffering);
 router.post('/admin/course-offerings/:id/close', ...academicCrud('academic.offering.update'), closeOffering);
-router.delete('/admin/course-offerings/:id', ...admin, deleteOffering);
-router.post('/admin/course-offerings/:id/sections', ...admin, createSection);
-router.patch('/admin/course-offering-sections/:id', ...admin, updateSection);
-router.post('/admin/course-offering-sections/:id/close', ...admin, closeSection);
-router.post('/admin/course-offering-sections/:id/cancel', ...admin, cancelSection);
-router.delete('/admin/course-offering-sections/:id', ...admin, deleteSection);
-router.get('/admin/semesters/:id/offering-suggestions', ...admin, offeringSuggestions);
-router.post('/admin/semesters/:id/generate-offerings', ...admin, generateOfferings);
+router.post('/admin/course-offerings/:id/cancel', ...academicCrud('academic.offering.update'), cancelOffering);
+router.delete('/admin/course-offerings/:id', ...academicCrud('academic.offering.delete'), deleteOffering);
+router.get('/admin/academic/sections', ...academicCrud('academic.section.view'), listSections);
+router.post('/admin/academic/offerings/:offeringId/sections', ...academicCrud('academic.section.create'), createSection);
+router.get('/admin/academic/sections/:id', ...academicCrud('academic.section.view'), getSection);
+router.put('/admin/academic/sections/:id', ...academicCrud('academic.section.update'), updateSection);
+router.patch('/admin/academic/sections/:id', ...academicCrud('academic.section.update'), updateSection);
+router.post('/admin/academic/sections/:id/close', ...academicCrud('academic.section.update'), closeSection);
+router.post('/admin/academic/sections/:id/cancel', ...academicCrud('academic.section.update'), cancelSection);
+router.delete('/admin/academic/sections/:id', ...academicCrud('academic.section.delete'), deleteSection);
+router.get('/admin/academic/sections/:id/instructors', ...academicAdmin, requirePermission('hr.teaching.read'), listSectionInstructors);
+router.post('/admin/academic/sections/:id/instructors', ...academicAdmin, requirePermission('hr.teaching.assign'), assignInstructor);
+
+router.get('/admin/course-offering-sections', ...academicCrud('academic.section.view'), listSections);
+router.get('/admin/course-offering-sections/:id', ...academicCrud('academic.section.view'), getSection);
+router.post('/admin/course-offerings/:id/sections', ...academicCrud('academic.section.create'), createSection);
+router.patch('/admin/course-offering-sections/:id', ...academicCrud('academic.section.update'), updateSection);
+router.post('/admin/course-offering-sections/:id/close', ...academicCrud('academic.section.update'), closeSection);
+router.post('/admin/course-offering-sections/:id/cancel', ...academicCrud('academic.section.update'), cancelSection);
+router.delete('/admin/course-offering-sections/:id', ...academicCrud('academic.section.delete'), deleteSection);
+router.get('/admin/course-offering-sections/:id/instructors', ...academicAdmin, requirePermission('hr.teaching.read'), listSectionInstructors);
+router.post('/admin/course-offering-sections/:id/instructors', ...academicAdmin, requirePermission('hr.teaching.assign'), assignInstructor);
+router.get('/admin/semesters/:id/offering-suggestions', ...academicCrud('academic.offering.view'), offeringSuggestions);
 router.get('/admin/programs/:programId/requirements', ...admin, listRequirements);
 router.post('/admin/programs/:programId/requirements', ...admin, createRequirement);
 router.post('/admin/programs/:programId/requirements/validate', ...admin, validateRequirements);

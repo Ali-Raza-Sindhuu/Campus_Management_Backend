@@ -37,9 +37,10 @@ import { getStudentStatus } from '../studentStatus.js';
 import { checkStudentEligibility, getAcademicStanding, getSectionTimetableSlots, getServerNow, loadRegistrationSettings, resolveCreditLimits, resolveGradingRulesForProgram, resolveWindowStatus, slotsOverlap } from './eligibilityService.js';
 import { evaluateProgrammeCompletion, type ProgrammeCompletionResult } from './completionEngine.js';
 import { checkCreditHourLoad } from './overloadEngine.js';
-import { checkPrerequisitesAndCorequisites } from './prerequisiteEngine.js';
+import { checkPrerequisitesAndCorequisites, gradeMeetsMinimum } from './prerequisiteEngine.js';
 import { evaluateSemesterProgression } from './progressionEngine.js';
 import { resolveRegistrationWindowForStudent } from '../registrationWindowService.js';
+import { programMinimumCgpa } from '../programMinimumCgpa.js';
 
 export class RegistrationError extends Error {
   constructor(
@@ -290,12 +291,11 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
         { replacements: { courseId: course.id }, type: QueryTypes.SELECT, transaction },
       );
       const heldCourseIds = new Set([...passedRegs.map((r) => r.courseId), ...concurrentRegs.map((r) => r.courseId)]);
-      const gradeOrder = ['F', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+'];
       for (const relation of typedRelations) {
         if (relation.relation_type === 'ANTIREQUISITE' && heldCourseIds.has(Number(relation.prerequisite_course_id))) throw new RegistrationError(409, `Antirequisite course ${relation.prerequisite_course_id} is already held or registered.`);
         if (relation.relation_type === 'PREREQUISITE' && relation.minimum_grade && relation.is_mandatory) {
           const matching = passedRegs.find((r) => r.courseId === Number(relation.prerequisite_course_id));
-          if (!matching || !matching.grade || gradeOrder.indexOf(String(matching.grade).toUpperCase()) < gradeOrder.indexOf(String(relation.minimum_grade).toUpperCase())) throw new RegistrationError(400, `Prerequisite course ${relation.prerequisite_course_id} does not meet the minimum grade ${relation.minimum_grade}.`);
+          if (!matching || !matching.grade || !gradeMeetsMinimum(String(matching.grade), String(relation.minimum_grade))) throw new RegistrationError(400, `Prerequisite course ${relation.prerequisite_course_id} does not meet the minimum grade ${relation.minimum_grade}.`);
         }
         if (relation.relation_type === 'COREQUISITE' && !heldCourseIds.has(Number(relation.prerequisite_course_id))) throw new RegistrationError(400, `Corequisite course ${relation.prerequisite_course_id} must be taken concurrently or completed first.`);
       }
@@ -1190,13 +1190,14 @@ export async function checkStudentProgrammeCompletion(studentUserId: number): Pr
 
   const progression = await StudentSemesterProgression.findOne({ where: { studentUserId }, order: [['semesterNumber', 'DESC']] });
   const currentCgpa = progression?.cgpa ?? 0;
-  const program = await Program.findByPk(admissionRecord.get('programId') as number);
+  const program = await Program.findByPk(admissionRecord.get('programId') as number, {
+    include: [{ model: DegreeLevel, as: 'degreeLevel', required: false }],
+  });
   const requiredCredits = program?.creditHours ?? 130;
-  const degreeLevel = program?.degreeLevelId ? await DegreeLevel.findByPk(program.degreeLevelId) : null;
 
   return evaluateProgrammeCompletion({
     requiredCredits,
-    minimumCgpa: degreeLevel?.minGraduationCgpa ?? null,
+    minimumCgpa: program ? programMinimumCgpa(program) : null,
     curriculumCourses,
     electiveGroups,
     academicRecord,

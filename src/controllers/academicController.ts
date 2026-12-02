@@ -18,6 +18,7 @@ import {
   User,
 } from '../models/index.js';
 import { resolveStructureRule } from '../services/courseOutline.js';
+import { effectiveProgramMinimumCgpa, resolveProgramMinimumCgpa } from '../services/programMinimumCgpa.js';
 import { listBooleanFilter, listMeta, parseListQuery } from '../lib/listQuery.js';
 
 const active = { isActive: true };
@@ -61,8 +62,7 @@ const degreeTypeSchema = z
     isActive: z.boolean().optional(),
   })
   .strict();
-const departmentSchema = z
-  .object({
+const departmentFieldsSchema = z.object({
     name: z.string().trim().min(2).max(150),
     code: z.string().trim().min(1).max(30),
     shortName: z.string().trim().max(80).nullable().optional(),
@@ -70,11 +70,23 @@ const departmentSchema = z
     headName: z.string().trim().max(150).nullable().optional(),
     establishedOn: z.string().date().nullable().optional(),
     headEmployeeId: nullablePositiveId,
-    academicUnitId: nullablePositiveId,
-    facultyId: nullablePositiveId,
+    academicUnitId: z.coerce.number().int().positive().nullable().optional(),
+    facultyId: z.coerce.number().int().positive().nullable().optional(),
     isActive: z.boolean().optional(),
-  })
-  .strict();
+  }).strict();
+const departmentSchema = departmentFieldsSchema.superRefine((value, context) => {
+  if (value.facultyId == null && value.academicUnitId == null) {
+    context.addIssue({ code: 'custom', path: ['academicUnitId'], message: 'A faculty academic unit is required' });
+  }
+  if (value.facultyId != null && value.academicUnitId != null && value.facultyId !== value.academicUnitId) {
+    context.addIssue({ code: 'custom', path: ['facultyId'], message: 'facultyId and academicUnitId must identify the same faculty' });
+  }
+});
+const departmentUpdateSchema = departmentFieldsSchema.partial().superRefine((value, context) => {
+  if (value.facultyId != null && value.academicUnitId != null && value.facultyId !== value.academicUnitId) {
+    context.addIssue({ code: 'custom', path: ['facultyId'], message: 'facultyId and academicUnitId must identify the same faculty' });
+  }
+});
 const degreeDuration = z
   .preprocess(
     (value) => (typeof value === 'string' ? value.trim().replace(/\s*years?\s*$/i, '') : value),
@@ -102,6 +114,7 @@ const programSchema = z
     departmentId: z.coerce.number().int().positive(),
     facultyId: z.coerce.number().int().positive().nullable().optional(),
     degreeId: z.coerce.number().int().positive(),
+    minGraduationCgpa: z.coerce.number().min(0).max(4).multipleOf(0.01).nullable().optional(),
     name: z.string().trim().min(2).max(150),
     code: z.string().trim().min(2).max(10).regex(/^[A-Z0-9-]+$/, 'Use uppercase letters, digits, or hyphens'),
     shortName: z.string().trim().max(60).optional(),
@@ -524,6 +537,19 @@ export async function updateAcademicUnit(request: Request, response: Response): 
     parsed.data.parentId === undefined ? row.parentId : parsed.data.parentId
   );
   await ensureUser(parsed.data.headUserId === undefined ? row.headUserId : parsed.data.headUserId);
+  const nextIsActive = parsed.data.isActive === undefined ? row.isActive : parsed.data.isActive;
+  if (!nextIsActive && row.unitType === 'FACULTY') {
+    const activeDepartmentCount = await Department.count({
+      where: { academicUnitId: row.id, isActive: true },
+    });
+    if (activeDepartmentCount > 0) {
+      return invalid(
+        response,
+        'Faculty cannot be deactivated while active departments still belong to it',
+        [{ code: 'custom', path: ['isActive'], message: `${activeDepartmentCount} active department(s) use this faculty` }],
+      );
+    }
+  }
   await row.update({ ...parsed.data, updatedBy: adminId(request) });
   response.json({ success: true, message: 'Academic unit updated', data: row });
 }
@@ -539,12 +565,9 @@ export async function deleteAcademicUnit(request: Request, response: Response): 
   }
   const departments = await Department.findAll({ where: { academicUnitId: row.id }, attributes: ['id'], raw: true });
   const departmentIds = departments.map((department) => department.id);
-  if (departmentIds.length && await Program.count({ where: { departmentId: departmentIds } })) {
-    response.status(409).json({ success: false, message: 'Academic unit has degree programmes and cannot be deleted', errors: [] });
-    return;
-  }
   if (departmentIds.length) {
-    await Department.update({ academicUnitId: null }, { where: { academicUnitId: row.id } });
+    response.status(409).json({ success: false, message: 'Academic unit has departments and cannot be deleted', errors: [] });
+    return;
   }
   await row.destroy();
   response.json({ success: true, message: 'Academic unit deleted', data: { id: row.id } });
@@ -597,16 +620,14 @@ export async function updateDegreeType(request: Request, response: Response): Pr
 export async function createDepartment(request: Request, response: Response): Promise<void> {
   const parsed = departmentSchema.safeParse(request.body);
   if (!parsed.success) return invalid(response, 'Invalid department details', parsed.error.issues);
-  const academicUnitId = parsed.data.facultyId !== undefined ? parsed.data.facultyId : parsed.data.academicUnitId;
+  const academicUnitId = parsed.data.facultyId ?? parsed.data.academicUnitId;
+  if (academicUnitId == null) return invalid(response, 'A faculty academic unit is required', [{ code: 'custom', path: ['academicUnitId'], message: 'A faculty academic unit is required' }]);
   if (parsed.data.facultyId != null && parsed.data.academicUnitId != null && parsed.data.facultyId !== parsed.data.academicUnitId) return invalid(response, 'facultyId and academicUnitId must identify the same faculty');
-  if (
-    academicUnitId &&
-    !(await AcademicUnit.findOne({ where: { id: academicUnitId, unitType: 'FACULTY', ...active } }))
-  )
+  if (!(await AcademicUnit.findOne({ where: { id: academicUnitId, unitType: 'FACULTY', ...active } })))
     return invalid(response, 'Academic unit not found or inactive');
   const { facultyId: _facultyId, ...departmentData } = parsed.data;
   void _facultyId;
-  const row = await Department.create({ ...departmentData, academicUnitId: academicUnitId ?? null });
+  const row = await Department.create({ ...departmentData, academicUnitId });
   response.status(201).json({ success: true, message: 'Department created', data: row });
 }
 export async function createDegree(request: Request, response: Response): Promise<void> {
@@ -633,6 +654,16 @@ export async function createProgram(request: Request, response: Response): Promi
     return invalid(response, 'Program department and degree must exist');
   const degreeLevel = await resolveDegreeLevel(degree);
   if (!degreeLevel) return invalid(response, 'The program degree must map to an active degree level');
+  let minGraduationCgpa: number | null;
+  try {
+    minGraduationCgpa = resolveProgramMinimumCgpa(degreeLevel, parsed.data.minGraduationCgpa);
+  } catch (error) {
+    return invalid(response, error instanceof Error ? error.message : 'Invalid minimum CGPA', [{
+      code: 'custom',
+      path: ['minGraduationCgpa'],
+      message: error instanceof Error ? error.message : 'Invalid minimum CGPA',
+    }]);
+  }
   if (parsed.data.facultyId != null && department.academicUnitId !== parsed.data.facultyId) return invalid(response, 'The selected department does not belong to the selected faculty');
   const consistency = programProblem(parsed.data);
   if (consistency) return invalid(response, consistency);
@@ -645,6 +676,7 @@ export async function createProgram(request: Request, response: Response): Promi
     ...programData,
     shortName: programData.shortName?.slice(0, 60) || programData.name.slice(0, 60),
     degreeLevelId: degreeLevel.id,
+    minGraduationCgpa,
     launchedOn: null,
     durationSemesters,
     maxDurationSemesters,
@@ -935,14 +967,19 @@ export async function updateDepartment(request: Request, response: Response): Pr
     response.status(404).json({ success: false, message: 'Department not found', errors: [] });
     return;
   }
-  const parsed = departmentSchema.partial().safeParse(request.body);
+  const parsed = departmentUpdateSchema.safeParse(request.body);
   if (!parsed.success || Object.keys(parsed.data ?? {}).length === 0)
     return invalid(
       response,
       'Invalid department details',
       parsed.success ? [] : parsed.error.issues
     );
-  const academicUnitId = parsed.data.facultyId !== undefined ? parsed.data.facultyId : parsed.data.academicUnitId;
+  const academicUnitId = parsed.data.facultyId !== undefined
+    ? parsed.data.facultyId
+    : parsed.data.academicUnitId !== undefined
+      ? parsed.data.academicUnitId
+      : row.academicUnitId;
+  if (academicUnitId == null) return invalid(response, 'A faculty academic unit is required', [{ code: 'custom', path: ['academicUnitId'], message: 'A faculty academic unit is required' }]);
   if (parsed.data.facultyId != null && parsed.data.academicUnitId != null && parsed.data.facultyId !== parsed.data.academicUnitId)
     return invalid(response, 'facultyId and academicUnitId must identify the same faculty');
   if (
@@ -1019,6 +1056,23 @@ export async function updateProgram(request: Request, response: Response): Promi
     return invalid(response, 'Program department and degree must exist');
   const degreeLevel = await resolveDegreeLevel(degree);
   if (!degreeLevel) return invalid(response, 'The program degree must map to an active degree level');
+  let minGraduationCgpa: number | null;
+  try {
+    const degreeChanged = degreeLevel.id !== row.degreeLevelId;
+    const ruleChanged = parsed.data.minGraduationCgpa !== undefined || degreeChanged;
+    if (ruleChanged) {
+      const override = parsed.data.minGraduationCgpa !== undefined ? parsed.data.minGraduationCgpa : null;
+      minGraduationCgpa = resolveProgramMinimumCgpa(degreeLevel, override);
+    } else {
+      minGraduationCgpa = effectiveProgramMinimumCgpa(row.minGraduationCgpa, degreeLevel.minGraduationCgpa);
+    }
+  } catch (error) {
+    return invalid(response, error instanceof Error ? error.message : 'Invalid minimum CGPA', [{
+      code: 'custom',
+      path: ['minGraduationCgpa'],
+      message: error instanceof Error ? error.message : 'Invalid minimum CGPA',
+    }]);
+  }
   const department = await Department.findByPk(departmentId);
   if (parsed.data.facultyId != null && department?.academicUnitId !== parsed.data.facultyId) return invalid(response, 'The selected department does not belong to the selected faculty');
   const consistency = programProblem({
@@ -1040,6 +1094,7 @@ export async function updateProgram(request: Request, response: Response): Promi
   await row.update({
     ...programData,
     degreeLevelId: degreeLevel.id,
+    minGraduationCgpa,
     durationSemesters,
     maxDurationSemesters,
     totalCreditHours,

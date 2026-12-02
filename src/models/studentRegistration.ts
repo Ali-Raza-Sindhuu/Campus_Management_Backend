@@ -21,6 +21,7 @@ export class StudentCourseRegistration extends Model {
   declare waitlistPosition: number | null;
   declare grade: string | null;
   declare gradePoints: number | null;
+  declare gradingSystemVersionId: number | null;
   declare isPassing: boolean;
   declare attemptNumber: number;
   declare overrideApproved: boolean;
@@ -52,6 +53,7 @@ StudentCourseRegistration.init({
   waitlistPosition: uint('waitlist_position'),
   grade: { type: DataTypes.STRING(10), allowNull: true },
   gradePoints: { type: DataTypes.DECIMAL(4, 2), allowNull: true, field: 'grade_points', get: decimal('gradePoints') },
+  gradingSystemVersionId: uint('grading_system_version_id'),
   isPassing: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'is_passing' },
   attemptNumber: uint('attempt_number', false, { defaultValue: 1 }),
   overrideApproved: { type: DataTypes.BOOLEAN, allowNull: false, defaultValue: false, field: 'override_approved' },

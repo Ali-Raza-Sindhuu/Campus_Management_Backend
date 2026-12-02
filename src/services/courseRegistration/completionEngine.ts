@@ -21,7 +21,16 @@ export interface AcademicRecordEntry {
   courseId: number;
   credits: number;
   gradePoints?: number | null;
+  grade?: string | null;
   isPassing: boolean;
+  attemptNumber?: number;
+  repeatedCourseRule?: 'REPLACE' | 'AVERAGE' | 'COUNT_ALL';
+}
+
+export interface PassedCourseRecord {
+  courseId: number;
+  credits: number;
+  grade: string | null;
 }
 
 export interface ProgrammeCompletionInput {
@@ -31,6 +40,7 @@ export interface ProgrammeCompletionInput {
   electiveGroups?: ElectiveGroupSpec[];
   academicRecord: AcademicRecordEntry[];
   currentCgpa: number;
+  repeatedCourseRule?: 'REPLACE' | 'AVERAGE' | 'COUNT_ALL';
 }
 
 export interface ProgrammeCompletionResult {
@@ -55,6 +65,40 @@ export interface ProgrammeCompletionResult {
   deficiencies: string[];
 }
 
+export function resolvePassedCourses(
+  academicRecord: AcademicRecordEntry[],
+  defaultRule?: 'REPLACE' | 'AVERAGE' | 'COUNT_ALL',
+): Map<number, PassedCourseRecord> {
+  const grouped = new Map<number, Array<{ record: AcademicRecordEntry; index: number }>>();
+  academicRecord.forEach((record, index) => {
+    const attempts = grouped.get(record.courseId) ?? [];
+    attempts.push({ record, index });
+    grouped.set(record.courseId, attempts);
+  });
+
+  const passedCourses = new Map<number, PassedCourseRecord>();
+  for (const [courseId, attempts] of grouped) {
+    attempts.sort((left, right) => (
+      (left.record.attemptNumber ?? left.index) - (right.record.attemptNumber ?? right.index)
+      || left.index - right.index
+    ));
+    const latest = attempts[attempts.length - 1].record;
+    const rule = latest.repeatedCourseRule ?? defaultRule;
+    const qualifyingAttempts = rule === 'REPLACE'
+      ? latest.isPassing ? [latest] : []
+      : attempts.map(({ record }) => record).filter((record) => record.isPassing);
+    if (!qualifyingAttempts.length) continue;
+
+    const latestPassing = qualifyingAttempts[qualifyingAttempts.length - 1];
+    passedCourses.set(courseId, {
+      courseId,
+      credits: qualifyingAttempts[0].credits,
+      grade: latestPassing.grade ?? null,
+    });
+  }
+  return passedCourses;
+}
+
 /**
  * Pure logic engine to determine programme completion status.
  * Compares a student's full academic record against programme requirements.
@@ -62,15 +106,10 @@ export interface ProgrammeCompletionResult {
 export function evaluateProgrammeCompletion(input: ProgrammeCompletionInput): ProgrammeCompletionResult {
   const deficiencies: string[] = [];
 
-  // 1. Identify passed courses (deduplicating repeats: count credits only once per course)
-  const passedCoursesMap = new Map<number, number>(); // courseId -> credits
-  for (const record of input.academicRecord) {
-    if (record.isPassing && !passedCoursesMap.has(record.courseId)) {
-      passedCoursesMap.set(record.courseId, record.credits);
-    }
-  }
+  // Graduation requirements count a course once; its repeat rule decides which attempts establish a pass.
+  const passedCoursesMap = resolvePassedCourses(input.academicRecord, input.repeatedCourseRule);
 
-  const totalCreditsEarned = Array.from(passedCoursesMap.values()).reduce((sum, c) => sum + c, 0);
+  const totalCreditsEarned = Array.from(passedCoursesMap.values()).reduce((sum, course) => sum + course.credits, 0);
   const creditsRemaining = Math.max(0, input.requiredCredits - totalCreditsEarned);
   if (totalCreditsEarned < input.requiredCredits) {
     deficiencies.push(`Total credits shortfall: ${totalCreditsEarned}/${input.requiredCredits} earned (${creditsRemaining} credits remaining).`);
@@ -107,7 +146,7 @@ export function evaluateProgrammeCompletion(input: ProgrammeCompletionInput): Pr
     let groupCoursesPassed = 0;
     for (const cId of group.courseIds) {
       if (passedCoursesMap.has(cId)) {
-        groupCreditsEarned += passedCoursesMap.get(cId)!;
+        groupCreditsEarned += passedCoursesMap.get(cId)!.credits;
         groupCoursesPassed += 1;
       }
     }
@@ -130,7 +169,11 @@ export function evaluateProgrammeCompletion(input: ProgrammeCompletionInput): Pr
 
   const mandatoryCoursesSatisfied = missingMandatoryCourses.length === 0;
   const electiveRequirementsSatisfied = unfulfilledElectiveGroups.length === 0;
-  const isEligibleForGraduation = totalCreditsEarned >= input.requiredCredits && cgpaSatisfied && mandatoryCoursesSatisfied && electiveRequirementsSatisfied;
+  const isEligibleForGraduation = input.curriculumCourses.length > 0
+    && totalCreditsEarned >= input.requiredCredits
+    && cgpaSatisfied
+    && mandatoryCoursesSatisfied
+    && electiveRequirementsSatisfied;
 
   return {
     isEligibleForGraduation,

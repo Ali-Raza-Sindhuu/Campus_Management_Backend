@@ -8,9 +8,7 @@ import {
   CoursePrerequisite,
   CurriculumCourse,
   CurriculumSemester,
-  GradeScale,
   GradingSystemVersion,
-  ProgrammeGradingAssignment,
   Semester,
   User,
 } from '../../models/index.js';
@@ -30,6 +28,7 @@ import { getFeeClearance, type FeeClearanceResult } from '../finance/clearanceSe
 import { getStudentStatus } from '../studentStatus.js';
 import { checkCreditHourLoad } from './overloadEngine.js';
 import { checkPrerequisitesAndCorequisites } from './prerequisiteEngine.js';
+import { resolveGradingScheme } from '../gradingSchemeService.js';
 
 export type AcademicStanding = 'GOOD' | 'PROBATION' | 'SUSPENDED';
 
@@ -220,27 +219,10 @@ export async function resolveGradingRulesForProgram(
   transaction?: Transaction,
 ): Promise<{ version: GradingSystemVersion | null; passingGrades: Set<string> }> {
   if (!programId) return { version: null, passingGrades: new Set() };
-
-  const assignment = await ProgrammeGradingAssignment.findOne({
-    where: {
-      programId,
-      endedAt: null,
-      ...(admissionSessionId ? { [Op.or]: [{ admissionSessionId }, { admissionSessionId: null }] } : {}),
-    },
-    order: [['admissionSessionId', 'DESC']],
-    transaction,
-  });
-  if (!assignment) return { version: null, passingGrades: new Set() };
-
-  const version = await GradingSystemVersion.findByPk(assignment.gradingSystemVersionId, { transaction });
-  const scales = await GradeScale.findAll({
-    where: { gradingSystemVersionId: assignment.gradingSystemVersionId, isPassing: true },
-    transaction,
-  });
-
+  const scheme = await resolveGradingScheme({ programId, admissionSessionId }, transaction);
   return {
-    version,
-    passingGrades: new Set(scales.map((s) => s.grade.toUpperCase().trim())),
+    version: scheme.version,
+    passingGrades: new Set(scheme.entries.filter((scale) => scale.isPassing).map((scale) => scale.grade.toUpperCase().trim())),
   };
 }
 

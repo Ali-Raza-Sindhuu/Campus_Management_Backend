@@ -24,6 +24,7 @@ export interface EquivalencyItem {
 export interface PrerequisiteCheckInput {
   courseId: number;
   passedCourseIds: ReadonlySet<number>;
+  passedCourseGrades?: ReadonlyMap<number, string>;
   concurrentCourseIds?: ReadonlySet<number>;
   prerequisites: PrerequisiteItem[];
   corequisites?: CorequisiteItem[];
@@ -33,6 +34,31 @@ export interface PrerequisiteCheckInput {
 export interface PrerequisiteCheckResult {
   satisfied: boolean;
   blockers: string[];
+}
+
+const GRADE_ORDER = ['F', 'D', 'D+', 'C-', 'C', 'C+', 'B-', 'B', 'B+', 'A-', 'A', 'A+'];
+
+export function gradeMeetsMinimum(actualGrade: string | null | undefined, minimumGrade: string): boolean {
+  const actualIndex = GRADE_ORDER.indexOf(String(actualGrade ?? '').trim().toUpperCase());
+  const minimumIndex = GRADE_ORDER.indexOf(minimumGrade.trim().toUpperCase());
+  return actualIndex >= 0 && minimumIndex >= 0 && actualIndex >= minimumIndex;
+}
+
+export function isPrerequisiteSatisfied(
+  prerequisite: PrerequisiteItem,
+  passedCourseIds: ReadonlySet<number>,
+  passedCourseGrades: ReadonlyMap<number, string> = new Map(),
+  equivalencies: EquivalencyItem[] = [],
+): boolean {
+  const equivalentIds = new Set<number>([prerequisite.prerequisiteCourseId]);
+  for (const equivalency of equivalencies) {
+    if (equivalency.courseId === prerequisite.prerequisiteCourseId) equivalentIds.add(equivalency.equivalentCourseId);
+    if (equivalency.equivalentCourseId === prerequisite.prerequisiteCourseId) equivalentIds.add(equivalency.courseId);
+  }
+  const completedEquivalentIds = [...equivalentIds].filter((courseId) => passedCourseIds.has(courseId));
+  if (!completedEquivalentIds.length) return false;
+  if (!prerequisite.minimumGrade) return true;
+  return completedEquivalentIds.some((courseId) => gradeMeetsMinimum(passedCourseGrades.get(courseId), prerequisite.minimumGrade!));
 }
 
 /**
@@ -67,9 +93,12 @@ export function checkPrerequisitesAndCorequisites(input: PrerequisiteCheckInput)
   // 1. Mandatory Prerequisites
   for (const prereq of input.prerequisites) {
     if (prereq.courseId !== input.courseId || !prereq.isMandatory) continue;
-    if (!isCoursePassed(prereq.prerequisiteCourseId)) {
+    if (!isPrerequisiteSatisfied(prereq, input.passedCourseIds, input.passedCourseGrades, equivalencies)) {
       const label = prereq.prereqCode ? `${prereq.prereqCode} (${prereq.prereqName ?? 'Prerequisite'})` : `Course #${prereq.prerequisiteCourseId}`;
-      blockers.push(`Prerequisite not satisfied: ${label} must be passed before registering.`);
+      const completed = isCoursePassed(prereq.prerequisiteCourseId);
+      blockers.push(completed && prereq.minimumGrade
+        ? `Minimum grade ${prereq.minimumGrade} not met for prerequisite: ${label}.`
+        : `Prerequisite not satisfied: ${label} must be passed before registering.`);
     }
   }
 

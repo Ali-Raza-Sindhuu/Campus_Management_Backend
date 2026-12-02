@@ -123,6 +123,43 @@ ProgrammeRequirementCourse.init({
   id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, requirementId: uint('requirement_id', false), courseId: uint('course_id', false), electiveGroupId: uint('elective_group_id'),
 }, { sequelize, tableName: 'programme_requirement_courses', indexes: [{ unique: true, fields: ['requirement_id', 'course_id'] }] });
 
+export class ProgramLearningOutcome extends Model {
+  declare id: number; declare programId: number; declare code: string; declare title: string; declare description: string | null;
+  declare status: 'ACTIVE' | 'ARCHIVED'; declare version: number; declare createdAt: Date; declare updatedAt: Date;
+}
+ProgramLearningOutcome.init({
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+  programId: uint('program_id', false, { references: { model: 'programs', key: 'id' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' }),
+  code: { type: DataTypes.STRING(40), allowNull: false },
+  title: { type: DataTypes.STRING(180), allowNull: false },
+  description: { type: DataTypes.TEXT, allowNull: true },
+  status: { type: DataTypes.ENUM('ACTIVE', 'ARCHIVED'), allowNull: false, defaultValue: 'ACTIVE' },
+  version: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0 },
+}, {
+  sequelize,
+  tableName: 'program_learning_outcomes',
+  underscored: true,
+  indexes: [{ unique: true, fields: ['program_id', 'code'], name: 'uq_program_learning_outcomes_code' }],
+});
+
+export class CloPloMapping extends Model {
+  declare id: number; declare cloId: number; declare ploId: number; declare level: number; declare createdAt: Date; declare updatedAt: Date;
+}
+CloPloMapping.init({
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+  cloId: uint('clo_id', false, { references: { model: 'course_learning_outcomes', key: 'id' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' }),
+  ploId: uint('plo_id', false, { references: { model: 'program_learning_outcomes', key: 'id' }, onDelete: 'CASCADE', onUpdate: 'CASCADE' }),
+  level: { type: DataTypes.TINYINT.UNSIGNED, allowNull: false, validate: { min: 1, max: 3 } },
+}, {
+  sequelize,
+  tableName: 'clo_plo_mappings',
+  underscored: true,
+  indexes: [
+    { unique: true, fields: ['clo_id', 'plo_id'], name: 'uq_clo_plo_mapping_pair' },
+    { fields: ['plo_id'], name: 'idx_clo_plo_mapping_plo' },
+  ],
+});
+
 DegreeType.hasMany(ProgrammeStructureRule, { foreignKey: 'degreeTypeId', as: 'structureRules' }); ProgrammeStructureRule.belongsTo(DegreeType, { foreignKey: 'degreeTypeId', as: 'degreeType' });
 Course.hasMany(CourseOffering, { foreignKey: 'courseId', as: 'offerings' }); CourseOffering.belongsTo(Course, { foreignKey: 'courseId', as: 'course' });
 Semester.hasMany(CourseOffering, { foreignKey: 'semesterId', as: 'courseOfferings' }); CourseOffering.belongsTo(Semester, { foreignKey: 'semesterId', as: 'semester' });
@@ -147,5 +184,7 @@ Program.hasMany(ProgrammeRequirement, { foreignKey: 'programId', as: 'requiremen
 CurriculumVersion.hasMany(ProgrammeRequirement, { foreignKey: 'curriculumVersionId', as: 'requirements' }); ProgrammeRequirement.belongsTo(CurriculumVersion, { foreignKey: 'curriculumVersionId', as: 'curriculumVersion' });
 ProgrammeRequirement.hasMany(ProgrammeRequirementCourse, { foreignKey: 'requirementId', as: 'courses' }); ProgrammeRequirementCourse.belongsTo(ProgrammeRequirement, { foreignKey: 'requirementId', as: 'requirement' });
 ProgrammeRequirementCourse.belongsTo(Course, { foreignKey: 'courseId', as: 'course' }); ProgrammeRequirementCourse.belongsTo(CurriculumElectiveGroup, { foreignKey: 'electiveGroupId', as: 'electiveGroup' });
+Program.hasMany(ProgramLearningOutcome, { foreignKey: 'programId', as: 'learningOutcomes' }); ProgramLearningOutcome.belongsTo(Program, { foreignKey: 'programId', as: 'program' });
+ProgramLearningOutcome.hasMany(CloPloMapping, { foreignKey: 'ploId', as: 'mappings' }); CloPloMapping.belongsTo(ProgramLearningOutcome, { foreignKey: 'ploId', as: 'plo' });
 
 export { Degree };

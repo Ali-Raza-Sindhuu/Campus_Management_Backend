@@ -140,6 +140,11 @@ const migrationNames = [
   '337-batches',
   '338-registration-windows',
   '339-add-drop-advisors',
+  '340-course-offering-workflows',
+  '341-academic-section-workflows',
+  '342-academic-timetable-workflows',
+  '343-grading-scheme-management',
+  '344-academic-catalog-pages',
 ];
 
 try {

@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
-import { attendanceReport, attendanceShortageReport, calculateGpa, createAttendanceSession, createExamination, enterMarks, generateTranscript, listExaminations, listStudentMarks, publishExaminationMarks, recordAttendance, studentExaminationSchedule, updateExamination } from '../controllers/studentAcademicController.js';
+import { attendanceReport, attendanceShortageReport, calculateGpa, createAttendanceSession, createExamination, downloadUnofficialTranscriptPdf, enterMarks, generateTranscript, listExaminations, listStudentMarks, publishExaminationMarks, recordAttendance, studentExaminationSchedule, updateExamination } from '../controllers/studentAcademicController.js';
 
 const router = Router();
 const academic = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'DEPARTMENT_HEAD', 'FACULTY_DEAN')];
@@ -24,6 +24,8 @@ router.get('/admin/students/:studentId/academic/marks', ...academic, listStudent
 router.get('/student/academic/gpa', ...student, calculateGpa);
 router.get('/admin/students/:studentId/academic/gpa', ...academic, calculateGpa);
 router.get('/student/academic/transcript', ...student, generateTranscript);
+router.get('/student/academic/transcript/pdf', ...student, downloadUnofficialTranscriptPdf);
 router.post('/admin/students/:studentId/academic/transcript', ...academic, generateTranscript);
+router.get('/admin/students/:studentId/academic/transcript/pdf', ...academic, downloadUnofficialTranscriptPdf);
 
 export default router;

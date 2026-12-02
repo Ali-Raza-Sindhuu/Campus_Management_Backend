@@ -3,6 +3,7 @@ import { AcademicUnit, Course, CourseCategory, CourseCorequisite, CoursePrerequi
 import { ProgrammeCohort, ProgrammePathway, ProgrammeStructureRule } from '../models/academicStructure.js';
 import { evaluateHecCompliance, formatCreditNotation, type ComplianceCourse, type ComplianceResult, type ComplianceRule, type ComplianceSemester } from './hecCompliance.js';
 import { degreeTypeCodeForLevel } from './academicDegreeLevel.js';
+import { effectiveProgramMinimumCgpa } from './programMinimumCgpa.js';
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
@@ -55,7 +56,12 @@ export async function resolveStructureRule(program: Program, asOf: string = toda
     where: { degreeTypeId, status: 'PUBLISHED', effectiveFrom: { [Op.lte]: asOf }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: asOf } }] },
     order: [['effectiveFrom', 'DESC']],
   });
-  if (rule) rule.setDataValue('minimumGraduationCgpa', level?.minGraduationCgpa ?? null);
+  if (rule) {
+    rule.setDataValue(
+      'minimumGraduationCgpa',
+      effectiveProgramMinimumCgpa(program.minGraduationCgpa, level?.minGraduationCgpa),
+    );
+  }
   return rule;
 }
 

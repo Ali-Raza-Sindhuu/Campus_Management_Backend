@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
 import { ConflictError, NotFoundError } from '../lib/errors.js';
 import { audit } from './admission/auditLog.js';
+import { isUsableCurriculumVersionStatus } from '../constants/curriculumLifecycle.js';
 
 export type BatchStatus = 'active' | 'graduated' | 'inactive';
 
@@ -98,8 +99,8 @@ async function validateCurriculum(
   if (specializationId != null && (curriculum.specialization_id == null || n(curriculum.specialization_id) !== specializationId)) {
     throw new ConflictError('Curriculum must belong to the selected specialization');
   }
-  if (!['APPROVED', 'ACTIVE', 'PUBLISHED'].includes(String(curriculum.status).toUpperCase())) {
-    throw new ConflictError('Curriculum must be approved or active');
+  if (!isUsableCurriculumVersionStatus(String(curriculum.status).toUpperCase())) {
+    throw new ConflictError('Curriculum must be approved or published');
   }
   return curriculum;
 }

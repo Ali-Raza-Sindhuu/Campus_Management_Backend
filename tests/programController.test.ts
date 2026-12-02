@@ -3,12 +3,13 @@ import test, { type TestContext } from 'node:test';
 import type { Request, Response } from 'express';
 import {
   createProgram,
+  getProgram,
   getActiveDegreeLevelRule,
+  listPrograms,
   updateProgram,
 } from '../src/controllers/programController.js';
 import {
   DegreeLevel,
-  DegreeLevelRule,
   Department,
   Program,
 } from '../src/models/index.js';
@@ -21,7 +22,7 @@ const validInput = {
   degreeLevelId: 1,
   launchedOn: '2024-09-01',
   durationSemesters: 8,
-  maxDurationSemesters: 14,
+  maxDurationSemesters: 20,
   totalCreditHours: 130,
   description: 'Computer science program',
   isActive: true,
@@ -64,6 +65,7 @@ function programRecord(values: Record<string, unknown>): Program {
     get durationSemesters() { return Number(state.durationSemesters); },
     get maxDurationSemesters() { return Number(state.maxDurationSemesters); },
     get totalCreditHours() { return Number(state.totalCreditHours); },
+    get minGraduationCgpa() { return state.minGraduationCgpa as number | null; },
     get description() { return state.description as string | null; },
     get isActive() { return Boolean(state.isActive); },
     get isPublic() { return Boolean(state.isPublic); },
@@ -74,37 +76,84 @@ function programRecord(values: Record<string, unknown>): Program {
 
 function stubReferences(context: TestContext): void {
   context.mock.method(Department, 'findOne', async () => ({ id: 3, isActive: true } as Department));
-  context.mock.method(DegreeLevel, 'findOne', async () => ({ id: 1, isActive: true } as DegreeLevel));
+  const degreeLevel = {
+    id: 1,
+    code: 'BS',
+    name: 'Bachelor of Science',
+    status: 'active',
+    minGraduationCgpa: 2,
+    defaultDurationSemesters: 8,
+    maxDurationSemesters: 20,
+    minCreditHours: 130,
+    maxCreditHours: 180,
+  } as unknown as DegreeLevel;
+  context.mock.method(DegreeLevel, 'findOne', async () => degreeLevel);
+  context.mock.method(DegreeLevel, 'findByPk', async () => degreeLevel);
 }
 
 test('create stores valid Program fields and returns active-rule CGPA', async (context) => {
   stubReferences(context);
   context.mock.method(Program, 'findOne', async () => null);
-  context.mock.method(DegreeLevelRule, 'findAll', async () => [{
-    id: 8,
-    degreeLevelId: 1,
-    minCgpa: 2,
-    effectiveFrom: '2023-08-01',
-  } as DegreeLevelRule]);
   const saved = programRecord({
     ...validInput,
     id: 11,
     department: { id: 3, name: 'Computer Science' },
-    degreeLevel: { id: 1, code: 'BS', name: 'Bachelor of Science' },
+    degreeLevel: { id: 1, code: 'BS', name: 'Bachelor of Science', minGraduationCgpa: 2 },
     createdAt: '2024-01-01T00:00:00.000Z',
     updatedAt: '2024-01-01T00:00:00.000Z',
   });
-  context.mock.method(Program, 'create', async () => saved);
+  let created: Record<string, unknown> | undefined;
+  context.mock.method(Program, 'create', async (values) => {
+    created = values as Record<string, unknown>;
+    return saved;
+  });
   context.mock.method(Program, 'findByPk', async () => saved);
 
   const result = response();
   await createProgram(request(validInput), result.res);
 
-  assert.equal(result.statusCode, 201);
-  const payload = result.body as { success: boolean; data: { minCgpa: number; degreeLevelName: string } };
+  assert.equal(result.statusCode, 201, JSON.stringify(result.body));
+  const payload = result.body as { success: boolean; data: { minGraduationCgpa: number; degreeLevelName: string } };
   assert.equal(payload.success, true);
-  assert.equal(payload.data.minCgpa, 2);
+  assert.equal(payload.data.minGraduationCgpa, 2);
   assert.equal(payload.data.degreeLevelName, 'Bachelor of Science');
+  assert.equal(created?.minGraduationCgpa, 2);
+});
+
+test('create rejects a program minimum below the degree-level minimum', async (context) => {
+  stubReferences(context);
+  const result = response();
+  await createProgram(request({ ...validInput, minGraduationCgpa: 1.99 }), result.res);
+
+  assert.equal(result.statusCode, 400);
+  const payload = result.body as { errors: Array<{ path: string[] }> };
+  assert.ok(payload.errors.some((issue) => issue.path.includes('minGraduationCgpa')));
+});
+
+test('create accepts a program minimum equal to or above the degree-level minimum', async (context) => {
+  stubReferences(context);
+  context.mock.method(Program, 'findOne', async () => null);
+  const saved = programRecord({
+    ...validInput,
+    minGraduationCgpa: 2.5,
+    id: 11,
+    department: { id: 3, name: 'Computer Science' },
+    degreeLevel: { id: 1, code: 'BS', name: 'Bachelor of Science', minGraduationCgpa: 2 },
+  });
+  let created: Record<string, unknown> | undefined;
+  context.mock.method(Program, 'create', async (values) => {
+    created = values as Record<string, unknown>;
+    return saved;
+  });
+  context.mock.method(Program, 'findByPk', async () => saved);
+
+  const result = response();
+  await createProgram(request({ ...validInput, minGraduationCgpa: 2.5 }), result.res);
+
+  assert.equal(result.statusCode, 201, JSON.stringify(result.body));
+  assert.equal(created?.minGraduationCgpa, 2.5);
+  const payload = result.body as { data: { minGraduationCgpa: number } };
+  assert.equal(payload.data.minGraduationCgpa, 2.5);
 });
 
 test('update rejects maximum duration shorter than duration with a field error', async (context) => {
@@ -121,12 +170,11 @@ test('update rejects maximum duration shorter than duration with a field error',
 test('update persists changed identity and graduation fields', async (context) => {
   stubReferences(context);
   context.mock.method(Program, 'findOne', async () => null);
-  context.mock.method(DegreeLevelRule, 'findAll', async () => []);
   const saved = programRecord({
     ...validInput,
     id: 11,
     department: { id: 3, name: 'Computer Science' },
-    degreeLevel: { id: 1, code: 'BS', name: 'Bachelor of Science' },
+    degreeLevel: { id: 1, code: 'BS', name: 'Bachelor of Science', minGraduationCgpa: 2 },
   });
   context.mock.method(Program, 'findByPk', async () => saved);
 
@@ -139,10 +187,45 @@ test('update persists changed identity and graduation fields', async (context) =
     totalCreditHours: 135,
   }, '11'), result.res);
 
-  assert.equal(result.statusCode, 200);
+  assert.equal(result.statusCode, 200, JSON.stringify(result.body));
   const payload = result.body as { data: { durationSemesters: number; totalCreditHours: number } };
   assert.equal(payload.data.durationSemesters, 9);
   assert.equal(payload.data.totalCreditHours, 135);
+});
+
+test('existing program minimum remains a snapshot when degree-level minimum changes', async () => {
+  const { effectiveProgramMinimumCgpa, resolveProgramMinimumCgpa } = await import('../src/services/programMinimumCgpa.js');
+  assert.equal(resolveProgramMinimumCgpa({ minGraduationCgpa: 2.5 } as DegreeLevel), 2.5);
+  assert.equal(effectiveProgramMinimumCgpa(2, 2.5), 2);
+});
+
+test('updating other program fields preserves an existing CGPA snapshot after the degree rule changes', async (context) => {
+  stubReferences(context);
+  context.mock.method(Program, 'findOne', async () => null);
+  const existing = programRecord({
+    ...validInput,
+    minGraduationCgpa: 2,
+    id: 11,
+    department: { id: 3, name: 'Computer Science' },
+    degreeLevel: { id: 1, code: 'BS', name: 'Bachelor of Science', minGraduationCgpa: 2.5 },
+  });
+  context.mock.method(Program, 'findByPk', async () => existing);
+
+  const result = response();
+  await updateProgram(request({ ...validInput, shortName: 'Computing' }, '11'), result.res);
+
+  assert.equal(result.statusCode, 200, JSON.stringify(result.body));
+  assert.equal(existing.minGraduationCgpa, 2);
+});
+
+test('create still rejects credit hours outside the degree-level rule', async (context) => {
+  stubReferences(context);
+  const result = response();
+  await createProgram(request({ ...validInput, totalCreditHours: 120 }), result.res);
+
+  assert.equal(result.statusCode, 400);
+  const payload = result.body as { errors: Array<{ path: string[] }> };
+  assert.ok(payload.errors.some((issue) => issue.path.includes('totalCreditHours')));
 });
 
 test('create returns field-level errors for malformed code and a future launch date', async () => {
@@ -160,21 +243,15 @@ test('create returns field-level errors for malformed code and a future launch d
 });
 
 test('active-rule lookup returns the published rule effective today', async (context) => {
-  context.mock.method(DegreeLevel, 'findOne', async () => ({ id: 1, isActive: true } as DegreeLevel));
-  context.mock.method(DegreeLevelRule, 'findOne', async (options) => {
-    assert.equal(options?.where?.isPublished, true);
-    assert.ok(options?.where?.effectiveFrom);
-    assert.equal(options?.order?.[0]?.[0], 'effectiveFrom');
-    return {
-      id: 9,
-      degreeLevelId: 1,
-      minCgpa: 2.5,
-      defaultDurationSemesters: 4,
-      defaultMaxDurationSemesters: 8,
-      defaultTotalCreditHours: 30,
-      effectiveFrom: '2023-08-01',
-    } as DegreeLevelRule;
-  });
+  context.mock.method(DegreeLevel, 'findOne', async () => ({
+    id: 1,
+    status: 'active',
+    minGraduationCgpa: 2.5,
+    defaultDurationSemesters: 4,
+    maxDurationSemesters: 8,
+    minCreditHours: 30,
+    maxCreditHours: 180,
+  } as unknown as DegreeLevel));
 
   const result = response();
   await getActiveDegreeLevelRule(request({}, '1'), result.res);
@@ -183,4 +260,33 @@ test('active-rule lookup returns the published rule effective today', async (con
   const payload = result.body as { data: { minCgpa: number; defaultTotalCreditHours: number } };
   assert.equal(payload.data.minCgpa, 2.5);
   assert.equal(payload.data.defaultTotalCreditHours, 30);
+});
+
+test('program list and get retain existing fields and add the stored minimum rule', async (context) => {
+  const saved = programRecord({
+    ...validInput,
+    minGraduationCgpa: 2.25,
+    id: 11,
+    department: { id: 3, name: 'Computer Science' },
+    degreeLevel: { id: 1, code: 'BS', name: 'Bachelor of Science', minGraduationCgpa: 2 },
+    createdAt: '2024-01-01T00:00:00.000Z',
+    updatedAt: '2024-01-02T00:00:00.000Z',
+  });
+  context.mock.method(Program, 'findAndCountAll', async () => ({ rows: [saved], count: 1 }));
+  context.mock.method(Program, 'findByPk', async () => saved);
+
+  const listed = response();
+  await listPrograms(request({}), listed.res);
+  const listPayload = listed.body as { data: Array<Record<string, unknown>> };
+  assert.equal(listed.statusCode, 200);
+  assert.equal(listPayload.data[0].code, 'BSCS');
+  assert.equal(listPayload.data[0].departmentName, 'Computer Science');
+  assert.equal(listPayload.data[0].minGraduationCgpa, 2.25);
+
+  const fetched = response();
+  await getProgram(request({}, '11'), fetched.res);
+  const getPayload = fetched.body as { data: Record<string, unknown> };
+  assert.equal(fetched.statusCode, 200);
+  assert.equal(getPayload.data.degreeLevelName, 'Bachelor of Science');
+  assert.equal(getPayload.data.minGraduationCgpa, 2.25);
 });

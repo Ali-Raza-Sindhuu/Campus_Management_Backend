@@ -6,6 +6,7 @@ import { CourseOffering, ProgrammeCohort, ProgrammeCohortSection, ProgrammePathw
 import { StudentAdmissionRecord } from '../models/admissionManagement.js';
 import { actorId, conflict, dateOnly, fail, idSchema, notFound, nullableUint, ok, optionalQueryId, optionalQueryString, paramId, pickKnown } from '../lib/apiHelpers.js';
 import { listMeta, parseListQuery } from '../lib/listQuery.js';
+import { isUsableCurriculumVersionStatus } from '../constants/curriculumLifecycle.js';
 
 /* ------------------------------------------------------------------ structure rules */
 const ruleInput = z.object({
@@ -124,7 +125,7 @@ async function cohortProblem(data: z.infer<typeof cohortInput>): Promise<string 
   if (['SUSPENDED', 'PHASED_OUT', 'CLOSED'].includes(program.programmeStatus) && (data.status ?? 'PLANNED') !== 'CANCELLED') return `Programme is ${program.programmeStatus.toLowerCase().replace('_', ' ')} and cannot take a new cohort`;
   const version = await CurriculumVersion.findByPk(data.curriculumVersionId, { include: [{ model: Curriculum, as: 'curriculum' }] });
   if (!version || (version.get('curriculum') as Curriculum).programId !== data.programId) return 'Curriculum version does not belong to this programme';
-  if (!['APPROVED', 'PUBLISHED'].includes(version.status)) return 'Cohorts can only use an approved or published curriculum version';
+  if (!isUsableCurriculumVersionStatus(version.status)) return 'Cohorts can only use an approved or published curriculum version';
   if (data.status === 'ACTIVE' && version.status !== 'PUBLISHED') return 'An active cohort needs a published curriculum version';
   if (!data.entrySemesterId && !data.startDate) return 'A cohort needs an entry semester or explicit start and end dates';
   if (data.startDate && data.endDate && data.endDate < data.startDate) return 'Cohort end date must be on or after the start date';

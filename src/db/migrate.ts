@@ -103,6 +103,15 @@ import { up as createTermsApi } from './migrations/336-terms.js';
 import { up as createBatches } from './migrations/337-batches.js';
 import { up as createRegistrationWindows } from './migrations/338-registration-windows.js';
 import { up as createAddDropAdvisors } from './migrations/339-add-drop-advisors.js';
+import { up as createCourseOfferingWorkflows } from './migrations/340-course-offering-workflows.js';
+import { up as createAcademicSectionWorkflows } from './migrations/341-academic-section-workflows.js';
+import { up as createAcademicTimetableWorkflows } from './migrations/342-academic-timetable-workflows.js';
+import { up as createGradingSchemeManagement } from './migrations/343-grading-scheme-management.js';
+import { up as createAcademicCatalogPages } from './migrations/344-academic-catalog-pages.js';
+import { up as createCanonicalCurriculumLifecycle } from './migrations/345-curriculum-canonical-lifecycle.js';
+import { up as addProgramMinimumGraduationCgpa } from './migrations/346-program-minimum-graduation-cgpa.js';
+import { up as addCloPloMapping } from './migrations/347-clo-plo-mapping.js';
+import { up as addAssessmentResultAccountability } from './migrations/348-assessment-result-accountability.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -209,6 +218,15 @@ const migrations = [
   { name: '337-batches', run: createBatches },
   { name: '338-registration-windows', run: createRegistrationWindows },
   { name: '339-add-drop-advisors', run: createAddDropAdvisors },
+  { name: '340-course-offering-workflows', run: createCourseOfferingWorkflows },
+  { name: '341-academic-section-workflows', run: createAcademicSectionWorkflows },
+  { name: '342-academic-timetable-workflows', run: createAcademicTimetableWorkflows },
+  { name: '343-grading-scheme-management', run: createGradingSchemeManagement },
+  { name: '344-academic-catalog-pages', run: createAcademicCatalogPages },
+  { name: '345-curriculum-canonical-lifecycle', run: createCanonicalCurriculumLifecycle },
+  { name: '346-program-minimum-graduation-cgpa', run: addProgramMinimumGraduationCgpa },
+  { name: '347-clo-plo-mapping', run: addCloPloMapping },
+  { name: '348-assessment-result-accountability', run: addAssessmentResultAccountability },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

@@ -11,13 +11,12 @@ export interface FeeClearanceResult {
   graceDaysApplied: number;
 }
 
-export async function getFeeClearance(
+async function evaluateFeeClearance(
   studentUserId: number,
   semesterId?: number | null,
   transaction?: Transaction,
+  graceDays = 0,
 ): Promise<FeeClearanceResult> {
-  const settings = await loadFinanceSettings(transaction);
-  const graceDays = Number(settings.graceDays ?? 0);
   const dueAmount = Math.max(0, await getStudentBalance(studentUserId, semesterId, transaction));
 
   const [overdueRow] = await sequelize.query<{ cnt: number }>(
@@ -45,6 +44,24 @@ export async function getFeeClearance(
     overdueChallans,
     graceDaysApplied: graceDays,
   };
+}
+
+export async function getFeeClearance(
+  studentUserId: number,
+  semesterId?: number | null,
+  transaction?: Transaction,
+): Promise<FeeClearanceResult> {
+  const settings = await loadFinanceSettings(transaction);
+  return evaluateFeeClearance(studentUserId, semesterId, transaction, Number(settings.graceDays ?? 0));
+}
+
+export async function getFeeClearanceReadOnly(
+  studentUserId: number,
+  semesterId?: number | null,
+  transaction?: Transaction,
+): Promise<FeeClearanceResult> {
+  const settings = await FinanceSettings.findOne({ order: [['id', 'ASC']], transaction });
+  return evaluateFeeClearance(studentUserId, semesterId, transaction, Number(settings?.graceDays ?? 0));
 }
 
 export async function updateFinanceSettings(input: {
