@@ -11,6 +11,7 @@ import {
   CurriculumCourse,
   CurriculumElectiveGroup,
   CurriculumSemester,
+  DegreeLevel,
   Program,
   Semester,
   User,
@@ -38,6 +39,7 @@ import { evaluateProgrammeCompletion, type ProgrammeCompletionResult } from './c
 import { checkCreditHourLoad } from './overloadEngine.js';
 import { checkPrerequisitesAndCorequisites } from './prerequisiteEngine.js';
 import { evaluateSemesterProgression } from './progressionEngine.js';
+import { resolveRegistrationWindowForStudent } from '../registrationWindowService.js';
 
 export class RegistrationError extends Error {
   constructor(
@@ -58,6 +60,7 @@ export interface RegisterCourseInput {
   overrideApproved?: boolean;
   overrideReason?: string | null;
   actorUserId?: number | null;
+  transaction?: Transaction;
 }
 
 export interface RegisterCourseResult {
@@ -98,7 +101,7 @@ async function recordHistory(
  * Validates and executes course registration for a student inside a locked transaction.
  */
 export async function registerStudentForCourse(input: RegisterCourseInput): Promise<RegisterCourseResult> {
-  return withTransaction(async (transaction: Transaction) => {
+  const execute = async (transaction: Transaction): Promise<RegisterCourseResult> => {
     const hasOverride = Boolean(input.overrideApproved && input.actorUserId && input.overrideReason?.trim());
 
     // Lock per-student finance/account row first to serialize concurrent student actions
@@ -167,17 +170,13 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
 
     // Server-time academic window check
     if (!hasOverride) {
-      const now = await getServerNow(transaction);
-      const windowRows = await sequelize.query<{ id: number }>(
-        `SELECT id FROM academic_registration_windows
-         WHERE term_id = :termId AND status = 'OPEN'
-           AND opens_at <= :now AND closes_at >= :now
-           AND (program_id IS NULL OR program_id = :programId)
-           AND (batch_id IS NULL OR batch_id = :batchId)
-         ORDER BY batch_id IS NOT NULL DESC, program_id IS NOT NULL DESC, id DESC LIMIT 1`,
-        { replacements: { termId: semester.id, now, programId: admissionRecord?.get('programId') ?? null, batchId: cohortId ?? null }, type: QueryTypes.SELECT, transaction },
+      const resolvedWindow = await resolveRegistrationWindowForStudent(
+        input.studentUserId,
+        semester.id,
+        await getServerNow(transaction),
+        transaction,
       );
-      if (!windowRows.length) throw new RegistrationError(400, 'No open registration window applies to the student programme and batch.');
+      if (!resolvedWindow) throw new RegistrationError(400, 'No open registration window applies to the student programme and batch.');
     }
 
     // Fee clearance check
@@ -554,6 +553,57 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
       waitlistPosition: null,
       message: `Successfully registered for ${course.code} (Section ${section.sectionCode})`,
     };
+  };
+  if (input.transaction) return execute(input.transaction);
+  return withTransaction(execute);
+}
+
+export interface BulkRegisterCourseInput {
+  studentUserId: number;
+  sections: Array<{
+    offeringId: number;
+    sectionId: number;
+    allowWaitlist?: boolean;
+  }>;
+  overrideApproved?: boolean;
+  overrideReason?: string | null;
+  actorUserId?: number | null;
+}
+
+export async function registerStudentForCoursesBulk(input: BulkRegisterCourseInput): Promise<{
+  results: Array<{ offeringId: number; sectionId: number; success: boolean; message: string; data?: RegisterCourseResult; error?: unknown }>;
+}> {
+  return withTransaction(async (transaction) => {
+    const results: Array<{ offeringId: number; sectionId: number; success: boolean; message: string; data?: RegisterCourseResult; error?: unknown }> = [];
+    for (const section of input.sections) {
+      try {
+        const data = await registerStudentForCourse({
+          studentUserId: input.studentUserId,
+          offeringId: section.offeringId,
+          sectionId: section.sectionId,
+          allowWaitlist: section.allowWaitlist,
+          overrideApproved: input.overrideApproved,
+          overrideReason: input.overrideReason,
+          actorUserId: input.actorUserId,
+          transaction,
+        });
+        results.push({ offeringId: section.offeringId, sectionId: section.sectionId, success: true, message: data.message, data });
+      } catch (error) {
+        if (error instanceof RegistrationError) {
+          results.push({
+            offeringId: section.offeringId,
+            sectionId: section.sectionId,
+            success: false,
+            message: error.message,
+            error: error.errors.length ? error.errors : [{ message: error.message }],
+          });
+        } else {
+          throw error;
+        }
+        throw new RegistrationError(409, 'Bulk registration failed; no registrations were saved', results);
+      }
+    }
+    return { results };
   });
 }
 
@@ -583,6 +633,30 @@ export async function dropStudentCourse(
     });
     const settings = await loadRegistrationSettings(transaction);
     const windows = await resolveWindowStatus(reg.semesterId, transaction);
+    if (!overrideReason?.trim()) {
+      const resolvedWindow = await resolveRegistrationWindowForStudent(
+        reg.studentUserId,
+        reg.semesterId,
+        await getServerNow(transaction),
+        transaction,
+      );
+      const activeCredits = await StudentCourseRegistration.findAll({
+        where: { studentUserId: reg.studentUserId, semesterId: reg.semesterId, status: 'REGISTERED', id: { [Op.ne]: reg.id } },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      const remainingCredits = activeCredits.reduce((sum, registration) => sum + Number(registration.credits ?? 0), 0);
+      const minimumCredits = resolvedWindow?.effectiveMinCreditHours == null
+        ? 9
+        : Number(resolvedWindow.effectiveMinCreditHours);
+      if (remainingCredits < minimumCredits) {
+        throw new RegistrationError(
+          409,
+          `Dropping this course would leave ${remainingCredits} credits, below the minimum of ${minimumCredits}.`,
+          [{ minimumCredits, remainingCredits, reason: 'minimum_credit_load' }],
+        );
+      }
+    }
     const isDropWindow = Boolean(overrideReason?.trim()) || windows.addDropOpen || windows.registrationOpen;
     const newStatus: 'DROPPED' | 'WITHDRAWN' = isDropWindow ? 'DROPPED' : 'WITHDRAWN';
     const wasRegistered = reg.status === 'REGISTERED';
@@ -1118,10 +1192,11 @@ export async function checkStudentProgrammeCompletion(studentUserId: number): Pr
   const currentCgpa = progression?.cgpa ?? 0;
   const program = await Program.findByPk(admissionRecord.get('programId') as number);
   const requiredCredits = program?.creditHours ?? 130;
+  const degreeLevel = program?.degreeLevelId ? await DegreeLevel.findByPk(program.degreeLevelId) : null;
 
   return evaluateProgrammeCompletion({
     requiredCredits,
-    minimumCgpa: 2.0,
+    minimumCgpa: degreeLevel?.minGraduationCgpa ?? null,
     curriculumCourses,
     electiveGroups,
     academicRecord,

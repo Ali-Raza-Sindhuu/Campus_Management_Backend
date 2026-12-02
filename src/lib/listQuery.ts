@@ -41,7 +41,7 @@ export type ListQuery = {
 };
 
 export function parseListQuery<T extends z.ZodRawShape>(
-  request: Request,
+  request: Pick<Request, 'query'>,
   options: {
     sortFields: readonly string[];
     defaultSort: readonly [string, 'ASC' | 'DESC'][];

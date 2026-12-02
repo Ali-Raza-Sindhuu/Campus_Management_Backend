@@ -13,7 +13,7 @@ const decimal = (name: string) => function getter(this: Model): number | null { 
 const uint = (field: string, allowNull = true, extra: Record<string, unknown> = {}) => ({ type: DataTypes.INTEGER.UNSIGNED, allowNull, field, ...extra });
 
 export class ProgrammeStructureRule extends Model {
-  declare id: number; declare degreeTypeId: number; declare code: string; declare name: string; declare description: string | null;
+  declare id: number; declare degreeTypeId: number; declare degreeLevelId: number | null; declare code: string; declare name: string; declare description: string | null;
   declare effectiveFrom: string; declare effectiveUntil: string | null; declare status: 'DRAFT' | 'PUBLISHED' | 'ARCHIVED'; declare enforcementMode: 'ADVISORY' | 'STRICT';
   declare entryQualification: string | null; declare assessmentSystem: 'SEMESTER' | 'ANNUAL' | 'MODULAR'; declare isCreditBearing: boolean;
   declare minimumRegularSemesters: number | null; declare maximumRegularSemesters: number | null; declare maximumCompletionSemesters: number | null;
@@ -27,7 +27,7 @@ export class ProgrammeStructureRule extends Model {
 }
 ProgrammeStructureRule.init({
   id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
-  degreeTypeId: uint('degree_type_id', false), code: { type: DataTypes.STRING(60), allowNull: false, unique: true }, name: { type: DataTypes.STRING(180), allowNull: false }, description: { type: DataTypes.TEXT, allowNull: true },
+  degreeTypeId: uint('degree_type_id', false), degreeLevelId: uint('degree_level_id'), code: { type: DataTypes.STRING(60), allowNull: false, unique: true }, name: { type: DataTypes.STRING(180), allowNull: false }, description: { type: DataTypes.TEXT, allowNull: true },
   effectiveFrom: { type: DataTypes.DATEONLY, allowNull: false, field: 'effective_from' }, effectiveUntil: { type: DataTypes.DATEONLY, allowNull: true, field: 'effective_until' },
   status: { type: DataTypes.ENUM('DRAFT', 'PUBLISHED', 'ARCHIVED'), allowNull: false, defaultValue: 'DRAFT' },
   enforcementMode: { type: DataTypes.ENUM('ADVISORY', 'STRICT'), allowNull: false, defaultValue: 'ADVISORY', field: 'enforcement_mode' },
@@ -67,12 +67,14 @@ CourseOfferingSection.init({
 export class ProgrammeCohort extends Model {
   declare id: number; declare programId: number; declare curriculumVersionId: number; declare code: string; declare name: string; declare admissionSessionId: number | null;
   declare entrySemesterId: number | null; declare entrySemesterNumber: number; declare expectedCompletionSemesterId: number | null; declare startDate: string | null; declare endDate: string | null;
+  declare specializationId: number | null; declare defaultAdvisorEmployeeId: number | null;
   declare intakeCapacity: number | null; declare status: 'PLANNED' | 'ACTIVE' | 'COMPLETED' | 'CANCELLED'; declare notes: string | null; declare createdBy: number | null; declare updatedBy: number | null;
 }
 ProgrammeCohort.init({
   id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, programId: uint('program_id', false), curriculumVersionId: uint('curriculum_version_id', false),
   code: { type: DataTypes.STRING(50), allowNull: false, unique: true }, name: { type: DataTypes.STRING(180), allowNull: false }, admissionSessionId: uint('admission_session_id'), entrySemesterId: uint('entry_semester_id'),
   entrySemesterNumber: uint('entry_semester_number', false, { defaultValue: 1 }), expectedCompletionSemesterId: uint('expected_completion_semester_id'),
+  specializationId: uint('specialization_id'), defaultAdvisorEmployeeId: uint('default_advisor_employee_id'),
   startDate: { type: DataTypes.DATEONLY, allowNull: true, field: 'start_date' }, endDate: { type: DataTypes.DATEONLY, allowNull: true, field: 'end_date' }, intakeCapacity: uint('intake_capacity'),
   status: { type: DataTypes.ENUM('PLANNED', 'ACTIVE', 'COMPLETED', 'CANCELLED'), allowNull: false, defaultValue: 'PLANNED' }, notes: { type: DataTypes.TEXT, allowNull: true }, createdBy: uint('created_by'), updatedBy: uint('updated_by'),
 }, { sequelize, tableName: 'programme_cohorts', indexes: [{ fields: ['program_id', 'status'] }, { fields: ['entry_semester_id'] }] });

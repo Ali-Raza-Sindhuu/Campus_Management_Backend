@@ -26,7 +26,7 @@ export interface AcademicRecordEntry {
 
 export interface ProgrammeCompletionInput {
   requiredCredits: number;
-  minimumCgpa: number;
+  minimumCgpa: number | null;
   curriculumCourses: CurriculumCourseSpec[];
   electiveGroups?: ElectiveGroupSpec[];
   academicRecord: AcademicRecordEntry[];
@@ -38,7 +38,7 @@ export interface ProgrammeCompletionResult {
   totalCreditsRequired: number;
   totalCreditsEarned: number;
   creditsRemaining: number;
-  minimumCgpaRequired: number;
+  minimumCgpaRequired: number | null;
   actualCgpa: number;
   cgpaSatisfied: boolean;
   mandatoryCoursesSatisfied: boolean;
@@ -77,8 +77,8 @@ export function evaluateProgrammeCompletion(input: ProgrammeCompletionInput): Pr
   }
 
   // 2. CGPA Check
-  const cgpaSatisfied = input.currentCgpa >= input.minimumCgpa;
-  if (!cgpaSatisfied) {
+  const cgpaSatisfied = input.minimumCgpa === null || input.currentCgpa >= input.minimumCgpa;
+  if (input.minimumCgpa !== null && !cgpaSatisfied) {
     deficiencies.push(`CGPA requirement not met: Current CGPA ${input.currentCgpa.toFixed(2)} is below minimum graduation threshold of ${input.minimumCgpa.toFixed(2)}.`);
   }
 

@@ -130,6 +130,16 @@ const migrationNames = [
   '327-calendar-teaching-operations',
   '328-assessment-results-degree-audit',
   '329-academic-dashboard-aggregates',
+  '330-program-degree-level-rules',
+  '331-degree-levels',
+  '332-course-catalog',
+  '333-course-prerequisites',
+  '334-curricula',
+  '335-academic-years',
+  '336-terms',
+  '337-batches',
+  '338-registration-windows',
+  '339-add-drop-advisors',
 ];
 
 try {

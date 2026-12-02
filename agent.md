@@ -83,6 +83,7 @@ Migrations 118, 119 and 120 have duplicate numeric prefixes by design. The runne
 | Student Finance | Admission (fee structures, challans, credits), SIS (student status), Academic (`FEE_PAYMENT` windows), Library (`postCharge` hook) | Registration (`getFeeClearance`), Exams, Results, Transcripts, Hostel, Transport, Graduation | Day 4 implementation |
 
 Academic connection matrix: Academic feeds Admission (published programme/curriculum and admission windows), Registration (published offerings, section capacity/enrollment), Timetable (rooms, HR teaching assignments, cohorts), Exams (semester and exam windows), and Results (published grading versions and result-declaration windows).
+Academic slice progress: Students and Registration backend: implemented, awaiting approval
 
 The academic JSON entry in `admin_module_workspaces` is deprecated and is no longer an allowed workspace key. Day 3 removed the SIS JSON workspace route and model. The historical table and applied migration remain untouched; drop the table only after confirming it is empty.
 

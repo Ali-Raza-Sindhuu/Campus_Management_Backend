@@ -47,7 +47,9 @@ export async function createStructureRule(request: Request, response: Response):
   if (await ProgrammeStructureRule.findOne({ where: { code: parsed.data.code } })) return conflict(response, 'Programme structure rule code already exists');
   if (await ProgrammeStructureRule.findOne({ where: { degreeTypeId: parsed.data.degreeTypeId, effectiveFrom: parsed.data.effectiveFrom } })) return conflict(response, 'A rule for this degree type already starts on that date');
   if (parsed.data.status === 'PUBLISHED' && await overlappingPublished(parsed.data.degreeTypeId, parsed.data.effectiveFrom, parsed.data.effectiveUntil)) return conflict(response, 'Another published rule for this degree type overlaps this effective period');
-  ok(response, 'Programme structure rule created', await ProgrammeStructureRule.create({ ...parsed.data, createdBy: actorId(request), updatedBy: actorId(request) }), {}, 201);
+  const { minimumGraduationCgpa: _legacyMinimumCgpa, ...ruleData } = parsed.data;
+  void _legacyMinimumCgpa;
+  ok(response, 'Programme structure rule created', await ProgrammeStructureRule.create({ ...ruleData, minimumGraduationCgpa: null, createdBy: actorId(request), updatedBy: actorId(request) }), {}, 201);
 }
 export async function updateStructureRule(request: Request, response: Response): Promise<void> {
   const row = await ProgrammeStructureRule.findByPk(paramId(request)); if (!row) return notFound(response, 'Programme structure rule not found');
@@ -60,7 +62,9 @@ export async function updateStructureRule(request: Request, response: Response):
   const start = (merged.effectiveFrom as string); const typeId = merged.degreeTypeId as number;
   if (parsed.data.effectiveFrom && await ProgrammeStructureRule.findOne({ where: { degreeTypeId: typeId, effectiveFrom: start, id: { [Op.ne]: row.id } } })) return conflict(response, 'A rule for this degree type already starts on that date');
   if (merged.status === 'PUBLISHED' && await overlappingPublished(typeId, start, merged.effectiveUntil as string | null | undefined, row.id)) return conflict(response, 'Another published rule for this degree type overlaps this effective period');
-  await row.update({ ...parsed.data, updatedBy: actorId(request) }); ok(response, 'Programme structure rule updated', row);
+  const { minimumGraduationCgpa: _legacyMinimumCgpa, ...ruleData } = parsed.data;
+  void _legacyMinimumCgpa;
+  await row.update({ ...ruleData, updatedBy: actorId(request) }); ok(response, 'Programme structure rule updated', row);
 }
 
 /* ------------------------------------------------------------------ pathways */
@@ -271,14 +275,14 @@ export async function academicStructureOverview(_request: Request, response: Res
   const attention: Array<{ code: string; message: string; count: number; ids: number[] }> = [];
   const flag = (code: string, message: string, ids: number[]): void => { if (ids.length) attention.push({ code, message, count: ids.length, ids }); };
   flag('DEPARTMENT_WITHOUT_UNIT', 'Departments that are not placed under a faculty or school', departments.filter((d) => d.isActive && d.academicUnitId == null).map((d) => d.id));
-  flag('DEGREE_WITHOUT_TYPE', 'Degrees without a degree type, so no HEC structure rule can apply', [...new Set(programs.filter((p) => p.isActive && !(p.get('degree') as Degree | null)?.degreeTypeId).map((p) => p.degreeId))]);
+  flag('DEGREE_WITHOUT_TYPE', 'Degrees without a degree type, so no HEC structure rule can apply', [...new Set(programs.filter((p) => p.isActive && !(p.get('degree') as Degree | null)?.degreeTypeId).map((p) => p.degreeId).filter((id): id is number => id !== null))]);
   flag('PROGRAMME_WITHOUT_PUBLISHED_CURRICULUM', 'Active programmes without a published curriculum version', programs.filter((p) => p.isActive && p.programmeStatus === 'ACTIVE' && !publishedByProgram.has(p.id)).map((p) => p.id));
   flag('PROGRAMME_WITHOUT_SEMESTER_COUNT', 'Credit-bearing programmes that do not declare total semesters', programs.filter((p) => p.isActive && p.isCreditBearing && p.totalSemesters == null).map((p) => p.id));
   flag('ADMISSION_SESSION_WITHOUT_ACADEMIC_YEAR', 'Admission sessions not linked to a structured academic year', sessions.filter((s) => s.academicYearId == null).map((s) => s.id));
   flag('ADMISSION_SESSION_WITHOUT_INTAKE_SEMESTER', 'Admission sessions without an intake semester', sessions.filter((s) => s.intakeSemesterId == null).map((s) => s.id));
   flag('DEGREE_TYPE_WITHOUT_RULE', 'Credit-bearing degree types without a published structure rule', degreeTypes.filter((t) => t.isActive && t.isDegreeGranting && !((t.get('structureRules') as ProgrammeStructureRule[] | undefined)?.length)).map((t) => t.id));
   ok(response, 'Academic structure overview retrieved', {
-    counts: { academicUnits: units.length, departments: departments.length, degreeTypes: degreeTypes.length, degrees: new Set(programs.map((p) => p.degreeId)).size, programmes: programs.length, courses: courseCount, curricula: new Set(versions.map((v) => (v.get('curriculum') as Curriculum).programId)).size, publishedCurriculumVersions: versions.filter((v) => v.status === 'PUBLISHED').length, structureRules: ruleCount, courseOfferings: offeringCount, cohorts: cohortCount, pathways: pathwayCount, academicYears: years.length, semesters: years.reduce((total, year) => total + ((year.get('semesters') as Semester[] | undefined)?.length ?? 0), 0), admissionSessions: sessions.length },
+    counts: { academicUnits: units.length, departments: departments.length, degreeTypes: degreeTypes.length, degrees: new Set(programs.map((p) => p.degreeId).filter((id): id is number => id !== null)).size, programmes: programs.length, courses: courseCount, curricula: new Set(versions.map((v) => (v.get('curriculum') as Curriculum).programId)).size, publishedCurriculumVersions: versions.filter((v) => v.status === 'PUBLISHED').length, structureRules: ruleCount, courseOfferings: offeringCount, cohorts: cohortCount, pathways: pathwayCount, academicYears: years.length, semesters: years.reduce((total, year) => total + ((year.get('semesters') as Semester[] | undefined)?.length ?? 0), 0), admissionSessions: sessions.length },
     academicUnits: units.filter((unit) => unit.parentId == null).map(unitNode),
     unassignedDepartments: departments.filter((department) => department.academicUnitId == null).map(departmentNode),
     degreeTypes: degreeTypes.map((type) => ({ id: type.id, code: type.code, name: type.name, awardLevel: type.awardLevel, isDegreeGranting: type.isDegreeGranting, publishedRuleCodes: ((type.get('structureRules') as ProgrammeStructureRule[] | undefined) ?? []).map((rule) => rule.code) })),

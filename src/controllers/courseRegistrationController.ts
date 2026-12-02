@@ -13,6 +13,7 @@ import {
   registerStudentForCourse,
   decideAdvisorApproval,
   RegistrationError,
+  registerStudentForCoursesBulk,
 } from '../services/courseRegistration/registrationService.js';
 
 const studentRegisterSchema = z.object({
@@ -161,6 +162,33 @@ export async function adminRegisterCourse(request: Request, response: Response):
       actorUserId: actorId(request),
     });
     ok(response, result.message, result, {}, 201);
+  } catch (error: unknown) {
+    if (error instanceof RegistrationError) {
+      if (error.status === 409) return conflict(response, error.message);
+      return fail(response, error.message, error.errors, error.status);
+    }
+    throw error;
+  }
+}
+
+export async function bulkAdminRegisterCourses(request: Request, response: Response): Promise<void> {
+  const parsed = z.object({
+    studentUserId: idSchema,
+    sections: z.array(z.object({
+      offeringId: idSchema,
+      sectionId: idSchema,
+      allowWaitlist: z.boolean().optional(),
+    }).strict()).min(1).max(20),
+    overrideApproved: z.boolean().optional(),
+    overrideReason: z.string().trim().max(1000).optional(),
+  }).strict().safeParse(request.body);
+  if (!parsed.success) return fail(response, 'Invalid bulk registration input', parsed.error.issues);
+  try {
+    const result = await registerStudentForCoursesBulk({
+      ...parsed.data,
+      actorUserId: actorId(request),
+    });
+    ok(response, 'Bulk registration completed', result);
   } catch (error: unknown) {
     if (error instanceof RegistrationError) {
       if (error.status === 409) return conflict(response, error.message);

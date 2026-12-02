@@ -5,7 +5,6 @@ import {
   adminDegrees,
   adminDepartments,
   adminPrograms,
-  getProgram,
   adminSessions,
   adminSessionPrograms,
   createAcademicUnit,
@@ -35,33 +34,16 @@ import {
 import {
   archiveSpecialization,
   approveAcademicCurriculum,
-  createCourseRelation,
-  createLearningOutcome,
   createSpecialization,
-  deleteCourseRelation,
-  deleteLearningOutcome,
-  listCourseRelations,
-  listLearningOutcomes,
   listSpecializations,
-  updateLearningOutcome,
   updateSpecialization,
 } from '../controllers/academicStructureWorkflowController.js';
 import {
-  adminAcademicYears,
   adminCalendarEvents,
-  adminSemesters,
-  createAcademicYear,
   createCalendarEvent,
-  createSemester,
-  deleteAcademicYear,
-  getAcademicYear,
   getCalendarEvent,
-  getSemester,
   publicCalendarEvents,
-  updateAcademicYear,
   updateCalendarEvent,
-  updateSemester,
-  activateSemester,
   currentWindows,
 } from '../controllers/academicCalendarController.js';
 import { requireAuth, requireRoles } from '../middlewares/auth.js';
@@ -210,6 +192,108 @@ import {
 import { academicLookup, academicSidebarBadges, listAcademicResource } from '../controllers/academicModuleController.js';
 import { requireAcademicResourcePermission } from '../middlewares/hrPermissions.js';
 import { requirePermission } from '../middlewares/hrPermissions.js';
+import {
+  advanceBatchResource,
+  closeBatchResource,
+  createBatchResource,
+  deleteBatchResource,
+  getBatchRegistrationPlanResource,
+  getBatchResource,
+  listBatchStudentsResource,
+  listBatchesResource,
+  lookupBatchesResource,
+  updateBatchResource,
+} from '../controllers/batchController.js';
+import {
+  getCurrentTermResource,
+  getTermCalendarResource,
+  getUpcomingCalendarResource,
+  lookupTermsResource,
+} from '../controllers/academicCalendarSupportController.js';
+import {
+  beginTermExams,
+  beginTermGrading,
+  closeTerm,
+  createTermResource,
+  deleteTermResource,
+  getTermResource,
+  listTermsResource,
+  openTermRegistration,
+  setCurrentTermResource,
+  startTerm,
+  updateTermResource,
+} from '../controllers/termController.js';
+import {
+  closeAcademicYearResource,
+  createAcademicYearResource,
+  deleteAcademicYearResource,
+  getAcademicYearResource,
+  listAcademicYearsResource,
+  lookupAcademicYearsResource,
+  setCurrentAcademicYearResource,
+  updateAcademicYearResource,
+} from '../controllers/academicYearController.js';
+import {
+  addPrerequisiteRelationship,
+  getCourseDependents,
+  getCoursePrerequisiteChain,
+  getCoursePrerequisites,
+  listPrerequisiteRelationships,
+  removePrerequisiteRelationship,
+  updatePrerequisiteRelationship,
+} from '../controllers/prerequisiteController.js';
+import {
+  archiveCourseCatalog,
+  createCourseCatalog,
+  createCourseOutcome,
+  deleteCourseCatalog,
+  deleteCourseOutcome,
+  getCourse as getCourseCatalog,
+  listCourses as listCoursesCatalog,
+  listCourseOutcomes,
+  lookupCourses,
+  reorderCourseOutcomes,
+  updateCourseCatalog,
+  updateCourseOutcome,
+} from '../controllers/courseCatalogController.js';
+import {
+  activateCurriculumResource,
+  addCurriculumItemResource,
+  addCurriculumElectiveGroup,
+  approveCurriculumResource,
+  bulkSaveCurriculumItems,
+  cloneCurriculumResource,
+  createCurriculumResource,
+  deleteCurriculumElectiveGroup,
+  deleteCurriculumItemResource,
+  deleteCurriculumResource,
+  getCurriculumResource,
+  getCurriculumSummary,
+  listCurriculaResource,
+  lookupCurricula,
+  retireCurriculumResource,
+  updateCurriculumElectiveGroup,
+  updateCurriculumItemResource,
+  updateCurriculumResource,
+} from '../controllers/curriculumControllerV2.js';
+import {
+  archiveDegreeLevel,
+  createDegreeLevel,
+  deleteDegreeLevel,
+  getDegreeLevel,
+  listDegreeLevels,
+  lookupDegreeLevels,
+  updateDegreeLevel,
+} from '../controllers/degreeLevelController.js';
+import {
+  createProgram as createProgramRecord,
+  deleteProgram as archiveProgramRecord,
+  getActiveDegreeLevelRule,
+  getProgram as getProgramRecord,
+  listPrograms,
+  updateProgram as updateProgramRecord,
+  updateProgramStatus,
+} from '../controllers/programController.js';
 
 const router = Router();
 router.get('/public/departments', publicDepartments);
@@ -227,21 +311,100 @@ router.get('/admin/academic/sidebar-badges', ...academicAdmin, academicSidebarBa
 router.get('/admin/academic/lookups/:resource', ...academicAdmin, requireAcademicResourcePermission('view'), academicLookup);
 
 // Chunk 1: academic structure and curriculum workflows.
-router.get('/admin/academic/programs', ...academicCrud('academic.program.view'), adminPrograms);
-router.get('/admin/academic/programs/:id', ...academicCrud('academic.program.view'), getProgram);
-router.post('/admin/academic/programs', ...academicCrud('academic.program.create'), createProgram);
+router.get('/admin/academic/programs', ...academicCrud('academic.program.view'), listPrograms);
+router.get('/admin/academic/programs/:id', ...academicCrud('academic.program.view'), getProgramRecord);
+router.post('/admin/academic/programs', ...academicCrud('academic.program.create'), createProgramRecord);
+router.put('/admin/academic/programs/:id', ...academicCrud('academic.program.update'), updateProgramRecord);
+router.patch('/admin/academic/programs/:id/status', ...academicCrud('academic.program.update'), updateProgramStatus);
+router.delete('/admin/academic/programs/:id', ...academicCrud('academic.program.delete'), archiveProgramRecord);
 router.patch('/admin/academic/programs/:id', ...academicCrud('academic.program.update'), updateProgram);
-router.get('/admin/academic/courses', ...academicCrud('academic.course.view'), adminCourses);
-router.get('/admin/academic/courses/:id', ...academicCrud('academic.course.view'), getCourse);
-router.post('/admin/academic/courses', ...academicCrud('academic.course.create'), createCourse);
-router.patch('/admin/academic/courses/:id', ...academicCrud('academic.course.update'), updateCourse);
-router.get('/admin/academic/courses/:courseId/learning-outcomes', ...academicCrud('academic.course.view'), listLearningOutcomes);
-router.post('/admin/academic/courses/:courseId/learning-outcomes', ...academicCrud('academic.course.update'), createLearningOutcome);
-router.patch('/admin/academic/courses/:courseId/learning-outcomes/:outcomeId', ...academicCrud('academic.course.update'), updateLearningOutcome);
-router.delete('/admin/academic/courses/:courseId/learning-outcomes/:outcomeId', ...academicCrud('academic.course.update'), deleteLearningOutcome);
-router.get('/admin/academic/courses/:courseId/relations', ...academicCrud('academic.prerequisite.view'), listCourseRelations);
-router.post('/admin/academic/courses/:courseId/relations', ...academicCrud('academic.prerequisite.create'), createCourseRelation);
-router.delete('/admin/academic/courses/:courseId/relations/:relationId', ...academicCrud('academic.prerequisite.delete'), deleteCourseRelation);
+router.get('/admin/academic/degree-levels/lookup', ...academicCrud('academic.degree_level.view'), lookupDegreeLevels);
+router.get('/admin/academic/degree-levels', ...academicCrud('academic.degree_level.view'), listDegreeLevels);
+router.get('/admin/academic/degree-levels/:id', ...academicCrud('academic.degree_level.view'), getDegreeLevel);
+router.post('/admin/academic/degree-levels', ...academicCrud('academic.degree_level.create'), createDegreeLevel);
+router.put('/admin/academic/degree-levels/:id', ...academicCrud('academic.degree_level.update'), updateDegreeLevel);
+router.patch('/admin/academic/degree-levels/:id/archive', ...academicCrud('academic.degree_level.delete'), archiveDegreeLevel);
+router.delete('/admin/academic/degree-levels/:id', ...academicCrud('academic.degree_level.delete'), deleteDegreeLevel);
+router.get('/admin/academic/degree-levels/:id/active-rule', ...academicCrud('academic.degree_level.view'), getActiveDegreeLevelRule);
+router.get('/admin/academic/academic-years/lookup', ...academicCrud('academic.academic_year.view'), lookupAcademicYearsResource);
+router.get('/admin/academic/academic-years', ...academicCrud('academic.academic_year.view'), listAcademicYearsResource);
+router.get('/admin/academic/academic-years/:id', ...academicCrud('academic.academic_year.view'), getAcademicYearResource);
+router.post('/admin/academic/academic-years', ...academicCrud('academic.academic_year.create'), createAcademicYearResource);
+router.put('/admin/academic/academic-years/:id', ...academicCrud('academic.academic_year.update'), updateAcademicYearResource);
+router.patch('/admin/academic/academic-years/:id', ...academicCrud('academic.academic_year.update'), updateAcademicYearResource);
+router.post('/admin/academic/academic-years/:id/set-current', ...academicCrud('academic.academic_year.update'), setCurrentAcademicYearResource);
+router.post('/admin/academic/academic-years/:id/close', ...academicCrud('academic.academic_year.update'), closeAcademicYearResource);
+router.delete('/admin/academic/academic-years/:id', ...academicCrud('academic.academic_year.delete'), deleteAcademicYearResource);
+router.get('/admin/academic/terms/lookup', ...academicCrud('academic.term.view'), lookupTermsResource);
+router.get('/admin/academic/terms/current', ...academicCrud('academic.term.view'), getCurrentTermResource);
+router.get('/admin/academic/terms', ...academicCrud('academic.term.view'), listTermsResource);
+router.get('/admin/academic/terms/:id', ...academicCrud('academic.term.view'), getTermResource);
+router.get('/admin/academic/terms/:id/calendar', ...academicCrud('academic.term.view'), getTermCalendarResource);
+router.post('/admin/academic/terms', ...academicCrud('academic.term.create'), createTermResource);
+router.put('/admin/academic/terms/:id', ...academicCrud('academic.term.update'), updateTermResource);
+router.patch('/admin/academic/terms/:id', ...academicCrud('academic.term.update'), updateTermResource);
+router.delete('/admin/academic/terms/:id', ...academicCrud('academic.term.delete'), deleteTermResource);
+router.post('/admin/academic/terms/:id/set-current', ...academicCrud('academic.term.update'), setCurrentTermResource);
+router.post('/admin/academic/terms/:id/open-registration', ...academicCrud('academic.term.transition'), openTermRegistration);
+router.post('/admin/academic/terms/:id/start', ...academicCrud('academic.term.transition'), startTerm);
+router.post('/admin/academic/terms/:id/begin-exams', ...academicCrud('academic.term.transition'), beginTermExams);
+router.post('/admin/academic/terms/:id/begin-grading', ...academicCrud('academic.term.transition'), beginTermGrading);
+router.post('/admin/academic/terms/:id/close', ...academicCrud('academic.term.transition'), closeTerm);
+router.get('/admin/academic/calendar/upcoming', ...academicCrud('academic.term.view'), getUpcomingCalendarResource);
+router.get('/admin/academic/batches/lookup', ...academicCrud('academic.batch.view'), lookupBatchesResource);
+router.get('/admin/academic/batches', ...academicCrud('academic.batch.view'), listBatchesResource);
+router.post('/admin/academic/batches', ...academicCrud('academic.batch.create'), createBatchResource);
+router.get('/admin/academic/batches/:id', ...academicCrud('academic.batch.view'), getBatchResource);
+router.put('/admin/academic/batches/:id', ...academicCrud('academic.batch.update'), updateBatchResource);
+router.patch('/admin/academic/batches/:id', ...academicCrud('academic.batch.update'), updateBatchResource);
+router.post('/admin/academic/batches/:id/advance-semester', ...academicCrud('academic.batch.update'), advanceBatchResource);
+router.post('/admin/academic/batches/:id/close', ...academicCrud('academic.batch.update'), closeBatchResource);
+router.delete('/admin/academic/batches/:id', ...academicCrud('academic.batch.delete'), deleteBatchResource);
+router.get('/admin/academic/batches/:id/students', ...academicCrud('academic.batch.view'), listBatchStudentsResource);
+router.get('/admin/academic/batches/:id/registration-plan', ...academicCrud('academic.batch.view'), getBatchRegistrationPlanResource);
+router.get('/admin/academic/courses/lookup', ...academicCrud('academic.course.view'), lookupCourses);
+router.get('/admin/academic/courses', ...academicCrud('academic.course.view'), listCoursesCatalog);
+router.get('/admin/academic/courses/:id', ...academicCrud('academic.course.view'), getCourseCatalog);
+router.post('/admin/academic/courses', ...academicCrud('academic.course.create'), createCourseCatalog);
+router.put('/admin/academic/courses/:id', ...academicCrud('academic.course.update'), updateCourseCatalog);
+router.patch('/admin/academic/courses/:id', ...academicCrud('academic.course.update'), updateCourseCatalog);
+router.patch('/admin/academic/courses/:id/archive', ...academicCrud('academic.course.update'), archiveCourseCatalog);
+router.delete('/admin/academic/courses/:id', ...academicCrud('academic.course.delete'), deleteCourseCatalog);
+router.get('/admin/academic/courses/:courseId/outcomes', ...academicCrud('academic.course.view'), listCourseOutcomes);
+router.post('/admin/academic/courses/:courseId/outcomes', ...academicCrud('academic.course.update'), createCourseOutcome);
+router.put('/admin/academic/courses/:courseId/outcomes/reorder', ...academicCrud('academic.course.update'), reorderCourseOutcomes);
+router.put('/admin/academic/courses/:courseId/outcomes/:outcomeId', ...academicCrud('academic.course.update'), updateCourseOutcome);
+router.patch('/admin/academic/courses/:courseId/outcomes/:outcomeId', ...academicCrud('academic.course.update'), updateCourseOutcome);
+router.delete('/admin/academic/courses/:courseId/outcomes/:outcomeId', ...academicCrud('academic.course.update'), deleteCourseOutcome);
+router.get('/admin/academic/prerequisites', ...academicCrud('academic.prerequisite.view'), listPrerequisiteRelationships);
+router.post('/admin/academic/prerequisites', ...academicCrud('academic.prerequisite.create'), addPrerequisiteRelationship);
+router.put('/admin/academic/prerequisites/:id', ...academicCrud('academic.prerequisite.update'), updatePrerequisiteRelationship);
+router.patch('/admin/academic/prerequisites/:id', ...academicCrud('academic.prerequisite.update'), updatePrerequisiteRelationship);
+router.delete('/admin/academic/prerequisites/:id', ...academicCrud('academic.prerequisite.delete'), removePrerequisiteRelationship);
+router.get('/admin/academic/courses/:courseId/prerequisites', ...academicCrud('academic.prerequisite.view'), getCoursePrerequisites);
+router.get('/admin/academic/courses/:courseId/dependents', ...academicCrud('academic.prerequisite.view'), getCourseDependents);
+router.get('/admin/academic/courses/:courseId/prerequisite-chain', ...academicCrud('academic.prerequisite.view'), getCoursePrerequisiteChain);
+router.get('/admin/academic/curricula/lookup', ...academicCrud('academic.curriculum.view'), lookupCurricula);
+router.get('/admin/academic/curricula', ...academicCrud('academic.curriculum.view'), listCurriculaResource);
+router.post('/admin/academic/curricula', ...academicCrud('academic.curriculum.create'), createCurriculumResource);
+router.get('/admin/academic/curricula/:id', ...academicCrud('academic.curriculum.view'), getCurriculumResource);
+router.put('/admin/academic/curricula/:id', ...academicCrud('academic.curriculum.update'), updateCurriculumResource);
+router.patch('/admin/academic/curricula/:id', ...academicCrud('academic.curriculum.update'), updateCurriculumResource);
+router.delete('/admin/academic/curricula/:id', ...academicCrud('academic.curriculum.delete'), deleteCurriculumResource);
+router.put('/admin/academic/curricula/:id/items', ...academicCrud('academic.curriculum.update'), bulkSaveCurriculumItems);
+router.post('/admin/academic/curricula/:id/items', ...academicCrud('academic.curriculum.update'), addCurriculumItemResource);
+router.put('/admin/academic/curricula/:id/items/:itemId', ...academicCrud('academic.curriculum.update'), updateCurriculumItemResource);
+router.patch('/admin/academic/curricula/:id/items/:itemId', ...academicCrud('academic.curriculum.update'), updateCurriculumItemResource);
+router.delete('/admin/academic/curricula/:id/items/:itemId', ...academicCrud('academic.curriculum.update'), deleteCurriculumItemResource);
+router.post('/admin/academic/curricula/:id/elective-groups', ...academicCrud('academic.curriculum.update'), addCurriculumElectiveGroup);
+router.put('/admin/academic/curricula/:id/elective-groups/:groupId', ...academicCrud('academic.curriculum.update'), updateCurriculumElectiveGroup);
+router.patch('/admin/academic/curricula/:id/elective-groups/:groupId', ...academicCrud('academic.curriculum.update'), updateCurriculumElectiveGroup);
+router.delete('/admin/academic/curricula/:id/elective-groups/:groupId', ...academicCrud('academic.curriculum.update'), deleteCurriculumElectiveGroup);
+router.get('/admin/academic/curricula/:id/summary', ...academicCrud('academic.curriculum.view'), getCurriculumSummary);
+router.post('/admin/academic/curricula/:id/approve', ...academicCrud('academic.curriculum.approve'), approveCurriculumResource);
+router.post('/admin/academic/curricula/:id/activate', ...academicCrud('academic.curriculum.update'), activateCurriculumResource);
+router.post('/admin/academic/curricula/:id/retire', ...academicCrud('academic.curriculum.update'), retireCurriculumResource);
+router.post('/admin/academic/curricula/:id/clone', ...academicCrud('academic.curriculum.create'), cloneCurriculumResource);
 router.get('/admin/academic/specializations', ...academicCrud('academic.specialization.view'), listSpecializations);
 router.post('/admin/academic/specializations', ...academicCrud('academic.specialization.create'), createSpecialization);
 router.patch('/admin/academic/specializations/:id', ...academicCrud('academic.specialization.update'), updateSpecialization);
@@ -262,17 +425,6 @@ router.get('/admin/academic/buildings', ...academicCrud('academic.room.view'), l
 router.post('/admin/academic/buildings', ...academicCrud('academic.room.create'), createAcademicBuilding);
 router.patch('/admin/academic/buildings/:id', ...academicCrud('academic.room.update'), updateAcademicBuilding);
 router.delete('/admin/academic/buildings/:id', ...academicCrud('academic.room.delete'), archiveAcademicBuilding);
-router.get('/admin/academic-years', ...admin, adminAcademicYears);
-router.get('/admin/academic-years/:id', ...admin, getAcademicYear);
-router.post('/admin/academic-years', ...admin, createAcademicYear);
-router.patch('/admin/academic-years/:id', ...admin, updateAcademicYear);
-router.delete('/admin/academic-years/:id', ...admin, deleteAcademicYear);
-router.get('/admin/semesters', ...admin, adminSemesters);
-router.get('/admin/semesters/:id', ...admin, getSemester);
-router.get('/admin/academic-years/:id/semesters', ...admin, adminSemesters);
-router.post('/admin/academic-years/:id/semesters', ...admin, createSemester);
-router.patch('/admin/semesters/:id', ...admin, updateSemester);
-router.post('/admin/semesters/:id/activate', ...admin, activateSemester);
 router.get('/admin/calendar-events', ...admin, adminCalendarEvents);
 router.get('/admin/calendar-events/:id', ...admin, getCalendarEvent);
 router.post('/admin/calendar-events', ...admin, createCalendarEvent);
@@ -363,6 +515,8 @@ router.post(
   createSessionProgram
 );
 router.get('/admin/departments', ...admin, adminDepartments);
+router.get('/admin/degree-levels', ...academicCrud('academic.degree_level.view'), lookupDegreeLevels);
+router.get('/admin/degree-levels/:id/active-rule', ...academicCrud('academic.degree_level.view'), getActiveDegreeLevelRule);
 router.get('/admin/degrees', ...admin, adminDegrees);
 router.get('/admin/programs', ...admin, adminPrograms);
 router.get('/admin/admission-sessions', ...admin, adminSessions);

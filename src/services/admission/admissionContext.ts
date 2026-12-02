@@ -1,5 +1,6 @@
 import type { Transaction } from 'sequelize';
-import { AcademicRecord, AdmissionApplication, AdmissionSession, Degree, DegreeType, Department, Program, ProgramAdmissionSession, Semester } from '../../models/index.js';
+import { AcademicRecord, AdmissionApplication, AdmissionSession, Degree, DegreeLevel, DegreeType, Department, Program, ProgramAdmissionSession, Semester } from '../../models/index.js';
+import { degreeTypeCodeForLevel } from '../academicDegreeLevel.js';
 
 /** Everything the admission services need to know about one application, loaded once. */
 export interface AdmissionContext {
@@ -24,8 +25,17 @@ export async function loadContext(applicationId: number, transaction?: Transacti
   const [offering, session] = await Promise.all([ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, { transaction }), AdmissionSession.findByPk(application.admissionSessionId, { transaction })]);
   if (!offering || !session) return null;
   const program = await Program.findByPk(offering.programId, { transaction }) as Program;
-  const [department, degree] = await Promise.all([Department.findByPk(program.departmentId, { transaction }), Degree.findByPk(program.degreeId, { transaction })]);
-  const degreeType = degree?.degreeTypeId ? await DegreeType.findByPk(degree.degreeTypeId, { transaction }) : null;
+  const [department, degree, degreeLevel] = await Promise.all([
+    Department.findByPk(program.departmentId, { transaction }),
+    program.degreeId ? Degree.findByPk(program.degreeId, { transaction }) : Promise.resolve(null),
+    program.degreeLevelId ? DegreeLevel.findByPk(program.degreeLevelId, { transaction }) : Promise.resolve(null),
+  ]);
+  const legacyDegreeTypeCode = degreeLevel ? degreeTypeCodeForLevel(degreeLevel.code) : null;
+  const degreeType = degree?.degreeTypeId
+    ? await DegreeType.findByPk(degree.degreeTypeId, { transaction })
+    : legacyDegreeTypeCode
+      ? await DegreeType.findOne({ where: { code: legacyDegreeTypeCode, isActive: true }, transaction })
+      : null;
   const intakeSemester = session.intakeSemesterId ? await Semester.findByPk(session.intakeSemesterId, { transaction }) : null;
   const records = (application.get('academicRecords') as AcademicRecord[] | undefined) ?? [];
   const profile = profileOf(application);

@@ -93,6 +93,16 @@ import { up as createAcademicStructureWorkflows } from './migrations/326-academi
 import { up as createCalendarTeachingOperations } from './migrations/327-calendar-teaching-operations.js';
 import { up as createAssessmentResultsDegreeAudit } from './migrations/328-assessment-results-degree-audit.js';
 import { up as createAcademicDashboardAggregates } from './migrations/329-academic-dashboard-aggregates.js';
+import { up as createProgramDegreeLevelRules } from './migrations/330-program-degree-level-rules.js';
+import { up as createDegreeLevels } from './migrations/331-degree-levels.js';
+import { up as createCourseCatalog } from './migrations/332-course-catalog.js';
+import { up as createCoursePrerequisites } from './migrations/333-course-prerequisites.js';
+import { up as createCurricula } from './migrations/334-curricula.js';
+import { up as createAcademicYearsApi } from './migrations/335-academic-years.js';
+import { up as createTermsApi } from './migrations/336-terms.js';
+import { up as createBatches } from './migrations/337-batches.js';
+import { up as createRegistrationWindows } from './migrations/338-registration-windows.js';
+import { up as createAddDropAdvisors } from './migrations/339-add-drop-advisors.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -189,6 +199,16 @@ const migrations = [
   { name: '327-calendar-teaching-operations', run: createCalendarTeachingOperations },
   { name: '328-assessment-results-degree-audit', run: createAssessmentResultsDegreeAudit },
   { name: '329-academic-dashboard-aggregates', run: createAcademicDashboardAggregates },
+  { name: '330-program-degree-level-rules', run: createProgramDegreeLevelRules },
+  { name: '331-degree-levels', run: createDegreeLevels },
+  { name: '332-course-catalog', run: createCourseCatalog },
+  { name: '333-course-prerequisites', run: createCoursePrerequisites },
+  { name: '334-curricula', run: createCurricula },
+  { name: '335-academic-years', run: createAcademicYearsApi },
+  { name: '336-terms', run: createTermsApi },
+  { name: '337-batches', run: createBatches },
+  { name: '338-registration-windows', run: createRegistrationWindows },
+  { name: '339-add-drop-advisors', run: createAddDropAdvisors },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

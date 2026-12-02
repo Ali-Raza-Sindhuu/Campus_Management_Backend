@@ -93,7 +93,30 @@ async function recomputeTerm(studentUserId: number, semesterId: number, transact
 }
 
 export async function transcript(studentUserId: number): Promise<Row> { const terms = await rows<Row>(`SELECT sem.id semester_id, sem.code, sem.name, tr.term_gpa, tr.cgpa, tr.credit_hours_earned, r.total_marks, r.letter_grade, r.grade_points, r.is_passing, c.code course_code, c.name course_name, reg.credits FROM academic_result_records r JOIN student_course_registrations reg ON reg.id = r.registration_id JOIN courses c ON c.id = reg.course_id JOIN semesters sem ON sem.id = r.semester_id LEFT JOIN academic_student_term_records tr ON tr.student_user_id = r.student_user_id AND tr.semester_id = r.semester_id WHERE r.student_user_id = :studentUserId AND r.status = 'PUBLISHED' ORDER BY sem.start_date, c.code`, { studentUserId }); return { studentUserId, terms }; }
-export async function degreeAudit(studentUserId: number): Promise<Row> { const data = await transcript(studentUserId); const buckets = await rows<Row>(`SELECT cc.classification, SUM(COALESCE(cc.credits_override, c.credit_hours)) required_credits FROM curriculum_courses cc JOIN curriculum_semesters cs ON cs.id = cc.curriculum_semester_id JOIN curriculum_versions cv ON cv.id = cs.curriculum_version_id JOIN curricula cu ON cu.id = cv.curriculum_id JOIN student_admission_records ar ON ar.program_id = cu.program_id JOIN courses c ON c.id = cc.course_id WHERE ar.student_user_id = :studentUserId AND cv.status IN ('APPROVED','PUBLISHED') GROUP BY cc.classification`, { studentUserId }); return { ...data, buckets, missingCoreCourses: [], unmetPrerequisites: [], eligible: buckets.length > 0 && (data.terms as Row[]).length > 0 }; }
+export async function degreeAudit(studentUserId: number): Promise<Row> {
+  const data = await transcript(studentUserId);
+  const buckets = await rows<Row>(`SELECT cc.classification, SUM(COALESCE(cc.credits_override, c.credit_hours)) required_credits FROM curriculum_courses cc JOIN curriculum_semesters cs ON cs.id = cc.curriculum_semester_id JOIN curriculum_versions cv ON cv.id = cs.curriculum_version_id JOIN curricula cu ON cu.id = cv.curriculum_id JOIN student_admission_records ar ON ar.program_id = cu.program_id JOIN courses c ON c.id = cc.course_id WHERE ar.student_user_id = :studentUserId AND cv.status IN ('APPROVED','PUBLISHED') GROUP BY cc.classification`, { studentUserId });
+  const [programRule] = await rows<Row>(`SELECT dl.code degree_level_code, dl.name degree_level_name, dl.min_graduation_cgpa min_graduation_cgpa
+    FROM student_admission_records ar
+    JOIN programs p ON p.id = ar.program_id
+    LEFT JOIN degree_levels dl ON dl.id = p.degree_level_id
+    WHERE ar.student_user_id = :studentUserId LIMIT 1`, { studentUserId });
+  const terms = data.terms as Row[];
+  const currentCgpa = Number((terms.length ? terms[terms.length - 1]?.cgpa : 0) ?? 0);
+  const minGraduationCgpa = programRule?.min_graduation_cgpa == null ? null : Number(programRule.min_graduation_cgpa);
+  const cgpaSatisfied = minGraduationCgpa === null || currentCgpa >= minGraduationCgpa;
+  return {
+    ...data,
+    buckets,
+    degreeLevel: programRule ? { code: programRule.degree_level_code, name: programRule.degree_level_name } : null,
+    minGraduationCgpa,
+    currentCgpa,
+    cgpaSatisfied,
+    missingCoreCourses: [],
+    unmetPrerequisites: [],
+    eligible: buckets.length > 0 && terms.length > 0 && cgpaSatisfied,
+  };
+}
 
 export async function requestAmendment(resultId: number, proposedTotalMarks: number, reason: string, actorId: number): Promise<Row> { const result = (await rows<Row>('SELECT id, status FROM academic_result_records WHERE id = :resultId', { resultId }))[0]; if (!result) throw error('Result not found', 404); if (result.status !== 'PUBLISHED') throw error('Only published results can be amended', 409); const insert = await sequelize.query('INSERT INTO academic_result_amendments (result_id, requested_by, reason, proposed_total_marks, status, created_at, updated_at) VALUES (:resultId, :actorId, :reason, :proposedTotalMarks, \'REQUESTED\', NOW(), NOW())', { replacements: { resultId, actorId, reason, proposedTotalMarks }, type: QueryTypes.INSERT }); return { id: insert[0], resultId, status: 'REQUESTED' }; }
 export async function decideAmendment(amendmentId: number, approve: boolean, note: string, actorId: number): Promise<Row> { return withTransaction(async (transaction) => { const amendment = (await rows<Row>('SELECT * FROM academic_result_amendments WHERE id = :amendmentId FOR UPDATE', { amendmentId }, transaction))[0]; if (!amendment || amendment.status !== 'REQUESTED') throw error('Pending amendment not found', 404); if (!approve) { await sequelize.query('UPDATE academic_result_amendments SET status = \'REJECTED\', decided_by = :actorId, decision_note = :note, decided_at = NOW(), updated_at = NOW() WHERE id = :amendmentId', { replacements: { amendmentId, actorId, note }, type: QueryTypes.UPDATE, transaction }); return { ...amendment, status: 'REJECTED' }; } const result = (await rows<Row>('SELECT * FROM academic_result_records WHERE id = :resultId FOR UPDATE', { resultId: amendment.result_id }, transaction))[0]; const scale = await scaleFor(Number(amendment.proposed_total_marks), transaction); await sequelize.query('UPDATE academic_result_records SET total_marks = :total, letter_grade = :grade, grade_points = :points, is_passing = :passing, version = version + 1, updated_at = NOW() WHERE id = :resultId', { replacements: { resultId: result.id, total: amendment.proposed_total_marks, grade: scale.grade, points: scale.grade_points, passing: Boolean(scale.is_passing) }, type: QueryTypes.UPDATE, transaction }); await sequelize.query('UPDATE academic_result_amendments SET status = \'APPROVED\', decided_by = :actorId, decision_note = :note, decided_at = NOW(), updated_at = NOW() WHERE id = :amendmentId', { replacements: { amendmentId, actorId, note }, type: QueryTypes.UPDATE, transaction }); await recomputeTerm(Number(result.student_user_id), Number(result.semester_id), transaction); return { amendmentId, status: 'APPROVED', resultId: result.id }; }); }

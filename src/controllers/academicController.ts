@@ -9,6 +9,7 @@ import {
   Curriculum,
   CurriculumVersion,
   Degree,
+  DegreeLevel,
   DegreeType,
   Department,
   Program,
@@ -101,9 +102,9 @@ const programSchema = z
     departmentId: z.coerce.number().int().positive(),
     facultyId: z.coerce.number().int().positive().nullable().optional(),
     degreeId: z.coerce.number().int().positive(),
-    name: z.string().trim().min(2).max(180),
-    code: z.string().trim().min(1).max(40),
-    shortName: z.string().trim().max(80).optional(),
+    name: z.string().trim().min(2).max(150),
+    code: z.string().trim().min(2).max(10).regex(/^[A-Z0-9-]+$/, 'Use uppercase letters, digits, or hyphens'),
+    shortName: z.string().trim().max(60).optional(),
     hecCode: z.string().trim().max(80).optional(),
     academicLevel: z.string().trim().max(40).optional(),
     studyMode: z.enum(['Regular', 'Morning', 'Evening', 'Weekend', 'Distance Learning', 'Online']).optional(),
@@ -170,6 +171,29 @@ function programProblem(data: {
   if ((data.durationValue == null) !== (data.durationUnit == null))
     return 'Duration needs both a value and a unit';
   return null;
+}
+async function resolveDegreeLevel(degree: Degree): Promise<DegreeLevel | null> {
+  const degreeType = degree.degreeTypeId ? await DegreeType.findByPk(degree.degreeTypeId) : null;
+  const typeCodes: Record<string, string> = { BS: 'BS', BS4: 'BS', BS5: 'BS', ADP: 'ADP', MS: 'MS', MPHIL: 'MPHIL', PHD: 'PHD' };
+  const awardLevels: Record<string, string> = {
+    SHORT_COURSE: 'CERT',
+    CERTIFICATE: 'CERT',
+    DIPLOMA: 'DIP',
+    ASSOCIATE_DEGREE: 'ADP',
+    BACHELOR: 'BS',
+    POST_GRADUATE_DIPLOMA: 'DIP',
+    MASTER: 'MS',
+    MPHIL: 'MPHIL',
+    DOCTORATE: 'PHD',
+  };
+  const abbreviation = degree.abbreviation.toUpperCase();
+  const code = (degreeType && (typeCodes[degreeType.code.toUpperCase()] ?? (degreeType.awardLevel ? awardLevels[degreeType.awardLevel] : undefined)))
+    ?? typeCodes[abbreviation]
+    ?? (['BS', 'BS4', 'BS5', 'BBA', 'BA', 'BSC'].includes(abbreviation) ? 'BS' : undefined)
+    ?? (['MS', 'MSC', 'MA', 'MBA'].includes(abbreviation) ? 'MS' : undefined)
+    ?? typeCodes[abbreviation];
+  if (!code) return null;
+  return DegreeLevel.findOne({ where: { code, status: 'active' } });
 }
 /** Non-blocking comparison of the programme against the HEC structure rule of its degree type. */
 async function programWarnings(program: Program): Promise<string[]> {
@@ -604,14 +628,33 @@ export async function createProgram(request: Request, response: Response): Promi
   const parsed = programSchema.safeParse(request.body);
   if (!parsed.success) return invalid(response, 'Invalid program details', parsed.error.issues);
   const department = await Department.findOne({ where: { id: parsed.data.departmentId, isActive: true } });
-  if (!department || !(await Degree.findByPk(parsed.data.degreeId)))
+  const degree = await Degree.findByPk(parsed.data.degreeId);
+  if (!department || !degree)
     return invalid(response, 'Program department and degree must exist');
+  const degreeLevel = await resolveDegreeLevel(degree);
+  if (!degreeLevel) return invalid(response, 'The program degree must map to an active degree level');
   if (parsed.data.facultyId != null && department.academicUnitId !== parsed.data.facultyId) return invalid(response, 'The selected department does not belong to the selected faculty');
   const consistency = programProblem(parsed.data);
   if (consistency) return invalid(response, consistency);
   const { facultyId: _facultyId, ...programData } = parsed.data;
   void _facultyId;
-  const row = await Program.create(programData);
+  const durationSemesters = Math.max(1, parsed.data.totalSemesters ?? degreeLevel.defaultDurationSemesters ?? 1);
+  const maxDurationSemesters = Math.max(durationSemesters, parsed.data.maximumSemesters ?? degreeLevel.maxDurationSemesters ?? durationSemesters);
+  const totalCreditHours = Math.max(1, parsed.data.creditHours ?? degreeLevel.minCreditHours ?? 1);
+  const row = await Program.create({
+    ...programData,
+    shortName: programData.shortName?.slice(0, 60) || programData.name.slice(0, 60),
+    degreeLevelId: degreeLevel.id,
+    launchedOn: null,
+    durationSemesters,
+    maxDurationSemesters,
+    totalCreditHours,
+    totalSemesters: parsed.data.totalSemesters ?? durationSemesters,
+    maximumSemesters: parsed.data.maximumSemesters ?? maxDurationSemesters,
+    creditHours: parsed.data.creditHours ?? totalCreditHours,
+    createdBy: adminId(request),
+    updatedBy: adminId(request),
+  });
   response.status(201).json({
     success: true,
     message: 'Program created',
@@ -731,11 +774,13 @@ export async function adminDepartments(request: Request, response: Response): Pr
   const query = parseListQuery(request, {
     sortFields: ['code', 'name', 'shortName', 'createdAt'],
     defaultSort: [['name', 'ASC']],
-    filters: z.object({ academicUnitId: z.coerce.number().int().positive().optional(), isActive: listBooleanFilter.optional() }).strict(),
+    filters: z.object({ academicUnitId: z.coerce.number().int().positive().optional(), isActive: listBooleanFilter.optional(), active: listBooleanFilter.optional() }).strict(),
   });
+  const { active: activeFilter, ...filters } = query.filters;
   const result = await Department.findAndCountAll({
     where: {
-      ...query.filters,
+      ...filters,
+      ...(activeFilter !== undefined ? { isActive: activeFilter } : {}),
       ...(query.q ? { [Op.or]: [{ code: { [Op.like]: `%${query.q}%` } }, { name: { [Op.like]: `%${query.q}%` } }, { shortName: { [Op.like]: `%${query.q}%` } }] } : {}),
     },
     include: [{ model: AcademicUnit, as: 'academicUnit', required: false }],
@@ -966,8 +1011,14 @@ export async function updateProgram(request: Request, response: Response): Promi
     return invalid(response, 'Invalid program details', parsed.success ? [] : parsed.error.issues);
   const departmentId = parsed.data.departmentId ?? row.departmentId;
   const degreeId = parsed.data.degreeId ?? row.degreeId;
-  if (!(await Department.findOne({ where: { id: departmentId, isActive: true } })) || !(await Degree.findByPk(degreeId)))
+  const [departmentIsActive, degree] = await Promise.all([
+    Department.findOne({ where: { id: departmentId, isActive: true } }),
+    degreeId ? Degree.findByPk(degreeId) : Promise.resolve(null),
+  ]);
+  if (!departmentIsActive || !degree)
     return invalid(response, 'Program department and degree must exist');
+  const degreeLevel = await resolveDegreeLevel(degree);
+  if (!degreeLevel) return invalid(response, 'The program degree must map to an active degree level');
   const department = await Department.findByPk(departmentId);
   if (parsed.data.facultyId != null && department?.academicUnitId !== parsed.data.facultyId) return invalid(response, 'The selected department does not belong to the selected faculty');
   const consistency = programProblem({
@@ -983,7 +1034,20 @@ export async function updateProgram(request: Request, response: Response): Promi
   if (consistency) return invalid(response, consistency);
   const { facultyId: _facultyId, ...programData } = parsed.data;
   void _facultyId;
-  await row.update(programData);
+  const durationSemesters = Math.max(1, parsed.data.totalSemesters ?? row.totalSemesters ?? row.durationSemesters ?? 1);
+  const maxDurationSemesters = Math.max(durationSemesters, parsed.data.maximumSemesters ?? row.maximumSemesters ?? row.maxDurationSemesters ?? durationSemesters);
+  const totalCreditHours = Math.max(1, parsed.data.creditHours ?? row.creditHours ?? row.totalCreditHours ?? degreeLevel.minCreditHours ?? 1);
+  await row.update({
+    ...programData,
+    degreeLevelId: degreeLevel.id,
+    durationSemesters,
+    maxDurationSemesters,
+    totalCreditHours,
+    totalSemesters: parsed.data.totalSemesters ?? row.totalSemesters ?? durationSemesters,
+    maximumSemesters: parsed.data.maximumSemesters ?? row.maximumSemesters ?? maxDurationSemesters,
+    creditHours: parsed.data.creditHours ?? row.creditHours ?? totalCreditHours,
+    updatedBy: adminId(request),
+  });
   response.json({
     success: true,
     message: 'Program updated',

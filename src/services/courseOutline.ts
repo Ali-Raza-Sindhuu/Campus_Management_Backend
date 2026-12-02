@@ -1,7 +1,8 @@
 import { Op } from 'sequelize';
-import { AcademicUnit, Course, CourseCategory, CourseCorequisite, CoursePrerequisite, Curriculum, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, CurriculumVersion, Degree, DegreeType, Department, Program } from '../models/index.js';
+import { AcademicUnit, Course, CourseCategory, CourseCorequisite, CoursePrerequisite, Curriculum, CurriculumCourse, CurriculumElectiveGroup, CurriculumSemester, CurriculumVersion, Degree, DegreeLevel, DegreeType, Department, Program } from '../models/index.js';
 import { ProgrammeCohort, ProgrammePathway, ProgrammeStructureRule } from '../models/academicStructure.js';
 import { evaluateHecCompliance, formatCreditNotation, type ComplianceCourse, type ComplianceResult, type ComplianceRule, type ComplianceSemester } from './hecCompliance.js';
+import { degreeTypeCodeForLevel } from './academicDegreeLevel.js';
 
 const today = (): string => new Date().toISOString().slice(0, 10);
 
@@ -19,12 +20,43 @@ export function toComplianceRule(rule: ProgrammeStructureRule): ComplianceRule {
 
 /** The published rule that applies to a programme's degree type on the given date (defaults to today). */
 export async function resolveStructureRule(program: Program, asOf: string = today()): Promise<ProgrammeStructureRule | null> {
-  const degree = await Degree.findByPk(program.degreeId);
-  if (!degree?.degreeTypeId) return null;
-  return ProgrammeStructureRule.findOne({
-    where: { degreeTypeId: degree.degreeTypeId, status: 'PUBLISHED', effectiveFrom: { [Op.lte]: asOf }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: asOf } }] },
+  const degree = program.degreeId ? await Degree.findByPk(program.degreeId) : null;
+  let degreeTypeId = degree?.degreeTypeId ?? null;
+  let level = program.degreeLevelId ? await DegreeLevel.findByPk(program.degreeLevelId) : null;
+  if (!degreeTypeId) {
+    const code = level ? degreeTypeCodeForLevel(level.code) : null;
+    const degreeType = code ? await DegreeType.findOne({ where: { code, isActive: true } }) : null;
+    degreeTypeId = degreeType?.id ?? null;
+  }
+  if (!degreeTypeId) return null;
+  if (!level) {
+    const degreeType = await DegreeType.findByPk(degreeTypeId);
+    const awardLevelCodes: Record<string, string> = {
+      SHORT_COURSE: 'CERT',
+      CERTIFICATE: 'CERT',
+      DIPLOMA: 'DIP',
+      POST_GRADUATE_DIPLOMA: 'DIP',
+      ASSOCIATE_DEGREE: 'ADP',
+      BACHELOR: 'BS',
+      MASTER: 'MS',
+      MPHIL: 'MPHIL',
+      DOCTORATE: 'PHD',
+    };
+    const typeCodes: Record<string, string> = {
+      ADP: 'ADP', BS: 'BS', BS4: 'BS', BS5: 'BS', MS: 'MS', MPHIL: 'MPHIL', PHD: 'PHD',
+      CERTIFICATE: 'CERT', SHORT_COURSE: 'CERT', DIPLOMA: 'DIP', PGD: 'DIP',
+    };
+    const code = degreeType
+      ? typeCodes[degreeType.code.toUpperCase()] ?? (degreeType.awardLevel ? awardLevelCodes[degreeType.awardLevel] : undefined)
+      : undefined;
+    level = code ? await DegreeLevel.findOne({ where: { code } }) : null;
+  }
+  const rule = await ProgrammeStructureRule.findOne({
+    where: { degreeTypeId, status: 'PUBLISHED', effectiveFrom: { [Op.lte]: asOf }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: asOf } }] },
     order: [['effectiveFrom', 'DESC']],
   });
+  if (rule) rule.setDataValue('minimumGraduationCgpa', level?.minGraduationCgpa ?? null);
+  return rule;
 }
 
 const versionTree = [
