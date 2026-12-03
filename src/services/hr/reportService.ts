@@ -1,6 +1,6 @@
 import { Op } from 'sequelize';
 import { hrSequelize as sequelize } from '../../db/hrConnection.js';
-import { HrEmployee } from '../../models/hr/employee.js';
+import { HrEmployee } from '../../modules/hr/index.js';
 
 // ---- HEADCOUNT REPORT ----
 export interface HeadcountFilters {

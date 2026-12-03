@@ -14,7 +14,7 @@
     "seed:admin": "tsx src/db/seedAdmin.ts",
     "admin:update": "tsx src/db/updateAdmin.ts",
     "type-check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts",
+    "test": "node --import tsx --test tests/*.test.ts src/modules/**/*.test.ts",
     "lint": "eslint .",
     "format": "prettier --write .",
     "format:check": "prettier --check ."

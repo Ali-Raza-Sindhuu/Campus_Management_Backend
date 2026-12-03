@@ -11,7 +11,7 @@ import { sequelize } from '../db/connection.js';
 import { updateWithVersion } from '../lib/concurrency.js';
 import { audit } from '../services/admission/auditLog.js';
 import { changeUserPassword } from '../services/passwordChangeService.js';
-import { HrEmployee } from '../models/hr/employee.js';
+import { HrEmployee } from '../modules/hr/people/models/employee.js';
 
 const loginSchema = z.object({ email: z.string().trim().min(1).max(190), password: z.string().min(1) });
 const passwordSchema = z.string().min(6, passwordPolicyMessage).regex(/[A-Z]/, passwordPolicyMessage).regex(/[^A-Za-z0-9\s]/, passwordPolicyMessage);

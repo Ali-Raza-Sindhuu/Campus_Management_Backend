@@ -2,7 +2,7 @@ import type { Request, Response } from 'express';
 import { z } from 'zod';
 import { sequelize } from '../db/connection.js';
 import { ConflictError } from '../lib/errors.js';
-import { pageParams } from '../lib/hrHttp.js';
+import { pageParams } from '../modules/hr/index.js';
 import { QueryTypes } from 'sequelize';
 
 const postSchema = z.object({ type: z.enum(['news', 'event', 'faq']), title: z.string().trim().min(1).max(255), slug: z.string().trim().min(1).max(255), summary: z.string().nullable().optional(), body: z.string().min(1), category: z.string().nullable().optional(), eventDate: z.string().datetime().nullable().optional(), location: z.string().nullable().optional(), status: z.enum(['draft', 'published', 'archived']).optional(), version: z.number().int().positive().optional() }).strict();

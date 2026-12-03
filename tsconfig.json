@@ -31,9 +31,10 @@
     "src/lib/**/*.ts",
     "src/middlewares/**/*.ts",
     "src/models/**/*.ts",
+    "src/modules/**/*.ts",
     "src/routes/**/*.ts",
     "src/services/**/*.ts",
     "src/types/**/*.d.ts"
   ],
-  "exclude": ["node_modules", "dist", "tests"]
+  "exclude": ["node_modules", "dist", "tests", "src/modules/**/tests/**/*.ts"]
 }

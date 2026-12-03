@@ -1,7 +1,7 @@
 # Academic & Curriculum Module — Backend Audit
 Date: 2026-12-02
 Scope: Backend only — routes, services, controllers, models for Academic & Curriculum.
-Method: static code search, no code changes made in this audit.
+Method: the initial audit used static code search; Chunk 9 adds focused code review, automated tests, a TypeScript build, lint, and isolated migration verification.
 Status legend: IMPLEMENTED / PARTIAL / MISSING / IRRELEVANT / AT FAULT
 
 ## 1. Academic Structure
@@ -42,7 +42,7 @@ Status legend: IMPLEMENTED / PARTIAL / MISSING / IRRELEVANT / AT FAULT
 - **IMPLEMENTED** - Current Term Selection - Setting a term current rejects closed terms, clears other current terms and the old current academic year, then marks the selected term and its academic year current. Evidence: `src/services/termService.ts` (`setCurrentInTransaction`, `setCurrentTerm`), `src/services/academicYearService.ts` (`setCurrentAcademicYear`), `src/routes/academicRoutes.ts` (`set-current` routes).
 - **IMPLEMENTED** - Term Progress & Next Important Date - The current-term endpoint calculates elapsed percentage, computed phase, and the next future registration/class/add-drop/withdrawal/exam/result date. Evidence: `src/services/academicCalendarSupportService.ts` (`getCurrentTerm`, `computedPhase`, `importantDates`), `src/controllers/academicCalendarSupportController.ts` (`getCurrentTermResource`), `src/routes/academicRoutes.ts` (`/admin/academic/terms/current`).
 - **IMPLEMENTED** - Upcoming Dates Feed - The backend builds a date-sorted feed for the current and next registered term and limits results. Evidence: `src/services/academicCalendarSupportService.ts` (`getUpcomingCalendar`), `src/controllers/academicCalendarSupportController.ts` (`getUpcomingCalendarResource`), `src/routes/academicRoutes.ts` (`/admin/academic/calendar/upcoming`).
-- **PARTIAL** - Degree & Convocation - Graduation applications, clearance, degree approval, degree-certificate issuance, and serial numbers are implemented, but no convocation event, session, invite, attendance, or award ceremony workflow was found. Evidence: `src/db/migrations/322-transcripts-graduation.ts`, `src/services/examinationResultsService.ts` (`graduation`), `src/controllers/examinationResultsController.ts` (`graduationApplication`), `src/routes/examinationResultsRoutes.ts` (`student/graduation/apply`, `admin/graduation/:studentId/approve`).
+- **IMPLEMENTED** - Degree & Convocation - Graduation clearance/approval and degree-certificate issuance remain in the existing flow. Convocation events support versioned draft edits and validated status transitions; invitation generation is idempotent and limited to `DEGREE_ISSUED` applications with issued certificates. Students can view only their own invitations and respond before the registration deadline; administrators can mark individual/bulk attendance, assign awards, and export attendee CSV. Cancellation is rejected if any registration is confirmed or has attendance recorded; events with only invited/declined registrations may be cancelled. All convocation event and registration state changes are written to `audit_logs`. Evidence: `src/db/migrations/322-transcripts-graduation.ts`, `src/db/migrations/349-convocation.ts`, `src/models/convocation.ts`, `src/services/examinationResultsService.ts` (`graduation`), `src/services/convocationService.ts`, `src/controllers/convocationController.ts`, `src/routes/convocationRoutes.ts`.
 
 ## 4. Teaching Operations
 
@@ -105,9 +105,9 @@ Status legend: IMPLEMENTED / PARTIAL / MISSING / IRRELEVANT / AT FAULT
 - **IMPLEMENTED** - Slug History & Redirects - Slug changes create historical records and public program detail resolution redirects old program slugs to the current published slug. Evidence: `src/services/catalogPageService.ts` (`recordSlug`, `publishedProgramSlugRedirect`), `src/controllers/academicPublishingController.ts` (`publicDetail`).
 - **IMPLEMENTED** - Publishing Queue & History - Missing-page and publishing-review queues exist, and program-offering and catalog-page actions write publishing/audit history. Evidence: `src/services/catalogPageService.ts` (`listMissingCatalogPages`), `src/services/academicPublishingService.ts` (`catalogEvents`), `src/routes/academicPublishingRoutes.ts`.
 - **IMPLEMENTED** - Public Program Catalog - Public list/detail endpoints expose only published active programs and published catalog pages, with search, faculty, degree-level and intake filtering. Evidence: `src/services/academicPublishingService.ts` (`publicPrograms`, `publicProgram`), `src/controllers/academicPublishingController.ts`, `src/routes/academicPublishingRoutes.ts`.
-- **PARTIAL** - Short Course Pages - Short-course catalog page creation and preview support is implemented, but no public short-course list/detail route was found. Evidence: `src/services/catalogPageService.ts` (`validateTarget`, `pagePreview`, `listMissingCatalogPages`), `src/routes/academicPublishingRoutes.ts`; public short-course endpoint not found - please verify.
+- **IMPLEMENTED** - Short Course Pages - Public list/detail routes expose only published pages for active courses marked as short courses; search, category/department filters, and pagination are supported. Detail requests for drafts/archived or inactive targets return 404, and historical slugs redirect only to currently published active short-course pages. Public DTOs omit internal identifiers and workflow/audit fields. Evidence: `src/services/catalogPageService.ts` (`publicShortCourses`, `publicShortCourse`, `publishedShortCourseSlugRedirect`), `src/controllers/academicPublishingController.ts`, `src/routes/academicPublishingRoutes.ts` (`/public/short-courses`).
 - **IMPLEMENTED** - Lead Capture - Public program-lead submission validates name, email and message, resolves the program, creates an admission inquiry and returns a reference. Evidence: `src/controllers/academicPublishingController.ts` (`captureLead`), `src/routes/academicPublishingRoutes.ts` (`/public/program-leads`).
-- **PARTIAL** - Apply Now Link to Admission - Program preview contains intake and public program detail data, but `applyTarget` is explicitly returned as null and no catalog Apply Now URL is generated. Evidence: `src/services/catalogPageService.ts` (`pagePreview`), `src/services/academicPublishingService.ts` (`publicProgram`); direct Apply Now link not found - please verify.
+- **IMPLEMENTED** - Apply Now Link to Admission - Public program details and admin previews now return a configured `/admissions/apply` URL with program/offering identifiers when a published intake is currently open and has seats. Otherwise `applyTarget` is null with a specific `applyDisabledReason` for closed/not-yet-open windows, full seats or no published intake. The URL origin comes from `FRONTEND_URL` / `FRONTEND_ORIGIN`. Public program filters/listing and lead capture eligibility remain unchanged. Evidence: `src/lib/publicAdmissionApplyTarget.ts`, `src/services/catalogPageService.ts` (`pagePreview`), `src/services/academicPublishingService.ts` (`publicProgram`, `publicProgramLeadName`), `src/controllers/academicPublishingController.ts`.
 
 ## 8. Academic Dashboard
 
@@ -118,12 +118,41 @@ Status legend: IMPLEMENTED / PARTIAL / MISSING / IRRELEVANT / AT FAULT
 - **IMPLEMENTED** - Calendar Timeline - Upcoming published academic-calendar events for the current term are returned in date order. Evidence: `src/services/academicDashboardService.ts` (`calendar`, `upcomingCalendarDates`).
 - **IMPLEMENTED** - Recent Activity - Dashboard returns the latest 25 audit-log actions with action, entity type/id and timestamp. Evidence: `src/services/academicDashboardService.ts` (`activity`, `recentActivity`).
 
-## Summary
+## Chunk 9 — Final Verification
 
-**Status counts across sections 1-8:** IMPLEMENTED: 87 | PARTIAL: 3 | MISSING: 0 | AT FAULT: 0 | Total: 90
+### Focused 13-item re-audit
 
-**Highest-priority remaining gaps**
+| Item | Status | Evidence (file + function) | Passing test evidence |
+|---|---|---|---|
+| Departments | IMPLEMENTED | [academicController.ts — `createDepartment`, `updateDepartment`, `updateAcademicUnit`](./src/controllers/academicController.ts#L620) | [academicStructureRules.test.ts](./tests/academicStructureRules.test.ts#L34) |
+| Program Rules (minimum CGPA) | IMPLEMENTED | [programController.ts — `validateDegreeLevelLimits`](./src/controllers/programController.ts#L156), [programMinimumCgpa.ts](./src/services/programMinimumCgpa.ts) | [programMinimumCgpa.test.ts](./tests/programMinimumCgpa.test.ts#L11), [programMinimumCgpaMigration.test.ts](./tests/programMinimumCgpaMigration.test.ts#L38) |
+| CLO/PLO Mapping | IMPLEMENTED | [academicOutcomeMappingService.ts — `createCloPloMapping`, `replaceCourseMappings`, `programCloPloCoverage`](./src/services/academicOutcomeMappingService.ts#L224) | [academicOutcomeMapping.test.ts](./tests/academicOutcomeMapping.test.ts#L184) |
+| Approve/Activate/Retire | IMPLEMENTED | [curriculumService.ts — `approveCurriculum`, `activateCurriculum`, `retireCurriculum`](./src/services/curriculumService.ts#L710), [curriculumLifecycle.ts — `canTransitionCurriculumVersion`](./src/constants/curriculumLifecycle.ts#L27) | [curriculumLifecycle.test.ts](./tests/curriculumLifecycle.test.ts#L12) |
+| Degree & Convocation | IMPLEMENTED | [convocationService.ts — invitation generation, student response, attendance, CSV export](./src/services/convocationService.ts#L217); graduation issuance remains in [examinationResultsService.ts](./src/services/examinationResultsService.ts) | [convocation.test.ts](./tests/convocation.test.ts#L25) |
+| Weekly Timetable Grid | IMPLEMENTED | [academicSchedulingController.ts — `getWeeklyTimetableGrid`](./src/controllers/academicSchedulingController.ts#L477) | [weeklyTimetableGrid.test.ts](./tests/weeklyTimetableGrid.test.ts#L91) |
+| Rule-Check Detail | IMPLEMENTED | [addDropAdvisorServiceV2.ts — `detailForRequest`, `addDropRuleChecks`](./src/services/addDropAdvisorServiceV2.ts#L168) | [addDropRuleChecks.test.ts](./tests/addDropRuleChecks.test.ts#L112) |
+| Result Approval (separate approver) | IMPLEMENTED | [academicAssessmentResultService.ts — `transitionResult`](./src/services/academicAssessmentResultService.ts#L346) | [assessmentResults.test.ts](./tests/assessmentResults.test.ts#L276) |
+| Marks Import | IMPLEMENTED | [academicAssessmentResultService.ts — `importAssessmentMarks`](./src/services/academicAssessmentResultService.ts#L121), [assessmentMarksCsv.ts](./src/services/assessmentMarksCsv.ts) | [assessmentResults.test.ts](./tests/assessmentResults.test.ts#L140) |
+| Unofficial Transcript PDF | IMPLEMENTED | [studentAcademicController.ts — `downloadUnofficialTranscriptPdf`](./src/controllers/studentAcademicController.ts#L85), [studentTranscriptPdfService.ts](./src/services/studentTranscriptPdfService.ts) | [studentTranscriptPdf.test.ts](./tests/studentTranscriptPdf.test.ts#L80) |
+| Degree Audit | IMPLEMENTED | [academicAssessmentResultService.ts — `degreeAudit`](./src/services/academicAssessmentResultService.ts#L392) | [degreeAudit.test.ts](./tests/degreeAudit.test.ts#L72) |
+| Short Course Pages | IMPLEMENTED | [catalogPageService.ts — `publicShortCourses`, `publicShortCourse`, `publishedShortCourseSlugRedirect`](./src/services/catalogPageService.ts#L709), [academicPublishingRoutes.ts](./src/routes/academicPublishingRoutes.ts) | [publicCatalog.test.ts](./tests/publicCatalog.test.ts#L45) |
+| Apply Now link | IMPLEMENTED | [publicAdmissionApplyTarget.ts — `publicAdmissionApplyTarget`](./src/lib/publicAdmissionApplyTarget.ts#L26), [academicPublishingService.ts — `publicProgram`](./src/services/academicPublishingService.ts#L22), [catalogPageService.ts — `pagePreview`](./src/services/catalogPageService.ts#L559) | [publicCatalog.test.ts](./tests/publicCatalog.test.ts#L130) |
 
-1. **Degree & Convocation — PARTIAL:** Add the missing convocation event, session, invitation, attendance, and award ceremony workflow. Evidence: `src/services/examinationResultsService.ts` (`graduation`), `src/routes/examinationResultsRoutes.ts`.
-2. **Short Course Pages — PARTIAL:** Add public short-course catalog list/detail routes. Evidence: `src/services/catalogPageService.ts` (`validateTarget`, `pagePreview`), `src/routes/academicPublishingRoutes.ts`.
-3. **Apply Now Link — PARTIAL:** Generate a real admissions Apply Now target from the published catalog/intake offering instead of returning `applyTarget: null`. Evidence: `src/services/catalogPageService.ts` (`pagePreview`), `src/services/academicPublishingService.ts` (`publicProgram`).
+**Focused status counts:** IMPLEMENTED: 13 | PARTIAL: 0 | MISSING: 0 | Total: 13
+
+### Verification results
+
+- Full test suite: **83 passed, 0 failed**.
+- TypeScript build: **passed**.
+- Lint: **not clean**. The in-scope unused import/parameter and `prefer-const` findings were fixed. Two findings remain outside the 13-item scope: unused `_queryInterface` in `src/db/migrations/137-concurrency-foundation.ts` and explicit `any` in `src/services/operationsService.ts`.
+- Fresh isolated MySQL database: all registered migrations applied successfully. Rollbacks passed for migrations 330–343 and 345–349. Migration 344 (`academic-catalog-pages`) has no `down` function, so a migration-level rollback could not be run for it. The isolated database was removed after verification.
+
+### Remaining risks and required data/configuration
+
+- Before production migration 346, ensure every department is assigned to an active FACULTY academic unit. If any are unassigned, the migration intentionally leaves the department link nullable and reports the affected department IDs; resolve those records and rerun the migration.
+- Set `FRONTEND_URL` or `FRONTEND_ORIGIN` to the deployed public frontend origin. The local default is suitable only for development and would otherwise produce a non-production Apply Now URL.
+- Migration 344 has no rollback implementation; migrations with lossy `down` functions should only be rolled back against disposable/test data.
+
+### Original broader audit snapshot
+
+The original sections 1–8 recorded IMPLEMENTED: 90 | PARTIAL: 0 | MISSING: 0 | AT FAULT: 0 | Total: 90. Chunk 9 re-audited only the 13 items listed above; it did not revalidate the other 77 items.

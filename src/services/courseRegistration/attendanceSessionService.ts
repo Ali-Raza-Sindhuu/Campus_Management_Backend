@@ -2,8 +2,8 @@ import { Op, QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { claimJob, withTransaction } from '../../lib/concurrency.js';
 import { AcademicCalendarEvent } from '../../models/index.js';
-import { StudentAttendanceSession } from '../../models/studentRegistration.js';
-import { attendanceSummary as liveAttendanceSummary } from '../attendanceAssessmentService.js';
+import { StudentAttendanceSession } from '../../modules/academic/index.js';
+import { attendanceSummary as liveAttendanceSummary } from '../../modules/academic/index.js';
 
 const DAY_INDEX: Record<string, number> = {
   SUNDAY: 0,

@@ -1,7 +1,7 @@
 import { Op, QueryTypes, type WhereOptions } from 'sequelize';
 import { hrSequelize as sequelize } from '../../db/hrConnection.js';
 import { ALL_SCOPE_ROLES, canonicalHrRoleName } from '../../constants/hrPermissions.js';
-import { todayIso } from './dates.js';
+import { todayIso } from '../../modules/hr/people/services/dates.js';
 
 /**
  * Data scoping. ALL: every employee. UNIT: a dean sees the academic units they head and the departments inside them.

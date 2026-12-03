@@ -1,6 +1,6 @@
 import type { Request, Response } from 'express';
 import { Op } from 'sequelize';
-import { Notification } from '../models/admissionWorkflow.js';
+import { Notification } from '../modules/admissions/index.js';
 
 function ownerId(request: Request): number | null {
   return request.authenticatedUser?.id ?? request.admissionAccount?.userId ?? null;

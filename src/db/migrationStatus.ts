@@ -145,6 +145,11 @@ const migrationNames = [
   '342-academic-timetable-workflows',
   '343-grading-scheme-management',
   '344-academic-catalog-pages',
+  '345-curriculum-canonical-lifecycle',
+  '346-program-minimum-graduation-cgpa',
+  '347-clo-plo-mapping',
+  '348-assessment-result-accountability',
+  '349-convocation',
 ];
 
 try {

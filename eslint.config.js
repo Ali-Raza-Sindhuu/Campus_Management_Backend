@@ -15,7 +15,13 @@ export default tseslint.config(
   // implementation cannot safely be converted to `unknown` without changing its
   // public contracts.
   {
-    files: ["src/controllers/hr/**/*.ts", "src/services/hr/**/*.ts", "src/db/migrations/10*.ts"],
+    files: [
+      "src/controllers/hr/**/*.ts",
+      "src/services/hr/**/*.ts",
+      "src/modules/hr/**/controllers/**/*.ts",
+      "src/modules/hr/**/services/**/*.ts",
+      "src/db/migrations/10*.ts"
+    ],
     rules: {
       "@typescript-eslint/no-explicit-any": "off",
       "@typescript-eslint/no-unused-vars": ["error", { "argsIgnorePattern": "^_" }]

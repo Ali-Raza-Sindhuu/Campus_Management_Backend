@@ -3,8 +3,8 @@ import { sequelize } from '../db/connection.js';
 import { claimJob, withTransaction } from '../lib/concurrency.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../lib/errors.js';
 import { getStudentStatus } from './studentStatus.js';
-import { ensureAndLockFinanceAccount, postCharge, postCredit } from './finance/ledgerService.js';
-import { getFeeClearance } from './finance/clearanceService.js';
+import { ensureAndLockFinanceAccount, postCharge, postCredit } from '../modules/finance/ledger/services/ledgerService.js';
+import { getFeeClearance } from '../modules/finance/ledger/services/clearanceService.js';
 
 type Row = Record<string, any>;
 const tableFields: Record<string, string[]> = {

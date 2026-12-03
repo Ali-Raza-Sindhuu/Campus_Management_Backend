@@ -1,8 +1,8 @@
 import { Op } from 'sequelize';
 import { sequelize } from './connection.js';
-import { HrCandidate } from '../models/hr/recruitment.js';
-import { HrEligibilityRule } from '../models/hr/qualifications.js';
-import { todayIso } from '../services/hr/dates.js';
+import { HrCandidate } from '../modules/hr/recruitment/models/recruitment.js';
+import { HrEligibilityRule } from '../modules/hr/people/models/qualifications.js';
+import { todayIso } from '../modules/hr/people/services/dates.js';
 
 async function main(): Promise<void> {
   try {

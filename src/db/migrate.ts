@@ -112,6 +112,7 @@ import { up as createCanonicalCurriculumLifecycle } from './migrations/345-curri
 import { up as addProgramMinimumGraduationCgpa } from './migrations/346-program-minimum-graduation-cgpa.js';
 import { up as addCloPloMapping } from './migrations/347-clo-plo-mapping.js';
 import { up as addAssessmentResultAccountability } from './migrations/348-assessment-result-accountability.js';
+import { up as createConvocation } from './migrations/349-convocation.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -227,6 +228,7 @@ const migrations = [
   { name: '346-program-minimum-graduation-cgpa', run: addProgramMinimumGraduationCgpa },
   { name: '347-clo-plo-mapping', run: addCloPloMapping },
   { name: '348-assessment-result-accountability', run: addAssessmentResultAccountability },
+  { name: '349-convocation', run: createConvocation },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

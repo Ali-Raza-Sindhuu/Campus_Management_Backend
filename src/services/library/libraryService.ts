@@ -1,7 +1,7 @@
 import { QueryTypes, type Model, type ModelStatic, type Transaction } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { claimJob, updateWithVersion, withTransaction } from '../../lib/concurrency.js';
-import { postCharge } from '../finance/ledgerService.js';
+import { postCharge } from '../../modules/finance/ledger/services/ledgerService.js';
 import { getStudentStatus } from '../studentStatus.js';
 import { ConflictError, ForbiddenError, NotFoundError } from '../../lib/errors.js';
 import {

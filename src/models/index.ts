@@ -1,8 +1,9 @@
 import { DataTypes, Model } from 'sequelize';
 import { sequelize } from '../db/connection.js';
 import { parseJsonAttribute } from '../db/jsonAttribute.js';
-import { CURRICULUM_VERSION_STATUSES } from '../constants/curriculumLifecycle.js';
+import { CURRICULUM_VERSION_STATUSES } from '../modules/academic/curriculum/constants/curriculumLifecycle.js';
 import './studentSIS.js';
+export { ConvocationEvent, ConvocationRegistration } from '../modules/examination/convocation/models/convocation.js';
 
 export class Role extends Model { declare id: number; declare name: string; }
 Role.init({ id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, name: { type: DataTypes.STRING(30), allowNull: false, unique: true } }, { sequelize, tableName: 'roles' });
