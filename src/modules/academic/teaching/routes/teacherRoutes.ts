@@ -1,6 +1,6 @@
 import { Router } from 'express';
 import { teacherLogin, teacherLogout, teacherMe, teacherLoginLimit } from '../controllers/teacherController.js';
-import { changePassword, passwordChangeRateLimit } from '../../../../controllers/authController.js';
+import { changePassword, passwordChangeRateLimit } from '../../../auth/index.js';
 import { requireActiveEmployee, requireAuth, requireRoles } from '../../../../middlewares/auth.js';
 import { enforcePasswordChange } from '../../../../middlewares/enforcePasswordChange.js';
 const router = Router();

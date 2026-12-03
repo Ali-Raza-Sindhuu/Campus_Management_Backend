@@ -3,7 +3,7 @@ import { compare } from 'bcryptjs';
 import { z } from 'zod';
 import rateLimit from 'express-rate-limit';
 import { Role, TeachersUser, User } from '../../../../models/index.js';
-import { createSession, publicUser, removeSession } from '../../../../services/authService.js';
+import { createSession, publicUser, removeSession } from '../../../auth/index.js';
 import { authSessionCookieOptions } from '../../../../lib/authSessionCookieOptions.js';
 import { config } from '../../../../config/env.js';
 import { HrError } from '../../../hr/index.js';

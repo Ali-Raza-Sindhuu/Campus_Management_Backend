@@ -1,8 +1,8 @@
 import { Router } from 'express';
 import rateLimit from 'express-rate-limit';
 import { adminLogin, adminMe, admissionLogin, admissionMe, admissionRegister, changePassword, currentUser, logout, passwordChangeRateLimit, studentLogin, studentRegister, updateAdminMe, updateStudentProfile } from '../controllers/authController.js';
-import { requireAdmissionAuth, requireAuth, requireRoles } from '../middlewares/auth.js';
-import { ADMIN_ACCESS_ROLES } from '../constants/accessControl.js';
+import { requireAdmissionAuth, requireAuth, requireRoles } from '../../../../middlewares/auth.js';
+import { ADMIN_ACCESS_ROLES } from '../../../../constants/accessControl.js';
 
 const router = Router();
 const loginLimit = rateLimit({ windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: true, legacyHeaders: false });

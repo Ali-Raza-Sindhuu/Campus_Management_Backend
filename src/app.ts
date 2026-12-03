@@ -7,7 +7,7 @@ import cookieParser from 'cookie-parser';
 import multer from 'multer';
 import { config } from './config/env.js';
 import { isDatabaseReady } from './db/connection.js';
-import authRoutes from './routes/authRoutes.js';
+import authRoutes from './modules/auth/index.js';
 import academicRoutes from './modules/academic/index.js';
 import admissionsRoutes from './modules/admissions/index.js';
 import examinationRoutes from './modules/examination/index.js';

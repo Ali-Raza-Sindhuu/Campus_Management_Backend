@@ -1,4 +1,4 @@
-import { initializeAdmin } from '../controllers/authController.js';
+import { initializeAdmin } from '../modules/auth/index.js';
 import { config } from '../config/env.js';
 import { connectDatabase, disconnectDatabase } from './connection.js';
 import '../models/index.js';

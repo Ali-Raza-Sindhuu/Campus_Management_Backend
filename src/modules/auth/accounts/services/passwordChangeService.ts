@@ -1,9 +1,9 @@
 import { compare, hash } from 'bcryptjs';
-import { sequelize } from '../db/connection.js';
-import { AuthSession, User } from '../models/index.js';
-import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
-import { HrError } from './hr/hrErrors.js';
-import { audit } from './admission/auditLog.js';
+import { sequelize } from '../../../../db/connection.js';
+import { AuthSession, User } from '../../../../models/index.js';
+import { isValidPassword, passwordPolicyMessage } from '../../../../lib/passwordPolicy.js';
+import { HrError } from '../../../../services/hr/hrErrors.js';
+import { audit } from '../../../../services/admission/auditLog.js';
 import { createSession } from './authService.js';
 
 export async function changeUserPassword(userId: number, currentPassword: string, newPassword: string, minimumLength = 6): Promise<string> {

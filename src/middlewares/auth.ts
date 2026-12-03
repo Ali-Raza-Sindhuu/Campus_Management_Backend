@@ -1,5 +1,5 @@
 import type { NextFunction, Request, Response } from 'express';
-import { getAdmissionSessionAccountId, getSessionUserId, removeSession } from '../services/authService.js';
+import { getAdmissionSessionAccountId, getSessionUserId, removeSession } from '../modules/auth/index.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../db/connection.js';
 import { AdmissionAccount, Role, User } from '../models/index.js';

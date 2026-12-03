@@ -4,7 +4,7 @@ import { config, validateStartupConfig } from './config/env.js';
 import { connectDatabase, disconnectDatabase, markDatabaseReady } from './db/connection.js';
 import { connectHrDatabase, disconnectHrDatabase } from './db/hrConnection.js';
 import { runMigrations } from './db/migrate.js';
-import { initializeAdmin } from './controllers/authController.js';
+import { initializeAdmin } from './modules/auth/index.js';
 import { deliverPendingAdmissionEmails } from './modules/admissions/index.js';
 
 const server = http.createServer(app);

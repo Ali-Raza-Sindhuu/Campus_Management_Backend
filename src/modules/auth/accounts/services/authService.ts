@@ -1,9 +1,9 @@
 import { createHash, randomBytes } from 'node:crypto';
 import { compare, hash } from 'bcryptjs';
 import { Op, type Transaction } from 'sequelize';
-import { sequelize } from '../db/connection.js';
-import { AdmissionAccount, AdmissionAuthSession, AdministrationUser, AuthSession, Role, StudentProfile, StudentsUser, User } from '../models/index.js';
-import { isValidPassword, passwordPolicyMessage } from '../lib/passwordPolicy.js';
+import { sequelize } from '../../../../db/connection.js';
+import { AdmissionAccount, AdmissionAuthSession, AdministrationUser, AuthSession, Role, StudentProfile, StudentsUser, User } from '../../../../models/index.js';
+import { isValidPassword, passwordPolicyMessage } from '../../../../lib/passwordPolicy.js';
 
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const sessionId = (token: string) => createHash('sha256').update(token).digest('hex');

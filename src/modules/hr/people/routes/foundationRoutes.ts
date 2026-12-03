@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { requireAuth } from '../../../../middlewares/auth.js';
 import { enforcePasswordChange } from '../../../../middlewares/enforcePasswordChange.js';
 import { staffLogin, staffMe, staffChangePassword, staffLogout, staffLoginRateLimit } from '../../access/controllers/staffAuthController.js';
-import { passwordChangeRateLimit } from '../../../../controllers/authController.js';
+import { passwordChangeRateLimit } from '../../../auth/accounts/controllers/authController.js';
 import { requirePermission } from '../../../../middlewares/hrPermissions.js';
 import {
   getSettings, patchSettings,
