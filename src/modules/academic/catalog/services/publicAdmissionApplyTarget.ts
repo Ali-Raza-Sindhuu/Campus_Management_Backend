@@ -27,14 +27,30 @@ export async function publicAdmissionApplyTarget(programId: number): Promise<{
   applyTarget: { url: string; programId: number; offeringId: number; intakeId: number } | null;
   applyDisabledReason: ApplyDisabledReason | null;
 }> {
+  const seats = `COALESCE((
+    SELECT SUM(pas.available_seats)
+    FROM program_admission_sessions pas
+    WHERE pas.program_id = apo.program_id
+      AND pas.admission_session_id = COALESCE(
+        apo.admission_session_id,
+        (SELECT MIN(cycle.id) FROM admission_sessions cycle
+         WHERE cycle.intake_semester_id = apo.intake_semester_id
+         HAVING COUNT(*) = 1)
+      )
+  ), 0)`;
   const offerings = await sequelize.query<OfferingRow>(
-    `SELECT id, intake_semester_id AS intakeSemesterId, status, seats,
-            (application_open_date <= CURRENT_DATE()) AS windowStarted,
-            (application_close_date >= CURRENT_DATE()) AS windowNotClosed,
-            (seats > 0) AS hasSeats
-     FROM academic_program_offerings
-     WHERE program_id=:programId AND status IN ('PUBLISHED', 'CLOSED')
-     ORDER BY application_close_date ASC, id ASC`,
+    `SELECT id, intake_semester_id AS intakeSemesterId, status, ${seats} AS seats,
+            (COALESCE(cycle.application_open_at, apo.application_open_date) <= CURRENT_TIMESTAMP()) AS windowStarted,
+            (COALESCE(cycle.late_close_at, cycle.application_close_at, apo.application_close_date) >= CURRENT_DATE()) AS windowNotClosed,
+            (${seats} > 0) AS hasSeats
+     FROM academic_program_offerings apo
+     LEFT JOIN admission_sessions cycle
+       ON cycle.id = COALESCE(apo.admission_session_id,
+         (SELECT MIN(cycle_lookup.id) FROM admission_sessions cycle_lookup
+          WHERE cycle_lookup.intake_semester_id = apo.intake_semester_id
+          HAVING COUNT(*) = 1))
+     WHERE apo.program_id = :programId AND apo.status IN ('PUBLISHED', 'CLOSED')
+     ORDER BY apo.application_close_date ASC, apo.id ASC`,
     { replacements: { programId }, type: QueryTypes.SELECT }
   );
 

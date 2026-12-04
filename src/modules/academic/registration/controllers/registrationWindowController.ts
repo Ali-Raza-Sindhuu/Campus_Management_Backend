@@ -38,7 +38,8 @@ export async function listWindows(request: Request, response: Response): Promise
   }).strict().safeParse(request.query);
   if (!parsed.success) return fail(response, 'Invalid registration-window filters', parsed.error.issues);
   try {
-    ok(response, 'Registration windows retrieved', await listRegistrationWindows(parsed.data));
+    const result = await listRegistrationWindows(parsed.data);
+    ok(response, 'Registration windows retrieved', result.data, { meta: result.meta });
   } catch (error) {
     handleError(response, error);
   }

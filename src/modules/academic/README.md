@@ -13,8 +13,8 @@ The public entry point is `index.ts`. It exports the module router and the domai
 | Calendar | `calendar/` | `GET /public/academic-calendar-events`; `GET /admin/calendar-events`; `GET /admin/academic/academic-years`; `GET /admin/academic/terms/:id/calendar` |
 | Teaching | `teaching/` | `GET /admin/academic/offerings`; `POST /admin/academic/offerings`; `GET /admin/academic/sections`; `GET /teacher/timetable` |
 | Registration | `registration/` | `POST /student/registrations`; `POST /student/academic/add-drop`; `GET /admin/academic/registration-windows` |
-| Assessment | `assessment/` | `POST /admin/academic/sections/:sectionId/results/compute`; `POST /admin/academic/results/:resultId/transition`; `GET /academic/students/:studentId/degree-audit`; `PUT /teacher/assessment/components/:componentId/marks` |
-| Catalog | `catalog/` | `GET /public/programs`; `GET /public/short-courses`; `GET /admin/academic/catalog-pages` |
+| Assessment | `assessment/` | `GET /admin/academic/result-approval-queue`; `GET /admin/academic/students/search`; `GET /admin/academic/sections/:sectionId/results`; `POST /admin/academic/sections/:sectionId/results/compute`; `POST /admin/academic/results/:resultId/transition`; `GET /academic/students/:studentId/transcript`; `GET /academic/students/:studentId/degree-audit`; `POST /teacher/academic/assessment-components/:componentId/marks` |
+| Catalog | `catalog/` | `GET /public/programs`; `GET /public/short-courses`; `GET /admin/academic/program-offerings`; `POST /admin/academic/program-offerings/:id/transition`; `GET /admin/academic/catalog-pages` |
 | Dashboard | `dashboard/` | `GET /admin/academic/dashboard` |
 
 Feature code is organized into `controllers/`, `services/`, `routes/`, `models/`, `constants/`, and `tests/` where applicable. Existing validators remain with their current files.

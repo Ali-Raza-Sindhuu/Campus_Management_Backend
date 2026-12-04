@@ -9,10 +9,24 @@ import { audit } from '../../../../services/admission/auditLog.js';
 import { validateTemplate, renderStudentNumber, type StudentIdContext } from '../../student-identity/services/studentIdTemplate.js';
 
 const router = Router();
-// Keep the configuration router from turning unrelated unknown/public paths into
-// authentication failures. Every configuration endpoint is under /admin/.
+const adminConfigPathPrefixes = [
+  '/admin/admissions/settings',
+  '/admin/admissions/offerings',
+  '/admin/exchange-rates',
+  '/admin/fee-heads',
+  '/admin/fee-sponsors',
+  '/admin/fee-structure-items',
+  '/admin/fee-structures',
+  '/admin/installment-plans',
+  '/admin/refund-policies',
+  '/admin/scholarship-schemes',
+  '/admin/student-id-formats',
+] as const;
 router.use((request, response, next) => {
-  if (!request.path.startsWith('/admin/')) { next(); return; }
+  const isAdminConfigPath = adminConfigPathPrefixes.some((prefix) => (
+    request.path === prefix || request.path.startsWith(`${prefix}/`)
+  ));
+  if (!isAdminConfigPath) { next(); return; }
   requireAuth(request, response, () => requireRoles('SUPER_ADMIN', 'ADMIN')(request, response, next));
 });
 const idSchema = z.string().regex(/^\d+$/).transform(Number).refine((value) => Number.isSafeInteger(value) && value > 0);

@@ -8,7 +8,7 @@ import { publicAdmissionApplyTarget } from './publicAdmissionApplyTarget.js';
 type Row = Record<string, any>;
 const problem = (message: string, status = 400, errors: unknown[] = []): Error & { status: number; errors: unknown[] } => Object.assign(new Error(message), { status, errors });
 const read = async <T extends Row>(sql: string, replacements: Record<string, unknown> = {}, transaction?: Transaction): Promise<T[]> => sequelize.query<T>(sql, { replacements, type: QueryTypes.SELECT, transaction });
-const nowClose = async (transaction?: Transaction): Promise<void> => { await sequelize.query("UPDATE academic_program_offerings SET status = 'CLOSED', updated_at = NOW() WHERE status = 'PUBLISHED' AND (application_close_date < CURRENT_DATE() OR seats = 0)", { type: QueryTypes.UPDATE, transaction }); };
+const nowClose = async (transaction?: Transaction): Promise<void> => { await sequelize.query(`UPDATE academic_program_offerings SET status = 'CLOSED', updated_at = NOW() WHERE status = 'PUBLISHED' AND (application_close_date < CURRENT_DATE() OR COALESCE((SELECT SUM(pas.available_seats) FROM program_admission_sessions pas WHERE pas.program_id = academic_program_offerings.program_id AND pas.admission_session_id = COALESCE(academic_program_offerings.admission_session_id, (SELECT MIN(cycle.id) FROM admission_sessions cycle WHERE cycle.intake_semester_id = academic_program_offerings.intake_semester_id HAVING COUNT(*) = 1))),0) = 0)`, { type: QueryTypes.UPDATE, transaction }); };
 
 export async function listOfferings(filters: { status?: string; programId?: number; intakeSemesterId?: number }): Promise<Row[]> { await nowClose(); return read<Row>('SELECT * FROM academic_program_offerings WHERE (:status IS NULL OR status = :status) AND (:programId IS NULL OR program_id = :programId) AND (:intakeSemesterId IS NULL OR intake_semester_id = :intakeSemesterId) ORDER BY id DESC', { status: filters.status ?? null, programId: filters.programId ?? null, intakeSemesterId: filters.intakeSemesterId ?? null }); }
 export async function getOffering(id: number): Promise<Row> { await nowClose(); const row = (await read<Row>('SELECT * FROM academic_program_offerings WHERE id = :id', { id }))[0]; if (!row) throw problem('Program offering not found', 404); return row; }
@@ -141,10 +141,15 @@ export async function publicProgramIdRedirect(programId: number): Promise<{ redi
   return row ? { redirectTo: String(row.slug) } : null;
 }
 
-export async function publicProgramLeadContext(programId: number, intakeId: number): Promise<{ programName: string; intakeName: string }> {
+export async function publicProgramLeadContext(programId: number, intakeId: number): Promise<{ programName: string; intakeName: string; cycleId: number | null }> {
   await nowClose();
   const row = (await read<Row>(
-    `SELECT p.name AS programName, s.name AS intakeName
+    `SELECT p.name AS programName, s.name AS intakeName,
+            (SELECT admission_session_id
+               FROM academic_program_offerings apo_cycle
+              WHERE apo_cycle.program_id = p.id
+                AND apo_cycle.intake_semester_id = :intakeId
+              LIMIT 1) AS cycleId
      FROM academic_catalog_pages cp
      JOIN programs p ON p.id = cp.target_id
      JOIN academic_program_offerings apo ON apo.program_id = p.id
@@ -156,5 +161,5 @@ export async function publicProgramLeadContext(programId: number, intakeId: numb
     { programId, intakeId },
   ))[0];
   if (!row) throw problem('Published program intake not found', 404);
-  return { programName: String(row.programName), intakeName: String(row.intakeName) };
+  return { programName: String(row.programName), intakeName: String(row.intakeName), cycleId: row.cycleId == null ? null : Number(row.cycleId) };
 }

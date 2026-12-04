@@ -588,7 +588,15 @@ export async function pagePreview(id: number): Promise<Record<string, unknown>> 
   const intakes = await sequelize.query<QueryRow>(
     `SELECT s.name AS intakeLabel, apo.mode, apo.application_close_date AS applicationCloseDate,
             apo.fee_amount AS feeAmount, apo.eligibility_text AS eligibilityText,
-            (apo.seats > 0 AND apo.application_close_date >= CURRENT_DATE()) AS hasSeats
+            (COALESCE((SELECT SUM(pas.available_seats)
+              FROM program_admission_sessions pas
+              WHERE pas.program_id = apo.program_id
+                AND pas.admission_session_id = COALESCE(
+                  apo.admission_session_id,
+                  (SELECT MIN(cycle.id) FROM admission_sessions cycle
+                   WHERE cycle.intake_semester_id = apo.intake_semester_id
+                   HAVING COUNT(*) = 1)
+                )), 0) > 0 AND apo.application_close_date >= CURRENT_DATE()) AS hasSeats
      FROM academic_program_offerings apo
      JOIN semesters s ON s.id = apo.intake_semester_id
      WHERE apo.program_id = :programId AND apo.status = 'PUBLISHED'

@@ -19,7 +19,20 @@ export async function dashboard(): Promise<Row> {
     many<Row>(`SELECT DATE(r.registered_at) registration_date, COUNT(*) registrations FROM student_course_registrations r WHERE r.semester_id=${current} AND r.status IN ('REGISTERED','COMPLETED','FAILED') GROUP BY DATE(r.registered_at) ORDER BY registration_date`),
     many<Row>(`SELECT d.name department, COALESCE(SUM(sec.enrolled_count),0) enrolled, COALESCE(SUM(sec.capacity),0) capacity, COALESCE(ROUND(100*SUM(sec.enrolled_count)/NULLIF(SUM(sec.capacity),0),2),0) utilization_percent FROM course_offering_sections sec JOIN course_offerings o ON o.id=sec.offering_id JOIN courses c ON c.id=o.course_id LEFT JOIN departments d ON d.id=c.department_id WHERE o.semester_id=${current} AND sec.status <> 'CANCELLED' GROUP BY d.id,d.name ORDER BY utilization_percent DESC`),
     many<Row>(`SELECT letter_grade, COUNT(*) grade_count FROM academic_result_records WHERE status='PUBLISHED' AND semester_id=(SELECT semester_id FROM academic_result_records WHERE status='PUBLISHED' ORDER BY published_at DESC LIMIT 1) GROUP BY letter_grade ORDER BY letter_grade`),
-    many<Row>(`SELECT p.name program, s.name intake_term, COALESCE(apo.seats,0) intake_seats, COUNT(a.id) applications FROM academic_program_offerings apo JOIN programs p ON p.id=apo.program_id JOIN semesters s ON s.id=apo.intake_semester_id LEFT JOIN program_admission_sessions pas ON pas.program_id=p.id AND pas.admission_session_id IN (SELECT id FROM admission_sessions WHERE intake_semester_id=apo.intake_semester_id) LEFT JOIN admission_applications a ON a.program_admission_session_id=pas.id GROUP BY apo.id,p.name,s.name,apo.seats ORDER BY s.start_date DESC`),
+    many<Row>(`SELECT p.name program, s.name intake_term,
+      COALESCE((SELECT SUM(seat_row.available_seats)
+        FROM program_admission_sessions seat_row
+        WHERE seat_row.program_id=apo.program_id
+          AND seat_row.admission_session_id=COALESCE(apo.admission_session_id,
+            (SELECT MIN(cycle.id) FROM admission_sessions cycle
+             WHERE cycle.intake_semester_id=apo.intake_semester_id HAVING COUNT(*)=1))),0) intake_seats,
+      COUNT(a.id) applications FROM academic_program_offerings apo
+      JOIN programs p ON p.id=apo.program_id JOIN semesters s ON s.id=apo.intake_semester_id
+      LEFT JOIN program_admission_sessions pas ON pas.program_id=p.id AND pas.admission_session_id=COALESCE(apo.admission_session_id,
+        (SELECT MIN(cycle.id) FROM admission_sessions cycle
+         WHERE cycle.intake_semester_id=apo.intake_semester_id HAVING COUNT(*)=1))
+      LEFT JOIN admission_applications a ON a.program_admission_session_id=pas.id
+      GROUP BY apo.id,p.name,s.name,apo.seats ORDER BY s.start_date DESC`),
     one<Row>(`SELECT (SELECT COUNT(*) FROM academic_add_drop_requests WHERE status IN ('PENDING_ADVISOR','ADVISOR_APPROVED','APPROVED')) add_drop_pending, (SELECT COUNT(*) FROM academic_advisor_approvals WHERE status='PENDING') advisor_pending, (SELECT COUNT(*) FROM academic_result_records WHERE status='SUBMITTED') results_pending, (SELECT COUNT(*) FROM academic_program_offerings WHERE status IN ('ACADEMIC_REVIEW','MARKETING_REVIEW')) publishing_pending`),
     many<Row>(`SELECT title, event_type, starts_at, ends_at FROM academic_calendar_events WHERE semester_id=${current} AND starts_at >= NOW() ORDER BY starts_at LIMIT 20`),
     Promise.all([

@@ -5,8 +5,65 @@ import { AdmissionApplication } from '../../../../models/index.js';
 export class DirectAdmissionDecision extends Model { declare id: number; declare applicationId: number; declare decision: string; declare remarks: string | null; declare decidedBy: number | null; declare decidedAt: Date; }
 DirectAdmissionDecision.init({ id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, applicationId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, field: 'application_id' }, decision: { type: DataTypes.ENUM('APPROVED', 'REJECTED'), allowNull: false }, remarks: { type: DataTypes.TEXT, allowNull: true }, decidedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'decided_by' }, decidedAt: { type: DataTypes.DATE, allowNull: false, field: 'decided_at' } }, { sequelize, tableName: 'direct_admission_decisions', underscored: true, timestamps: false });
 
-export class AdmissionOffer extends Model { declare id: number; declare applicationId: number; declare status: string; declare expiresAt: Date; declare issuedAt: Date; declare respondedAt: Date | null; }
-AdmissionOffer.init({ id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, applicationId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, field: 'application_id' }, decisionSource: { type: DataTypes.ENUM('DIRECT_DECISION'), allowNull: false, defaultValue: 'DIRECT_DECISION', field: 'decision_source' }, status: { type: DataTypes.ENUM('ISSUED', 'ACCEPTED', 'DECLINED', 'EXPIRED', 'WITHDRAWN'), allowNull: false, defaultValue: 'ISSUED' }, expiresAt: { type: DataTypes.DATE, allowNull: false, field: 'expires_at' }, issuedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'issued_by' }, issuedAt: { type: DataTypes.DATE, allowNull: false, field: 'issued_at' }, respondedAt: { type: DataTypes.DATE, allowNull: true, field: 'responded_at' } }, { sequelize, tableName: 'admission_offers', underscored: true });
+export class AdmissionOffer extends Model {
+  declare id: number;
+  declare applicationId: number;
+  declare offerNumber: string | null;
+  declare decisionSource: string;
+  declare status: string;
+  declare expiresAt: Date;
+  declare validUntil: Date | null;
+  declare programAdmissionSessionId: number | null;
+  declare meritListEntryId: number | null;
+  declare quotaCode: string | null;
+  declare seatConfirmationFeeChallanId: number | null;
+  declare acceptedAt: Date | null;
+  declare declinedReason: string | null;
+  declare issuedBy: number | null;
+  declare issuedAt: Date;
+  declare respondedAt: Date | null;
+}
+AdmissionOffer.init({
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+  applicationId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, field: 'application_id' },
+  offerNumber: { type: DataTypes.STRING(60), allowNull: true, field: 'offer_number' },
+  decisionSource: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'DIRECT_DECISION', field: 'decision_source' },
+  status: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'ISSUED' },
+  expiresAt: { type: DataTypes.DATE, allowNull: false, field: 'expires_at' },
+  validUntil: { type: DataTypes.DATE, allowNull: true, field: 'valid_until' },
+  programAdmissionSessionId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'program_admission_session_id' },
+  meritListEntryId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'merit_list_entry_id' },
+  quotaCode: { type: DataTypes.STRING(40), allowNull: true, field: 'quota_code' },
+  seatConfirmationFeeChallanId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'seat_confirmation_fee_challan_id' },
+  acceptedAt: { type: DataTypes.DATE, allowNull: true, field: 'accepted_at' },
+  declinedReason: { type: DataTypes.TEXT, allowNull: true, field: 'declined_reason' },
+  issuedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'issued_by' },
+  issuedAt: { type: DataTypes.DATE, allowNull: false, field: 'issued_at' },
+  respondedAt: { type: DataTypes.DATE, allowNull: true, field: 'responded_at' },
+}, { sequelize, tableName: 'admission_offers', underscored: true });
+
+export class AdmissionOfferLetterVersion extends Model {
+  declare id: number;
+  declare offerId: number;
+  declare version: number;
+  declare letterNumber: string;
+  declare templateVersion: string;
+  declare letterData: Record<string, unknown>;
+  declare bodyHtml: string;
+  declare createdBy: number | null;
+  declare createdAt: Date;
+}
+AdmissionOfferLetterVersion.init({
+  id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
+  offerId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, field: 'offer_id' },
+  version: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false },
+  letterNumber: { type: DataTypes.STRING(80), allowNull: false, field: 'letter_number' },
+  templateVersion: { type: DataTypes.STRING(40), allowNull: false, field: 'template_version' },
+  letterData: { type: DataTypes.JSON, allowNull: false, field: 'letter_data' },
+  bodyHtml: { type: DataTypes.TEXT('long'), allowNull: false, field: 'body_html' },
+  createdBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'created_by' },
+  createdAt: { type: DataTypes.DATE, allowNull: false, field: 'created_at' },
+}, { sequelize, tableName: 'admission_offer_letter_versions', underscored: true, updatedAt: false });
 
 export class AdmissionOfferHistory extends Model {}
 AdmissionOfferHistory.init({ id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true }, offerId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, field: 'offer_id' }, previousStatus: { type: DataTypes.STRING(30), allowNull: true, field: 'previous_status' }, newStatus: { type: DataTypes.STRING(30), allowNull: false, field: 'new_status' }, changedBy: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'changed_by' }, changedAt: { type: DataTypes.DATE, allowNull: false, field: 'changed_at' }, remarks: { type: DataTypes.TEXT, allowNull: true } }, { sequelize, tableName: 'admission_offer_history', underscored: true, timestamps: false });
@@ -69,6 +126,8 @@ AdmissionApplication.hasMany(DirectAdmissionDecision, { foreignKey: 'application
 DirectAdmissionDecision.belongsTo(AdmissionApplication, { foreignKey: 'applicationId', as: 'application' });
 AdmissionApplication.hasMany(AdmissionOffer, { foreignKey: 'applicationId', as: 'offers' });
 AdmissionOffer.belongsTo(AdmissionApplication, { foreignKey: 'applicationId', as: 'application' });
+AdmissionOffer.hasMany(AdmissionOfferLetterVersion, { foreignKey: 'offerId', as: 'letterVersions' });
+AdmissionOfferLetterVersion.belongsTo(AdmissionOffer, { foreignKey: 'offerId', as: 'offer' });
 AdmissionOffer.hasMany(AdmissionOfferHistory, { foreignKey: 'offerId', as: 'history' });
 AdmissionOfferHistory.belongsTo(AdmissionOffer, { foreignKey: 'offerId', as: 'offer' });
 AdmissionApplication.hasOne(AdmissionEnrollment, { foreignKey: 'applicationId', as: 'enrollment' });

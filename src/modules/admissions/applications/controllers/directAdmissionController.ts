@@ -18,6 +18,8 @@ import { config } from '../../../../config/env.js';
 import { queueAdmissionEmail } from '../../notifications/services/admissionEmailService.js';
 import { StudentActivationToken } from '../../../../models/studentSIS.js';
 import { getStudentActivationSummary } from '../../student-records/services/activationSummary.js';
+import { latestApplicationEligibility } from '../services/admissionEligibilityService.js';
+import { createOfferLetterVersion, nextOfferNumber } from '../services/admissionOfferService.js';
 
 const idParam = (request: Request, key: string): number => Number(request.params[key]);
 const actorId = (request: Request): number | null => request.authenticatedUser?.id ?? null;
@@ -28,28 +30,28 @@ async function readiness(applicationId: number, transaction?: Transaction) {
   const application = await AdmissionApplication.findByPk(applicationId, { include: [{ model: ProgramAdmissionSession, as: 'programAdmissionSession' }, { model: AcademicRecord, as: 'academicRecords' }, { model: ApplicationDocument, as: 'documents' }], transaction });
   if (!application) return null;
   const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
-  const records = application.get('academicRecords') as AcademicRecord[];
   const documents = application.get('documents') as ApplicationDocument[];
+  const eligibilityEvaluation = await latestApplicationEligibility(applicationId, transaction);
+  const evaluationResult = eligibilityEvaluation?.snapshot as { result?: { rules?: Array<{ passed: boolean; message: string }> } } | undefined;
   const result = evaluateDirectAdmissionReadiness({
     applicationStatus: application.applicationStatus,
     paymentStatus: application.paymentStatus,
     paymentTiming: offering.paymentTiming,
     offeringAvailable: offering.isAvailable,
-    minimumPercentage: offering.minimumPercentage == null ? null : Number(offering.minimumPercentage),
-    requiredQualifications: offering.requiredQualifications ?? [],
-    academicRecords: records.map((record) => ({ qualificationLevel: String(record.get('qualificationLevel')), obtainedMarks: Number(record.get('obtainedMarks')), totalMarks: Number(record.get('totalMarks')) })),
+    eligibilityPassed: eligibilityEvaluation?.outcome === 'PASS',
+    eligibilityMessages: evaluationResult?.result?.rules?.filter((rule) => !rule.passed).map((rule) => rule.message) ?? [],
     requiredDocuments: (offering.requiredDocuments ?? []).map((item) => ({ documentType: item.documentType, required: item.required, verificationStatus: documents.find((document) => document.documentType === item.documentType)?.verificationStatus ?? 'MISSING' })),
   });
-  return { application, offering, result };
+  return { application, offering, result, eligibilityEvaluation };
 }
 
 export async function ensureEnrollmentRequestAfterPayment(applicationId: number, actor: number | null, transaction: Transaction): Promise<AdmissionEnrollment | null> {
   const payment = await enrollmentPaymentStatus(applicationId, true, transaction);
   if (!payment.satisfied) return null;
-  const offer = await AdmissionOffer.findOne({ where: { applicationId, status: 'ACCEPTED' }, transaction, lock: transaction.LOCK.UPDATE });
+  const offer = await AdmissionOffer.findOne({ where: { applicationId, status: { [Op.in]: ['ACCEPTED', 'CONFIRMED'] } }, transaction, lock: transaction.LOCK.UPDATE });
   if (!offer) return null;
   const decision = await DirectAdmissionDecision.findOne({ where: { applicationId }, order: [['decidedAt', 'DESC']], transaction });
-  if (decision?.decision !== 'APPROVED') return null;
+  if (offer.decisionSource === 'DIRECT_DECISION' && decision?.decision !== 'APPROVED') return null;
   const [enrollment] = await AdmissionEnrollment.findOrCreate({ where: { applicationId }, defaults: { applicationId, offerId: offer.id, status: 'PENDING_APPROVAL' }, transaction, lock: transaction.LOCK.UPDATE });
   await StudentAccountProvisioningHistory.findOrCreate({
     where: { enrollmentId: enrollment.id, event: 'PAYMENT_GATE_SATISFIED' },
@@ -97,19 +99,31 @@ export async function issueDirectAdmissionOffer(request: Request, response: Resp
     if (!result.ready) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Application is not currently ready for an offer', errors: result.blockers }); return; }
     const decision = await DirectAdmissionDecision.findOne({ where: { applicationId: application.id }, order: [['decidedAt', 'DESC']], transaction, lock: transaction.LOCK.UPDATE });
     if (decision?.decision !== 'APPROVED') { await transaction.rollback(); response.status(409).json({ success: false, message: 'An approved direct admission decision is required before issuing an offer', errors: [] }); return; }
-    const active = await AdmissionOffer.findOne({ where: { applicationId: application.id, status: { [Op.in]: ['ISSUED', 'ACCEPTED'] } }, transaction, lock: transaction.LOCK.UPDATE });
+    const active = await AdmissionOffer.findOne({ where: { applicationId: application.id, status: { [Op.in]: ['ISSUED', 'ACCEPTED_PENDING_FEE', 'CONFIRMED', 'ACCEPTED'] } }, transaction, lock: transaction.LOCK.UPDATE });
     if (active) { await transaction.rollback(); response.status(409).json({ success: false, message: 'An active offer already exists', errors: [] }); return; }
     const now = new Date();
     const settings = await AdmissionSettings.findByPk(1, { transaction });
     const expiresAt = input.data.expiresAt ? new Date(input.data.expiresAt) : new Date(now.getTime() + Number(settings?.defaultOfferValidityDays ?? 7) * 86_400_000);
-    const offer = await AdmissionOffer.create({ applicationId: application.id, decisionSource: 'DIRECT_DECISION', status: 'ISSUED', expiresAt, issuedBy: actorId(request), issuedAt: now }, { transaction });
+    const offer = await AdmissionOffer.create({
+      applicationId: application.id,
+      offerNumber: await nextOfferNumber(application.admissionSessionId, transaction),
+      decisionSource: 'DIRECT_DECISION',
+      status: 'ISSUED',
+      expiresAt,
+      validUntil: expiresAt,
+      programAdmissionSessionId: application.programAdmissionSessionId,
+      quotaCode: application.admissionCategory || 'OPEN_MERIT',
+      issuedBy: actorId(request),
+      issuedAt: now,
+    }, { transaction });
     const previousStatus = application.applicationStatus;
-    await application.update({ applicationStatus: 'OFFERED', updatedBy: actorId(request) }, { transaction });
+    await application.update({ applicationStatus: 'OFFERED', offerStage: 'OFFERED', offerId: offer.id, updatedBy: actorId(request) }, { transaction });
     await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus, newStatus: 'OFFERED', changedBy: actorId(request), remarks: 'Admission offer issued' }, { transaction });
     const flow = await beforeOfferIssue({ applicationId: application.id, offerId: offer.id, expiresAt, actorId: actorId(request), transaction });
-    await offer.update({ expiresAt: flow.expiresAt }, { transaction });
+    await offer.update({ expiresAt: flow.expiresAt, validUntil: flow.expiresAt }, { transaction });
     await AdmissionOfferHistory.create({ offerId: offer.id, previousStatus: null, newStatus: 'ISSUED', changedBy: actorId(request), changedAt: now, remarks: null }, { transaction });
     await notifyApplication(application, `offer-issued:${offer.id}`, 'OFFER_CREATED', 'Admission offer issued', `Respond to your offer by ${new Date(offer.expiresAt).toLocaleDateString()}.`, transaction);
+    await createOfferLetterVersion(offer.id, actorId(request), transaction);
     await transaction.commit();
     response.status(201).json({ success: true, message: 'Admission offer issued', data: { offer, conditions: flow.conditions } });
   } catch (error) { await transaction.rollback(); if (error instanceof GateError) { response.status(error.status).json({ success: false, message: error.message, errors: error.blockers }); return; } if (error instanceof SeatUnavailableError) { response.status(409).json({ success: false, message: error.message, errors: [{ waitlistEnabled: error.waitlistEnabled, quotaCode: error.quotaCode }] }); return; } throw error; }
@@ -134,7 +148,7 @@ export async function respondToOffer(request: Request, response: Response): Prom
     if (offer.expiresAt <= now) {
       await offer.update({ status: 'EXPIRED', respondedAt: now }, { transaction });
       await AdmissionOfferHistory.create({ offerId: offer.id, previousStatus: 'ISSUED', newStatus: 'EXPIRED', changedAt: now, remarks: 'Expired before applicant response' }, { transaction });
-      await onOfferClosed({ applicationId: offer.applicationId, reason: 'EXPIRED', transaction });
+      await onOfferClosed({ applicationId: offer.applicationId, reason: 'EXPIRED', transaction, offerId: offer.id, actorId: actorId(request) });
       await transaction.commit();
       response.status(409).json({ success: false, message: 'This offer has expired', errors: [] });
       return;
@@ -146,11 +160,14 @@ export async function respondToOffer(request: Request, response: Response): Prom
     if (application) await notifyApplication(application, `offer-response:${offer.id}:${status}`, `OFFER_${status}`, `Admission offer ${status.toLowerCase()}`, `Your admission offer was ${status.toLowerCase()}.`, transaction);
     if (application && status === 'ACCEPTED') {
       const previousStatus = application.applicationStatus;
-      await application.update({ applicationStatus: 'ACCEPTED' }, { transaction });
+      await application.update({ applicationStatus: 'ACCEPTED', offerStage: 'CONFIRMED', offerId: offer.id }, { transaction });
       await AdmissionStatusHistory.create({ applicationId: application.id, previousStatus, newStatus: 'ACCEPTED', remarks: 'Applicant accepted direct-admission offer', changedBy: null }, { transaction });
       await onOfferAccepted({ applicationId: application.id, actorId: null, transaction });
     }
-    if (application && status === 'DECLINED') await onOfferClosed({ applicationId: application.id, reason: 'DECLINED', transaction });
+    if (application && status === 'DECLINED') {
+      await application.update({ offerStage: 'DECLINED', offerId: offer.id }, { transaction });
+      await onOfferClosed({ applicationId: application.id, reason: 'DECLINED', transaction, offerId: offer.id, actorId: actorId(request) });
+    }
     await transaction.commit();
     response.json({ success: true, message: `Offer ${status.toLowerCase()}`, data: offer });
   } catch (error) { await transaction.rollback(); throw error; }
@@ -167,11 +184,13 @@ export async function withdrawOffer(request: Request, response: Response): Promi
   try {
     const offer = await AdmissionOffer.findByPk(idParam(request, 'offerId'), { transaction, lock: transaction.LOCK.UPDATE });
     if (!offer) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Offer not found', errors: [] }); return; }
-    if (!['ISSUED', 'ACCEPTED'].includes(offer.status)) { await transaction.rollback(); response.status(409).json({ success: false, message: 'This offer cannot be withdrawn', errors: [] }); return; }
+    if (!['ISSUED', 'ACCEPTED_PENDING_FEE', 'CONFIRMED', 'ACCEPTED'].includes(offer.status)) { await transaction.rollback(); response.status(409).json({ success: false, message: 'This offer cannot be withdrawn', errors: [] }); return; }
     const previousStatus = offer.status; const now = new Date();
     await offer.update({ status: 'WITHDRAWN' }, { transaction });
     await AdmissionOfferHistory.create({ offerId: offer.id, previousStatus, newStatus: 'WITHDRAWN', changedBy: actorId(request), changedAt: now, remarks: reason.data }, { transaction });
-    await onOfferClosed({ applicationId: offer.applicationId, reason: 'WITHDRAWN', transaction });
+    const application = await AdmissionApplication.findByPk(offer.applicationId, { transaction, lock: transaction.LOCK.UPDATE });
+    if (application) await application.update({ offerStage: 'WITHDRAWN', offerId: offer.id }, { transaction });
+    await onOfferClosed({ applicationId: offer.applicationId, reason: 'WITHDRAWN', transaction, offerId: offer.id, actorId: actorId(request) });
     await transaction.commit();
     response.json({ success: true, message: 'Offer withdrawn', data: offer });
   } catch (error) { await transaction.rollback(); throw error; }
@@ -180,7 +199,7 @@ export async function withdrawOffer(request: Request, response: Response): Promi
 export async function createEnrollmentRequest(request: Request, response: Response): Promise<void> {
   const transaction = await sequelize.transaction();
   try {
-    const offer = await AdmissionOffer.findOne({ where: { id: idParam(request, 'offerId'), status: 'ACCEPTED' }, include: [{ model: AdmissionApplication, as: 'application', where: { admissionAccountId: request.admissionAccount?.id } }], transaction, lock: transaction.LOCK.UPDATE });
+    const offer = await AdmissionOffer.findOne({ where: { id: idParam(request, 'offerId'), status: { [Op.in]: ['ACCEPTED', 'CONFIRMED'] } }, include: [{ model: AdmissionApplication, as: 'application', where: { admissionAccountId: request.admissionAccount?.id } }], transaction, lock: transaction.LOCK.UPDATE });
     if (!offer) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Accepted offer not found', errors: [] }); return; }
     const review = await readiness(offer.applicationId, transaction);
     if (!review || !review.result.ready) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Enrollment conditions are not satisfied', errors: review?.result.blockers ?? [] }); return; }
@@ -238,7 +257,7 @@ export async function approveEnrollment(request: Request, response: Response): P
     const application = await AdmissionApplication.findByPk(enrollment.applicationId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!application) { await transaction.rollback(); response.status(404).json({ success: false, message: 'Admission application not found', errors: [] }); return; }
     const review = await readiness(enrollment.applicationId, transaction);
-    const acceptedOffer = await AdmissionOffer.findOne({ where: { id: enrollment.offerId, status: 'ACCEPTED', expiresAt: { [Op.gt]: new Date() } }, transaction, lock: transaction.LOCK.UPDATE });
+    const acceptedOffer = await AdmissionOffer.findOne({ where: { id: enrollment.offerId, status: { [Op.in]: ['ACCEPTED', 'CONFIRMED'] }, expiresAt: { [Op.gt]: new Date() } }, transaction, lock: transaction.LOCK.UPDATE });
     const decision = await DirectAdmissionDecision.findOne({ where: { applicationId: enrollment.applicationId }, order: [['decidedAt', 'DESC']], transaction, lock: transaction.LOCK.UPDATE });
     if (!acceptedOffer || decision?.decision !== 'APPROVED' || !review?.result.ready) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Accepted offer, approved decision, eligibility, verified documents, and payment are required', errors: review?.result.blockers ?? [] }); return; }
     if (!application.admissionAccountId) { await transaction.rollback(); response.status(409).json({ success: false, message: 'Manual applicant account activation must be arranged before final student provisioning', errors: [] }); return; }

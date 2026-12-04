@@ -150,6 +150,17 @@ const migrationNames = [
   '347-clo-plo-mapping',
   '348-assessment-result-accountability',
   '349-convocation',
+  '350-admission-setup-cycles-seats-quotas',
+  '351-admission-eligibility-and-merit-formulas',
+  '352-admission-applicants-and-applications',
+  '353-admission-document-scrutiny',
+  '354-admission-leads',
+  '355-admission-test-sessions-allocation',
+  '356-admission-test-marks-verification',
+  '357-admission-interviews',
+  '358-admission-merit-runs',
+  '359-admission-offers',
+  '360-admission-seat-ledger-waitlist-letters',
 ];
 
 try {

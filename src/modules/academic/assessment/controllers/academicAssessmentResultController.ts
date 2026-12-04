@@ -19,6 +19,12 @@ export const listRoster = (r: Request, s: Response) => invoke(r, s, () => servic
   ['SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'DEPARTMENT_HEAD', 'FACULTY_DEAN'].includes(r.authenticatedRole?.name ?? ''),
 ));
 export const listSectionResults = (r: Request, s: Response) => invoke(r, s, () => service.listResultsBySection(paramId(r, 'sectionId') ?? 0));
+export const listResultApprovalQueue = (_r: Request, s: Response) => invoke(_r, s, () => service.listResultApprovalQueue());
+export const searchStudents = (r: Request, s: Response) => {
+  const parsed = z.string().trim().min(2).max(120).safeParse(r.query.q);
+  if (!parsed.success) return fail(s, 'Student search must contain between 2 and 120 characters.');
+  return invoke(r, s, () => service.searchAcademicStudents(parsed.data));
+};
 export const listAmendments = (r: Request, s: Response) => invoke(r, s, () => service.listResultAmendments());
 export const createComponent = (r: Request, s: Response) => { const p = component.safeParse(r.body); if (!p.success) return fail(s, 'Invalid assessment component', p.error.issues); return invoke(r, s, () => service.createAssessmentComponent(paramId(r, 'sectionId') ?? 0, p.data, actorId(r) ?? 0)); };
 export const updateComponent = (r: Request, s: Response) => { const p = component.partial().safeParse(r.body); if (!p.success) return fail(s, 'Invalid assessment component', p.error.issues); return invoke(r, s, () => service.updateAssessmentComponent(paramId(r, 'componentId') ?? 0, p.data)); };

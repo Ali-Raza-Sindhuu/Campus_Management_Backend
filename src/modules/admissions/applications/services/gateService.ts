@@ -24,7 +24,7 @@ export async function evaluateApplicationGate(applicationId: number, stage: 'OFF
   const strict = Boolean(context.offering.strictAdmissionControls);
   const [settings, conditions, details, openFlags, acceptedOffer, seat, transfers] = await Promise.all([
     loadSettings(transaction), AdmissionCondition.findAll({ where: { applicationId }, transaction }), InternationalApplicantDetails.findOne({ where: { applicationId }, transaction }), openDuplicateCount(applicationId, transaction),
-    AdmissionOffer.findOne({ where: { applicationId, status: 'ACCEPTED' }, transaction }), AdmissionSeatAllocation.findOne({ where: { applicationId, status: { [Op.in]: ['HELD', 'CONFIRMED'] } }, transaction }),
+    AdmissionOffer.findOne({ where: { applicationId, status: { [Op.in]: ['ACCEPTED', 'ACCEPTED_PENDING_FEE', 'CONFIRMED'] } }, transaction }), AdmissionSeatAllocation.findOne({ where: { applicationId, status: { [Op.in]: ['HELD', 'CONFIRMED'] } }, transaction }),
     CreditTransferRequest.findOne({ where: { applicationId }, transaction }),
   ]);
   const payment = await enrollmentPaymentStatus(applicationId, strict, transaction);

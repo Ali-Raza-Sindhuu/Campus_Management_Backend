@@ -58,6 +58,8 @@ export const AdmissionInquiry = define('AdmissionInquiry', 'admission_inquiries'
   id: A.id, reference: A.str(30, false), fullName: A.str(150, false), phone: A.str(30), email: A.str(190), applicantType: A.en(['DOMESTIC', 'OVERSEAS_PAKISTANI', 'INTERNATIONAL'], false, 'DOMESTIC'), nationality: A.str(80),
   programInterestId: A.uint(), admissionSessionId: A.uint(), source: A.en(['WALK_IN', 'PHONE', 'EMAIL', 'EDUCATION_FAIR', 'SOCIAL_MEDIA', 'REFERRAL', 'AGENT', 'OTHER'], false, 'WALK_IN'), referredBy: A.str(150), notes: A.text(),
   status: A.en(['NEW', 'CONTACTED', 'FOLLOW_UP', 'CONVERTED', 'LOST'], false, 'NEW'), nextFollowUpAt: A.dt(), handledBy: A.uint(), convertedApplicationId: A.uint(), createdBy: A.uint(),
+  leadSource: A.str(40), utmSource: A.str(120), utmMedium: A.str(120), utmCampaign: A.str(120), utmTerm: A.str(120), utmContent: A.str(120),
+  consent: A.bool(false), leadStatus: A.str(40, false, 'NEW'), lostReason: A.str(120), applicantId: A.uint(), firstResponseAt: A.dt(), assignedTo: A.uint(),
 });
 export const AdmissionDuplicateFlag = define('AdmissionDuplicateFlag', 'admission_duplicate_flags', {
   id: A.id, applicationId: A.uint(false), matchedApplicationId: A.uint(), matchedUserId: A.uint(), matchType: A.en(['CNIC', 'B_FORM', 'PASSPORT', 'PHONE_DOB', 'EMAIL']), matchValueMasked: A.str(60),
@@ -70,17 +72,32 @@ export const AdmissionSettings = define('AdmissionSettings', 'admission_settings
 });
 
 /* ------------------------------------------------------------------ seats and waitlist */
+export const AdmissionQuotaType = define('AdmissionQuotaType', 'admission_quota_types', {
+  id: A.id,
+  code: A.str(40, false),
+  name: A.str(120, false),
+  priority: A.uint(false, 100),
+  description: A.text(),
+  isActive: A.bool(true),
+  createdBy: A.uint(),
+  updatedBy: A.uint(),
+});
 export const ProgramSeatQuota = define('ProgramSeatQuota', 'program_seat_quotas', {
-  id: A.id, programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false), name: A.str(120, false), seats: A.uint(false), applicantTypes: A.json('applicantTypes'), minimumPercentageOverride: pct('minimumPercentageOverride'),
-  requiresVerification: A.bool(true), unusedSeatsPolicy: A.en(['RELEASE_TO_OPEN', 'LAPSE'], false, 'RELEASE_TO_OPEN'), releaseUnusedFrom: A.date(),
+  id: A.id, programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false), quotaTypeId: A.uint(false), name: A.str(120, false), seats: A.uint(false), applicantTypes: A.json('applicantTypes'), minimumPercentageOverride: pct('minimumPercentageOverride'),
+  requiresVerification: A.bool(true), unusedSeatsPolicy: A.en(['RELEASE_TO_OPEN', 'LAPSE'], false, 'RELEASE_TO_OPEN'), releaseUnusedFrom: A.date(), releaseAfterRound: A.uint(),
 });
 export const AdmissionSeatAllocation = define('AdmissionSeatAllocation', 'admission_seat_allocations', {
   id: A.id, applicationId: A.uint(false), programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false, 'OPEN_MERIT'), status: A.en(['HELD', 'CONFIRMED', 'RELEASED'], false, 'HELD'), sourceOfferId: A.uint(),
   heldAt: A.dt(false), confirmedAt: A.dt(), releasedAt: A.dt(), releaseReason: A.en(['DECLINED', 'EXPIRED', 'WITHDRAWN', 'REJECTED', 'CANCELLED', 'REPLACED', 'OTHER'], true),
 });
+export const AdmissionSeatEvent = define('AdmissionSeatEvent', 'admission_seat_events', {
+  id: A.id, programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false), applicationId: A.uint(), allocationId: A.uint(), offerId: A.uint(),
+  eventType: A.en(['OFFERED', 'CONFIRMED', 'RELEASED', 'PROMOTED', 'CONVERTED_TO_OPEN_MERIT']), seatDelta: { type: DataTypes.SMALLINT, allowNull: false, defaultValue: 0 },
+  quantity: A.uint(false, 1), eventKey: A.str(180, false), causedByEventId: A.uint(), actorId: A.uint(), metadata: A.json('metadata'), createdAt: A.dt(false),
+}, { underscored: true, timestamps: false });
 export const AdmissionWaitlistEntry = define('AdmissionWaitlistEntry', 'admission_waitlist_entries', {
-  id: A.id, applicationId: A.uint(false), programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false, 'OPEN_MERIT'), rankPosition: A.uint(false), meritScore: A.dec('meritScore', 7, 3), status: A.en(['ACTIVE', 'PROMOTED', 'EXPIRED', 'REMOVED'], false, 'ACTIVE'),
-  addedBy: A.uint(), promotedOfferId: A.uint(), remarks: A.str(500),
+  id: A.id, applicationId: A.uint(false), programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false, 'OPEN_MERIT'), rankPosition: A.uint(false), meritScore: A.dec('meritScore', 7, 3), status: A.en(['ACTIVE', 'PROMOTED', 'EXPIRED', 'REMOVED', 'SKIPPED'], false, 'ACTIVE'),
+  addedBy: A.uint(), promotedOfferId: A.uint(), remarks: A.str(500), meritRunId: A.uint(), meritListEntryId: A.uint(),
 });
 
 /* ------------------------------------------------------------------ fees */
@@ -199,8 +216,9 @@ export const CreditTransferLine = define('CreditTransferLine', 'admission_credit
   id: A.id, requestId: A.uint(false), externalCourseCode: A.str(40), externalCourseName: A.str(180, false), externalCredits: A.uint(false), externalGrade: A.str(10), mappedCourseId: A.uint(), approvedCredits: A.uint(false, 0), status: A.en(['PENDING', 'APPROVED', 'REJECTED'], false, 'PENDING'), remarks: A.str(500),
 });
 export const AdmissionLetter = define('AdmissionLetter', 'admission_letters', {
-  id: A.id, applicationId: A.uint(false), letterType: A.en(['OFFER', 'CONDITIONAL_OFFER', 'ADMISSION_CONFIRMATION', 'VISA_SUPPORT', 'SCHOLARSHIP_AWARD', 'FEE_ASSESSMENT', 'WAITLIST', 'REJECTION', 'WITHDRAWAL_ACKNOWLEDGEMENT']),
+  id: A.id, applicationId: A.uint(false), letterType: A.en(['OFFER', 'CONDITIONAL_OFFER', 'ADMISSION_CONFIRMATION', 'VISA_SUPPORT', 'SCHOLARSHIP_AWARD', 'FEE_ASSESSMENT', 'WAITLIST', 'REJECTION', 'WITHDRAWAL_ACKNOWLEDGEMENT', 'OFFER_CANCELLATION']),
   letterNumber: A.str(50, false), subject: A.str(255, false), bodyHtml: { type: DataTypes.TEXT('long'), allowNull: false }, data: A.json('data'), status: A.en(['ISSUED', 'REVOKED'], false, 'ISSUED'), issuedBy: A.uint(), issuedAt: A.dt(false),
+  eventKey: A.str(180), offerId: A.uint(), meritListEntryId: A.uint(), version: { ...A.uint(false, 1), field: 'letter_version' },
 });
 
 /* ------------------------------------------------------------------ student id and admission records */
@@ -228,6 +246,8 @@ AdmissionApplication.hasMany(FeeChallan, { foreignKey: 'applicationId', as: 'fee
 AdmissionApplication.hasOne(AdmissionSeatAllocation, { foreignKey: 'applicationId', as: 'seatAllocation' });
 AdmissionApplication.hasOne(AdmissionWaitlistEntry, { foreignKey: 'applicationId', as: 'waitlistEntry' });
 ProgramAdmissionSession.hasMany(ProgramSeatQuota, { foreignKey: 'programAdmissionSessionId', as: 'quotas' });
+ProgramSeatQuota.belongsTo(AdmissionQuotaType, { foreignKey: 'quotaTypeId', as: 'quotaType' });
+AdmissionQuotaType.hasMany(ProgramSeatQuota, { foreignKey: 'quotaTypeId', as: 'programSeatQuotas' });
 FeeStructure.hasMany(FeeStructureItem, { foreignKey: 'feeStructureId', as: 'items' });
 FeeStructureItem.belongsTo(FeeHead, { foreignKey: 'feeHeadId', as: 'feeHead' });
 FeeStructure.belongsTo(Program, { foreignKey: 'programId', as: 'program' });

@@ -3,7 +3,7 @@ import test, { type TestContext } from 'node:test';
 import type { QueryInterface, Transaction } from 'sequelize';
 import { sequelize } from '../../../../db/connection.js';
 import { up as addResultAttribution, down as removeResultAttribution } from '../../../../db/migrations/348-assessment-result-accountability.js';
-import { type AssessmentMarksImportReport, importAssessmentMarks, enterMarks, computeResults, transitionResult } from '../services/academicAssessmentResultService.js';
+import { type AssessmentMarksImportReport, importAssessmentMarks, enterMarks, computeResults, transitionResult, listResultApprovalQueue, searchAcademicStudents } from '../services/academicAssessmentResultService.js';
 import { parseAssessmentMarksCsv, MarksCsvFormatError } from '../services/assessmentMarksCsv.js';
 import { importMarks as importMarksController } from '../controllers/academicAssessmentResultController.js';
 import {
@@ -124,6 +124,47 @@ function importDatabaseMock(
 function csv(text: string): Buffer {
   return Buffer.from(text, 'utf8');
 }
+
+test('result approval queue returns only submitted and approved results with student and section context', async (context) => {
+  let query = '';
+  context.mock.method(sequelize, 'query', async (sql) => {
+    query = String(sql);
+    return [{
+      resultId: 31,
+      studentName: 'Ada Student',
+      sectionName: 'Discrete Mathematics - Section A',
+      status: 'SUBMITTED',
+    }] as never;
+  });
+
+  const queue = await listResultApprovalQueue();
+
+  assert.match(query, /r\.status IN \('SUBMITTED', 'APPROVED'\)/);
+  assert.match(query, /JOIN course_offering_sections cos/);
+  assert.deepEqual(queue, [{
+    resultId: 31,
+    studentName: 'Ada Student',
+    sectionName: 'Discrete Mathematics - Section A',
+    status: 'SUBMITTED',
+  }]);
+});
+
+test('student transcript search uses the SIS account table and bounds results', async (context) => {
+  let query = '';
+  let likeSearch = '';
+  context.mock.method(sequelize, 'query', async (sql, options) => {
+    query = String(sql);
+    likeSearch = String(options?.replacements?.likeSearch);
+    return [{ id: 23, name: 'Ada Student', studentNumber: 'S-23', rollNumber: 'R-23' }] as never;
+  });
+
+  const students = await searchAcademicStudents('Ada');
+
+  assert.match(query, /JOIN students_user su ON su\.user_id = u\.id/);
+  assert.match(query, /LIMIT 20/);
+  assert.equal(likeSearch, '%Ada%');
+  assert.equal(students[0]?.studentNumber, 'S-23');
+});
 
 test('CSV parser accepts supported identifiers and reports physical data row numbers', () => {
   const parsed = parseAssessmentMarksCsv(csv('\uFEFFstudent_number,marks\r\nS-1,98\r\n"S-2",87\r\n'));

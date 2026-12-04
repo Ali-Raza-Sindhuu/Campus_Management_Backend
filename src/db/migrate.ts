@@ -113,6 +113,17 @@ import { up as addProgramMinimumGraduationCgpa } from './migrations/346-program-
 import { up as addCloPloMapping } from './migrations/347-clo-plo-mapping.js';
 import { up as addAssessmentResultAccountability } from './migrations/348-assessment-result-accountability.js';
 import { up as createConvocation } from './migrations/349-convocation.js';
+import { up as createAdmissionSetupCyclesSeatsQuotas } from './migrations/350-admission-setup-cycles-seats-quotas.js';
+import { up as createAdmissionEligibilityAndMeritFormulas } from './migrations/351-admission-eligibility-and-merit-formulas.js';
+import { up as createAdmissionApplicantsAndApplications } from './migrations/352-admission-applicants-and-applications.js';
+import { up as createAdmissionDocumentScrutiny } from './migrations/353-admission-document-scrutiny.js';
+import { up as createAdmissionLeads } from './migrations/354-admission-leads.js';
+import { up as createAdmissionTestSessionsAllocation } from './migrations/355-admission-test-sessions-allocation.js';
+import { up as createAdmissionTestMarksVerification } from './migrations/356-admission-test-marks-verification.js';
+import { up as createAdmissionInterviews } from './migrations/357-admission-interviews.js';
+import { up as createAdmissionMeritRuns } from './migrations/358-admission-merit-runs.js';
+import { up as createAdmissionOffers } from './migrations/359-admission-offers.js';
+import { up as createAdmissionSeatLedgerWaitlistLetters } from './migrations/360-admission-seat-ledger-waitlist-letters.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -229,6 +240,17 @@ const migrations = [
   { name: '347-clo-plo-mapping', run: addCloPloMapping },
   { name: '348-assessment-result-accountability', run: addAssessmentResultAccountability },
   { name: '349-convocation', run: createConvocation },
+  { name: '350-admission-setup-cycles-seats-quotas', run: createAdmissionSetupCyclesSeatsQuotas },
+  { name: '351-admission-eligibility-and-merit-formulas', run: createAdmissionEligibilityAndMeritFormulas },
+  { name: '352-admission-applicants-and-applications', run: createAdmissionApplicantsAndApplications },
+  { name: '353-admission-document-scrutiny', run: createAdmissionDocumentScrutiny },
+  { name: '354-admission-leads', run: createAdmissionLeads },
+  { name: '355-admission-test-sessions-allocation', run: createAdmissionTestSessionsAllocation },
+  { name: '356-admission-test-marks-verification', run: createAdmissionTestMarksVerification },
+  { name: '357-admission-interviews', run: createAdmissionInterviews },
+  { name: '358-admission-merit-runs', run: createAdmissionMeritRuns },
+  { name: '359-admission-offers', run: createAdmissionOffers },
+  { name: '360-admission-seat-ledger-waitlist-letters', run: createAdmissionSeatLedgerWaitlistLetters },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

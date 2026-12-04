@@ -69,10 +69,10 @@ export async function buildAssessment(input: { applicationId: number; actorId: n
   const { transaction } = input;
   const context = await loadContext(input.applicationId, transaction);
   if (!context) throw new FeeError('Application not found', 404);
-  if (!['SELECTED', 'OFFERED', 'ACCEPTED'].includes(context.application.applicationStatus)) throw new FeeError('Selection approval and an admission offer are required before semester fee assessment', 409, 'SELECTION_REQUIRED');
+  if (!['VERIFIED', 'SELECTED', 'OFFERED', 'ACCEPTED', 'ACCEPTED_PENDING_FEE'].includes(context.application.applicationStatus)) throw new FeeError('Selection approval and an admission offer are required before semester fee assessment', 409, 'SELECTION_REQUIRED');
   if (!['PAID', 'WAIVED'].includes(context.application.paymentStatus)) throw new FeeError('The application fee must be paid before semester fee assessment', 409, 'APPLICATION_FEE_UNPAID');
   const [offer, seat, documents] = await Promise.all([
-    (await import('../../applications/models/admissionWorkflow.js')).AdmissionOffer.findOne({ where: { applicationId: input.applicationId, status: { [Op.in]: ['ISSUED', 'ACCEPTED'] } }, transaction }),
+    (await import('../../applications/models/admissionWorkflow.js')).AdmissionOffer.findOne({ where: { applicationId: input.applicationId, status: { [Op.in]: ['ISSUED', 'ACCEPTED_PENDING_FEE', 'CONFIRMED', 'ACCEPTED'] } }, transaction }),
     AdmissionSeatAllocation.findOne({ where: { applicationId: input.applicationId, status: { [Op.in]: ['HELD', 'CONFIRMED'] } }, transaction }),
     ApplicationDocument.findAll({ where: { applicationId: input.applicationId }, transaction }),
   ]);

@@ -11,8 +11,6 @@ import {
   adminDegrees,
   adminDepartments,
   adminPrograms,
-  adminSessions,
-  adminSessionPrograms,
   createAcademicUnit,
   deleteAcademicUnit,
   deleteDepartment,
@@ -20,8 +18,6 @@ import {
   createDegree,
   createDepartment,
   createProgram,
-  createSession,
-  createSessionProgram,
   getAcademicUnit,
   publicDegrees,
   publicDepartments,
@@ -34,8 +30,6 @@ import {
   updateDegree,
   updateDepartment,
   updateProgram,
-  updateSession,
-  updateSessionProgram,
 } from './structure/controllers/academicController.js';
 import {
   archiveSpecialization,
@@ -486,7 +480,6 @@ router.patch('/admin/academic/timetable/:id', ...academicCrud('academic.timetabl
 router.post('/admin/academic/timetable/:id/publish', ...academicCrud('academic.timetable.publish'), publishTimetableSlot);
 router.post('/admin/academic/timetable/:id/cancel', ...academicCrud('academic.timetable.cancel'), cancelTimetableSlot);
 router.delete('/admin/academic/timetable/:id', ...academicCrud('academic.timetable.cancel'), cancelTimetableSlot);
-router.get('/admin/academic/:resource', ...academicAdmin, requireAcademicResourcePermission('view'), listAcademicResource);
 router.get('/admin/institution/profile', ...admin, getInstitutionProfile);
 router.put('/admin/institution/profile', ...admin, updateInstitutionProfile);
 router.get('/admin/academic/rooms', ...academicAdmin, listAcademicRooms);
@@ -579,25 +572,15 @@ router.patch('/admin/degree-types/:id', ...admin, updateDegreeType);
 router.post('/admin/departments', ...admin, createDepartment);
 router.post('/admin/degrees', ...admin, createDegree);
 router.post('/admin/programs', ...admin, createProgram);
-router.post('/admin/admission-sessions', ...admin, createSession);
-router.post(
-  '/admin/admission-sessions/:sessionId/programs/:programId',
-  ...admin,
-  createSessionProgram
-);
 router.get('/admin/departments', ...admin, adminDepartments);
 router.get('/admin/degree-levels', ...academicCrud('academic.degree_level.view'), lookupDegreeLevels);
 router.get('/admin/degree-levels/:id/active-rule', ...academicCrud('academic.degree_level.view'), getActiveDegreeLevelRule);
 router.get('/admin/degrees', ...admin, adminDegrees);
 router.get('/admin/programs', ...admin, adminPrograms);
-router.get('/admin/admission-sessions', ...admin, adminSessions);
-router.get('/admin/admission-sessions/:sessionId/programs', ...admin, adminSessionPrograms);
 router.patch('/admin/departments/:id', ...admin, updateDepartment);
 router.delete('/admin/departments/:id', ...admin, deleteDepartment);
 router.patch('/admin/degrees/:id', ...admin, updateDegree);
 router.patch('/admin/programs/:id', ...admin, updateProgram);
-router.patch('/admin/admission-sessions/:id', ...admin, updateSession);
-router.patch('/admin/admission-sessions/:sessionId/programs/:id', ...admin, updateSessionProgram);
 // --- Academic structure (HEC rules, outlines, pathways, cohorts) ---
 router.get('/public/programs/:programId/course-outline', publicCourseOutline);
 router.get('/public/programmes/:id/curriculum-outline', publicCourseOutline);
@@ -675,6 +658,7 @@ router.use(attendanceAssessmentRoutes);
 router.use(academicAssessmentResultRoutes);
 router.use(academicPublishingRoutes);
 router.use(academicDashboardRoutes);
+router.get('/admin/academic/:resource', ...academicAdmin, requireAcademicResourcePermission('view'), listAcademicResource);
 
 export {
   CourseOffering,

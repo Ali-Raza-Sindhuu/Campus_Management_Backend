@@ -15,6 +15,8 @@ import {
   evaluateDirectAdmissionReadiness,
   isApplicationActionBlockedByFee,
 } from '../../student-records/services/admissionReadiness.js';
+import { assertApplicationEligibleForCurrentRules, latestApplicationEligibility } from '../services/admissionEligibilityService.js';
+import { AdmissionEligibilityError } from '../services/admissionEligibilityService.js';
 import {
   AcademicRecord,
   AdmissionAccount,
@@ -153,6 +155,8 @@ const draftSchema = z.object({
         passingYear: z.coerce.number().int().min(1900).max(2100),
         obtainedMarks: z.coerce.number().min(0),
         totalMarks: z.coerce.number().positive(),
+        cgpa: z.number().min(0).max(4).nullable().optional(),
+        subjects: z.array(z.string().trim().min(1).max(80)).max(100).optional(),
         grade: z.string().trim().max(30).optional(),
         subjectGroup: z.string().trim().max(100).optional(),
       })
@@ -280,22 +284,16 @@ export async function getStudentApplication(request: Request, response: Response
     return;
   }
   const offering = row.get('programAdmissionSession') as ProgramAdmissionSession;
-  const records = row.get('academicRecords') as AcademicRecord[];
   const documents = row.get('documents') as ApplicationDocument[];
-  const requiredQualifications = offering.requiredQualifications ?? [];
+  const eligibilityEvaluation = await latestApplicationEligibility(row.id);
+  const evaluationResult = eligibilityEvaluation?.snapshot as { result?: { rules?: Array<{ passed: boolean; message: string }> } } | undefined;
   const readiness = evaluateDirectAdmissionReadiness({
     applicationStatus: row.applicationStatus,
     paymentStatus: row.paymentStatus,
     paymentTiming: offering.paymentTiming,
     offeringAvailable: offering.isAvailable,
-    minimumPercentage:
-      offering.minimumPercentage == null ? null : Number(offering.minimumPercentage),
-    requiredQualifications,
-    academicRecords: records.map((record) => ({
-      qualificationLevel: String(record.get('qualificationLevel')),
-      obtainedMarks: Number(record.get('obtainedMarks')),
-      totalMarks: Number(record.get('totalMarks')),
-    })),
+    eligibilityPassed: eligibilityEvaluation?.outcome === 'PASS',
+    eligibilityMessages: evaluationResult?.result?.rules?.filter((rule) => !rule.passed).map((rule) => rule.message) ?? [],
     requiredDocuments: (offering.requiredDocuments ?? []).map((requirement) => ({
       documentType: requirement.documentType,
       required: requirement.required,
@@ -307,7 +305,7 @@ export async function getStudentApplication(request: Request, response: Response
   response.json({
     success: true,
     message: 'Application retrieved',
-    data: { ...row.toJSON(), readiness },
+    data: { ...row.toJSON(), readiness, eligibilityEvaluation },
   });
 }
 
@@ -1186,12 +1184,39 @@ export async function submitManualApplication(request: Request, response: Respon
   const staffId = owned(request);
   const transaction = await sequelize.transaction();
   try {
+    const applicationWhere = {
+      id: pathParam(request, 'id'),
+      applicationSource: 'MANUAL',
+      applicationStatus: 'DRAFT',
+    };
+    const draft = await AdmissionApplication.findOne({
+      where: applicationWhere,
+      attributes: ['id', 'programAdmissionSessionId'],
+      transaction,
+    });
+    if (!draft) {
+      await transaction.rollback();
+      response.status(404).json({ success: false, message: 'Manual draft not found or already submitted', errors: [] });
+      return;
+    }
+    const initialOffering = await ProgramAdmissionSession.findByPk(draft.programAdmissionSessionId, { transaction });
+    const admissionSession = initialOffering
+      ? await AdmissionSession.findByPk(initialOffering.admissionSessionId, { transaction, lock: transaction.LOCK.UPDATE })
+      : null;
+    const today = new Date().toISOString().slice(0, 10);
+    if (
+      !admissionSession ||
+      !admissionSession.isActive ||
+      admissionSession.status !== 'OPEN' ||
+      admissionSession.applicationStartDate > today ||
+      admissionSession.applicationEndDate < today
+    ) {
+      await transaction.rollback();
+      response.status(409).json({ success: false, message: 'The selected admission session is not currently accepting submissions', errors: [] });
+      return;
+    }
     const application = await AdmissionApplication.findOne({
-      where: {
-        id: pathParam(request, 'id'),
-        applicationSource: 'MANUAL',
-        applicationStatus: 'DRAFT',
-      },
+      where: applicationWhere,
       include: [
         {
           model: ProgramAdmissionSession,
@@ -1205,9 +1230,6 @@ export async function submitManualApplication(request: Request, response: Respon
       transaction,
       lock: transaction.LOCK.UPDATE,
     });
-    const profile = application?.applicantProfile as Record<string, unknown> | null;
-    const guardian = application?.applicantGuardian as Record<string, unknown> | null;
-    const academics = application?.get('academicRecords') as AcademicRecord[] | undefined;
     if (!application) {
       await transaction.rollback();
       response
@@ -1219,13 +1241,13 @@ export async function submitManualApplication(request: Request, response: Respon
         });
       return;
     }
+    const profile = application.applicantProfile as Record<string, unknown> | null;
+    const guardian = application.applicantGuardian as Record<string, unknown> | null;
+    const academics = application.get('academicRecords') as AcademicRecord[] | undefined;
     const documents = application.get('documents') as ApplicationDocument[] | undefined;
     const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
-    const admissionSession = offering?.get('admissionSession') as AdmissionSession | undefined;
-    const today = new Date().toISOString().slice(0, 10);
-    const applicationStartDate = admissionSession?.get('applicationStartDate') as
-      string | undefined;
-    const applicationEndDate = admissionSession?.get('applicationEndDate') as string | undefined;
+    const applicationStartDate = admissionSession.applicationStartDate;
+    const applicationEndDate = admissionSession.applicationEndDate;
     if (
       !offering?.isAvailable ||
       !admissionSession?.isActive ||
@@ -1363,13 +1385,40 @@ export async function submitApplication(request: Request, response: Response): P
   };
   try {
     const today = new Date().toISOString().slice(0, 10);
+    const applicationWhere = {
+      id: pathParam(request, 'id'),
+      admissionAccountId: ownedAdmissionAccount(request),
+      applicationSource: 'ONLINE',
+      applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] },
+    };
+    const draft = await AdmissionApplication.findOne({
+      where: applicationWhere,
+      attributes: ['id', 'programAdmissionSessionId'],
+      transaction,
+    });
+    if (!draft) {
+      await rollback();
+      response.status(404).json({ success: false, message: 'Draft application not found or already submitted', errors: [] });
+      return;
+    }
+    const initialOffering = await ProgramAdmissionSession.findByPk(draft.programAdmissionSessionId, { transaction });
+    const admissionSession = initialOffering
+      ? await AdmissionSession.findByPk(initialOffering.admissionSessionId, { transaction, lock: transaction.LOCK.UPDATE })
+      : null;
+    if (
+      !admissionSession ||
+      !initialOffering?.isAvailable ||
+      !admissionSession.isActive ||
+      admissionSession.status !== 'OPEN' ||
+      admissionSession.applicationStartDate > today ||
+      admissionSession.applicationEndDate < today
+    ) {
+      await rollback();
+      response.status(409).json({ success: false, message: 'The selected admission session is not currently accepting submissions', errors: [] });
+      return;
+    }
     const application = await AdmissionApplication.findOne({
-      where: {
-        id: pathParam(request, 'id'),
-        admissionAccountId: ownedAdmissionAccount(request),
-        applicationSource: 'ONLINE',
-        applicationStatus: { [Op.in]: ['DRAFT', 'NEEDS_CORRECTION'] },
-      },
+      where: applicationWhere,
       include: [
         {
           model: ProgramAdmissionSession,
@@ -1403,6 +1452,7 @@ export async function submitApplication(request: Request, response: Response): P
         });
       return;
     }
+    const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
     const studentId = request.admissionAccount?.userId;
     const [legacyProfile, legacyGuardian, academics, documents] = await Promise.all([
       StudentProfile.findOne({ where: { userId: studentId }, transaction }),
@@ -1418,7 +1468,6 @@ export async function submitApplication(request: Request, response: Response): P
       string,
       unknown
     >;
-    const offering = application.get('programAdmissionSession') as ProgramAdmissionSession;
     if (
       offering.paymentTiming === 'BEFORE_SUBMISSION' &&
       !['PAID', 'WAIVED'].includes(application.paymentStatus)
@@ -1433,28 +1482,7 @@ export async function submitApplication(request: Request, response: Response): P
         });
       return;
     }
-    const requiredQualifications = offering.requiredQualifications ?? [];
     const requiredDocuments = offering.requiredDocuments ?? [];
-    if (!requiredQualifications.length) {
-      await rollback();
-      response.status(409).json({
-        success: false,
-        message: 'Admission requirements have not been configured for this programme and session',
-        errors: [],
-      });
-      return;
-    }
-    const recordsByQualification = new Map(
-      academics.map((record) => [String(record.get('qualificationLevel')), record])
-    );
-    const missingQualifications = requiredQualifications.filter(
-      (level) => !recordsByQualification.has(level)
-    );
-    const minimumPercentage = Number(offering.minimumPercentage ?? 0);
-    const belowMinimum = requiredQualifications.some((level) => {
-      const record = recordsByQualification.get(level);
-      return record && Number(record.get('percentage')) < minimumPercentage;
-    });
     const requiredDocumentTypes = new Set([
       'PHOTOGRAPH',
       'SIGNATURE',
@@ -1480,8 +1508,6 @@ export async function submitApplication(request: Request, response: Response): P
       !profile.address ||
       !guardian.guardianName ||
       !guardian.phone ||
-      missingQualifications.length > 0 ||
-      belowMinimum ||
       missingDocuments.length > 0 ||
       invalidMarks
     ) {
@@ -1491,22 +1517,6 @@ export async function submitApplication(request: Request, response: Response): P
         message:
           'Complete the required personal, guardian, academic, and document information before submitting',
         errors: [
-          ...(missingQualifications.length
-            ? [
-                {
-                  path: ['academics'],
-                  message: `Required qualifications missing: ${missingQualifications.join(', ')}`,
-                },
-              ]
-            : []),
-          ...(belowMinimum
-            ? [
-                {
-                  path: ['academics'],
-                  message: `Required academic records must meet the minimum percentage of ${minimumPercentage}`,
-                },
-              ]
-            : []),
           ...(missingDocuments.length
             ? [
                 {
@@ -1746,21 +1756,16 @@ export async function getAdminApplication(request: Request, response: Response):
     return;
   }
   const offering = row.get('programAdmissionSession') as ProgramAdmissionSession;
-  const records = row.get('academicRecords') as AcademicRecord[];
   const documents = row.get('documents') as ApplicationDocument[];
+  const eligibilityEvaluation = await latestApplicationEligibility(row.id);
+  const evaluationResult = eligibilityEvaluation?.snapshot as { result?: { rules?: Array<{ passed: boolean; message: string }> } } | undefined;
   const readiness = evaluateDirectAdmissionReadiness({
     applicationStatus: row.applicationStatus,
     paymentStatus: row.paymentStatus,
     paymentTiming: offering.paymentTiming,
     offeringAvailable: offering.isAvailable,
-    minimumPercentage:
-      offering.minimumPercentage == null ? null : Number(offering.minimumPercentage),
-    requiredQualifications: offering.requiredQualifications ?? [],
-    academicRecords: records.map((record) => ({
-      qualificationLevel: String(record.get('qualificationLevel')),
-      obtainedMarks: Number(record.get('obtainedMarks')),
-      totalMarks: Number(record.get('totalMarks')),
-    })),
+    eligibilityPassed: eligibilityEvaluation?.outcome === 'PASS',
+    eligibilityMessages: evaluationResult?.result?.rules?.filter((rule) => !rule.passed).map((rule) => rule.message) ?? [],
     requiredDocuments: (offering.requiredDocuments ?? []).map((requirement) => ({
       documentType: requirement.documentType,
       required: requirement.required,
@@ -1777,7 +1782,7 @@ export async function getAdminApplication(request: Request, response: Response):
   response.json({
     success: true,
     message: 'Application retrieved',
-    data: { ...row.toJSON(), readiness, directAdmissionDecision: directAdmissionDecision?.toJSON() ?? null },
+    data: { ...row.toJSON(), readiness, eligibilityEvaluation, directAdmissionDecision: directAdmissionDecision?.toJSON() ?? null },
   });
 }
 
@@ -1855,6 +1860,18 @@ export async function adminApplicationAction(request: Request, response: Respons
         .status(400)
         .json({ success: false, message: 'Invalid application status transition', errors: [] });
       return;
+    }
+    if (action === 'ELIGIBLE') {
+      try {
+        await assertApplicationEligibleForCurrentRules(application.id, transaction);
+      } catch (error) {
+        await rollback();
+        if (error instanceof AdmissionEligibilityError) {
+          response.status(error.status).json({ success: false, message: error.message, errors: error.errors });
+          return;
+        }
+        throw error;
+      }
     }
     if (['UNDER_REVIEW', 'VERIFIED', 'ELIGIBLE'].includes(action)) {
       const offering = await ProgramAdmissionSession.findByPk(application.programAdmissionSessionId, {

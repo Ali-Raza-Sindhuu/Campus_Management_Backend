@@ -47,7 +47,7 @@ export async function deleteAssessmentComponent(componentId: number): Promise<vo
 export async function listAssessmentRoster(sectionId: number, actorId: number, isAdmin: boolean): Promise<Row[]> {
   if (!isAdmin) await assertTeacherOwnsSection(actorId, sectionId);
   const registrations = await rows<Row>(`SELECT r.id registrationId, r.student_user_id studentUserId,
-      CONCAT_WS(' ', u.first_name, u.last_name) studentName,
+      u.name studentName,
       COALESCE(sar.student_number, su.student_number) studentNumber,
       COALESCE(sar.roll_number, su.roll_number) rollNumber,
       ar.status resultStatus
@@ -57,7 +57,7 @@ export async function listAssessmentRoster(sectionId: number, actorId: number, i
     LEFT JOIN students_user su ON su.user_id = r.student_user_id
     LEFT JOIN academic_result_records ar ON ar.registration_id = r.id
     WHERE r.section_id = :sectionId AND r.status IN ('REGISTERED', 'COMPLETED', 'FAILED')
-    ORDER BY u.first_name, u.last_name, r.id`, { sectionId });
+    ORDER BY u.name, r.id`, { sectionId });
   if (!registrations.length) return [];
   const marks = await rows<Row>('SELECT registration_id registrationId, component_id componentId, marks_obtained marks FROM student_assessment_marks WHERE registration_id IN (:registrationIds)', {
     registrationIds: registrations.map((registration) => Number(registration.registrationId)),
@@ -79,12 +79,45 @@ export async function listResultsBySection(sectionId: number): Promise<Row[]> {
       r.student_user_id studentUserId, r.total_marks totalMarks, r.grade_points gradePoints,
       r.letter_grade letterGrade, r.compiled_by compiledBy, r.submitted_by submittedBy,
       r.approved_by approvedBy, r.published_at publishedAt,
-      CONCAT_WS(' ', u.first_name, u.last_name) studentName
+      u.name studentName
     FROM academic_result_records r
     JOIN student_course_registrations reg ON reg.id = r.registration_id
     JOIN users u ON u.id = r.student_user_id
     WHERE reg.section_id = :sectionId
     ORDER BY r.id`, { sectionId });
+}
+
+export async function listResultApprovalQueue(): Promise<Row[]> {
+  return rows<Row>(`SELECT r.id resultId, r.registration_id registrationId,
+      r.student_user_id studentUserId, r.total_marks totalMarks,
+      r.letter_grade letterGrade, r.grade_points gradePoints,
+      r.status, r.submitted_at submittedAt,
+      CONCAT(c.code, ' · ', cos.section_code) section,
+      CONCAT(c.name, ' — Section ', cos.section_code) sectionName,
+      c.code courseCode, c.name courseTitle,
+      sem.name termName,
+      u.name studentName
+    FROM academic_result_records r
+    JOIN student_course_registrations reg ON reg.id = r.registration_id
+    JOIN course_offering_sections cos ON cos.id = reg.section_id
+    JOIN course_offerings co ON co.id = cos.offering_id
+    JOIN courses c ON c.id = co.course_id
+    JOIN semesters sem ON sem.id = r.semester_id
+    JOIN users u ON u.id = r.student_user_id
+    WHERE r.status IN ('SUBMITTED', 'APPROVED')
+    ORDER BY r.submitted_at ASC, r.id ASC`);
+}
+
+export async function searchAcademicStudents(search: string): Promise<Row[]> {
+  const query = search.trim();
+  return rows<Row>(`SELECT u.id, u.name, u.email,
+      su.student_number studentNumber, su.roll_number rollNumber
+    FROM users u
+    JOIN students_user su ON su.user_id = u.id
+    WHERE u.name LIKE :likeSearch OR u.email LIKE :likeSearch
+      OR su.student_number LIKE :likeSearch OR su.roll_number LIKE :likeSearch
+    ORDER BY u.name, u.id
+    LIMIT 20`, { likeSearch: `%${query}%` });
 }
 
 export async function listResultAmendments(): Promise<Row[]> {

@@ -4,6 +4,8 @@
 
 University campus management backend: identity and access, admissions, student information, academic structure, registration, grading, HR, recruitment, finance-adjacent fee data, notifications, and public content. The API is the source of truth; the frontend must not invent records.
 
+Admission slice progress: Tests and Interviews backend: implemented, awaiting approval.
+
 ## Stack
 
 - Node.js, TypeScript 6.0.3, Express 5.3.0, Sequelize 6.37.8, MySQL 8.4, bcryptjs 3.0.3, Zod 4.6.7.

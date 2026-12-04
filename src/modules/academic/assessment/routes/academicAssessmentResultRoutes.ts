@@ -3,7 +3,7 @@ import multer from 'multer';
 import { config } from '../../../../config/env.js';
 import { requireActiveEmployee, requireAuth, requireRoles } from '../../../../middlewares/auth.js';
 import { requirePermission } from '../../../../middlewares/hrPermissions.js';
-import { createComponent, updateComponent, deleteComponent, listComponents, listRoster, listSectionResults, listAmendments, enterMarks, enterTeacherMarks, importMarks, computeResults, transitionResult, getTranscript, getDegreeAudit, requestAmendment, decideAmendment } from '../controllers/academicAssessmentResultController.js';
+import { createComponent, updateComponent, deleteComponent, listComponents, listRoster, listSectionResults, listResultApprovalQueue, searchStudents, listAmendments, enterMarks, enterTeacherMarks, importMarks, computeResults, transitionResult, getTranscript, getDegreeAudit, requestAmendment, decideAmendment } from '../controllers/academicAssessmentResultController.js';
 const router = Router();
 router.use(requireAuth);
 const marksImportUpload = multer({
@@ -21,6 +21,8 @@ const marksImportUpload = multer({
 router.get('/admin/academic/sections/:sectionId/assessment-components', requirePermission('academic.result.view'), listComponents);
 router.get('/admin/academic/sections/:sectionId/roster', requirePermission('academic.result.view'), listRoster);
 router.get('/admin/academic/sections/:sectionId/results', requirePermission('academic.result.view'), listSectionResults);
+router.get('/admin/academic/result-approval-queue', requirePermission('academic.result.view'), listResultApprovalQueue);
+router.get('/admin/academic/students/search', requirePermission('academic.transcript.view'), searchStudents);
 router.post('/admin/academic/sections/:sectionId/assessment-components', requirePermission('academic.result.create'), createComponent);
 router.patch('/admin/academic/assessment-components/:componentId', requirePermission('academic.result.update'), updateComponent);
 router.delete('/admin/academic/assessment-components/:componentId', requirePermission('academic.result.delete'), deleteComponent);
