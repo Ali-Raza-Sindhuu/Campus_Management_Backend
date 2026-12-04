@@ -13,10 +13,18 @@ const queryBoolean = (value: unknown): boolean | null => {
   return null;
 };
 export const listComponents = (r: Request, s: Response) => invoke(r, s, () => service.listAssessmentComponents(paramId(r, 'sectionId') ?? 0));
+export const listRoster = (r: Request, s: Response) => invoke(r, s, () => service.listAssessmentRoster(
+  paramId(r, 'sectionId') ?? 0,
+  actorId(r) ?? 0,
+  ['SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER', 'DEPARTMENT_HEAD', 'FACULTY_DEAN'].includes(r.authenticatedRole?.name ?? ''),
+));
+export const listSectionResults = (r: Request, s: Response) => invoke(r, s, () => service.listResultsBySection(paramId(r, 'sectionId') ?? 0));
+export const listAmendments = (r: Request, s: Response) => invoke(r, s, () => service.listResultAmendments());
 export const createComponent = (r: Request, s: Response) => { const p = component.safeParse(r.body); if (!p.success) return fail(s, 'Invalid assessment component', p.error.issues); return invoke(r, s, () => service.createAssessmentComponent(paramId(r, 'sectionId') ?? 0, p.data, actorId(r) ?? 0)); };
 export const updateComponent = (r: Request, s: Response) => { const p = component.partial().safeParse(r.body); if (!p.success) return fail(s, 'Invalid assessment component', p.error.issues); return invoke(r, s, () => service.updateAssessmentComponent(paramId(r, 'componentId') ?? 0, p.data)); };
 export const deleteComponent = (r: Request, s: Response) => invoke(r, s, async () => { await service.deleteAssessmentComponent(paramId(r, 'componentId') ?? 0); return null; });
 export const enterMarks = (r: Request, s: Response) => { const p = marks.safeParse(r.body); if (!p.success) return fail(s, 'Invalid marks', p.error.issues); return invoke(r, s, () => service.enterMarks(paramId(r, 'componentId') ?? 0, p.data.registrationId, p.data.marks, actorId(r) ?? 0, ['SUPER_ADMIN', 'ADMIN', 'ACADEMIC_MANAGER', 'ACADEMIC_OFFICER'].includes(r.authenticatedRole?.name ?? ''))); };
+export const enterTeacherMarks = (r: Request, s: Response) => { const p = marks.safeParse(r.body); if (!p.success) return fail(s, 'Invalid marks', p.error.issues); return invoke(r, s, () => service.enterMarks(paramId(r, 'componentId') ?? 0, p.data.registrationId, p.data.marks, actorId(r) ?? 0, false)); };
 export const importMarks = async (r: Request, s: Response): Promise<void> => {
   const componentId = paramId(r, 'componentId');
   if (!componentId) return fail(s, 'Assessment component id is required');

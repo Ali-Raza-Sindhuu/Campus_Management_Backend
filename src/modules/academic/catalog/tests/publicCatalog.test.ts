@@ -7,9 +7,10 @@ import {
   pagePreview,
   publicShortCourse,
   publicShortCourses,
+  publishedProgramSlugRedirect,
   publishedShortCourseSlugRedirect,
 } from '../services/catalogPageService.js';
-import { publicProgram, publicPrograms } from '../services/academicPublishingService.js';
+import { publicProgram, publicPrograms, publicProgramIdRedirect, transitionOffering } from '../services/academicPublishingService.js';
 import { publicAdmissionApplyTarget } from '../services/publicAdmissionApplyTarget.js';
 import {
   AcademicCatalogPage,
@@ -127,6 +128,20 @@ test('historical short-course slug redirects only to a currently published activ
   assert.equal(await publishedShortCourseSlugRedirect('data-literacy'), null);
 });
 
+test('historical program slug redirects to the current published program slug', async (context) => {
+  const page = { slug: 'physics-updated', status: 'PUBLISHED', targetType: 'PROGRAM' } as AcademicCatalogPage;
+  const historic = {
+    get(key: string) {
+      return key === 'catalogPage' ? page : undefined;
+    },
+  } as AcademicCatalogPageSlugHistory;
+  context.mock.method(AcademicCatalogPageSlugHistory, 'findOne', async () => historic);
+
+  assert.deepEqual(await publishedProgramSlugRedirect('physics-old'), { redirectTo: 'physics-updated' });
+  page.status = 'DRAFT';
+  assert.equal(await publishedProgramSlugRedirect('physics-old'), null);
+});
+
 test('public program detail returns a configured apply URL for an open intake', async (context) => {
   const queries: string[] = [];
   context.mock.method(sequelize, 'query', async (sql) => {
@@ -139,14 +154,16 @@ test('public program detail returns a configured apply URL for an open intake', 
           title: 'Computer Science',
           slug: 'computer-science',
           program_id: 42,
+          banner_public_ref: 'banner-42',
           name: 'Computer Science',
           code: 'BSCS',
         },
       ];
     }
     if (sql.includes('SELECT cs.semester_number')) return [];
-    if (sql.includes('SELECT id, status, seats')) {
-      return [{ id: 77, status: 'PUBLISHED', windowStarted: 1, windowNotClosed: 1, hasSeats: 1 }];
+    if (sql.includes('SELECT s.id, s.name')) return [{ id: 12, name: 'Fall 2027' }];
+    if (sql.includes('SELECT id, intake_semester_id')) {
+      return [{ id: 77, intakeSemesterId: 12, status: 'PUBLISHED', windowStarted: 1, windowNotClosed: 1, hasSeats: 1 }];
     }
     return [];
   });
@@ -156,10 +173,14 @@ test('public program detail returns a configured apply URL for an open intake', 
     url: `${config.frontendOrigin.replace(/\/+$/, '')}/admissions/apply?programId=42&offeringId=77`,
     programId: 42,
     offeringId: 77,
+    intakeId: 12,
   });
   assert.equal(result.applyDisabledReason, null);
   assert.equal(result.code, 'BSCS');
   assert.equal('program_id' in result, false);
+  assert.equal(result.programId, 42);
+  assert.equal(result.bannerUrl, '/api/v1/public/catalog/banners/banner-42');
+  assert.deepEqual(result.intakes, [{ id: 12, name: 'Fall 2027' }]);
   assert.ok(queries.length >= 4);
 });
 
@@ -183,42 +204,51 @@ test('closed window and full seats disable applications with explicit reasons', 
   });
 });
 
-test('public program list keeps its existing search and catalog filters', async (context) => {
+test('public program list applies server filters and pagination', async (context) => {
   context.mock.method(sequelize, 'query', async (sql, options) => {
     if (sql.includes('UPDATE academic_program_offerings SET status')) return [];
+    if (sql.includes('COUNT(*) AS total')) return [{ total: 11 }];
     assert.match(sql, /apo\.status = 'PUBLISHED'/);
     assert.match(sql, /cp\.status = 'PUBLISHED'/);
     assert.match(sql, /p\.name LIKE :likeSearch OR p\.code LIKE :likeSearch/);
-    assert.match(sql, /:faculty IS NULL/);
-    assert.match(sql, /:degreeLevel IS NULL/);
-    assert.match(sql, /:intakeTerm IS NULL/);
-    assert.deepEqual(options?.replacements, {
-      search: 'physics',
-      likeSearch: '%physics%',
-      faculty: 'SCI',
-      degreeLevel: 'BSC',
-      intakeTerm: '2027F',
-    });
-    return [{ name: 'Physics', code: 'BSC-PHY', slug: 'physics' }];
+    assert.match(sql, /au\.code = :faculty OR au\.name = :faculty/);
+    assert.match(sql, /dl\.code = :degreeLevel/);
+    assert.match(sql, /s\.code = :intakeTerm OR s\.name = :intakeTerm/);
+    assert.match(sql, /COALESCE\(p\.duration, CONCAT/);
+    assert.match(sql, /cp\.title AS page_title/);
+    assert.match(sql, /EXISTS \(/);
+    const replacements = options?.replacements as Record<string, unknown>;
+    assert.equal(replacements.search, 'physics');
+    assert.equal(replacements.faculty, 'SCI');
+    assert.equal(replacements.degreeLevel, 'BSC');
+    assert.equal(replacements.intakeTerm, '2027F');
+    assert.equal(replacements.duration, '4 years');
+    assert.equal(replacements.limit, 5);
+    assert.equal(replacements.offset, 5);
+    assert.match(sql, /LIMIT :limit OFFSET :offset/);
+    return [{ name: 'Physics', code: 'BSC-PHY', slug: 'physics', program_id: 3 }];
   });
 
-  assert.deepEqual(
-    await publicPrograms({
+  const result = await publicPrograms({
       search: 'physics',
       faculty: 'SCI',
       degreeLevel: 'BSC',
       intakeTerm: '2027F',
-    }),
-    [{ name: 'Physics', code: 'BSC-PHY', slug: 'physics' }]
-  );
+      duration: '4 years',
+      page: 2,
+      pageSize: 5,
+      sort: '-name',
+    });
+  assert.deepEqual(result.rows, [{ name: 'Physics', code: 'BSC-PHY', slug: 'physics', program_id: 3 }]);
+  assert.equal(result.total, 11);
 });
 
 test('program lead capture still requires a published active intake', async (context) => {
   const savedInquiries: Array<Record<string, unknown>> = [];
   context.mock.method(sequelize, 'query', async (sql) => {
     if (sql.includes('UPDATE academic_program_offerings SET status')) return [];
-    assert.match(sql, /apo\.status='PUBLISHED'/);
-    return [{ name: 'Physics' }];
+    assert.match(sql, /apo\.intake_semester_id = :intakeId AND apo\.status = 'PUBLISHED'/);
+    return [{ programName: 'Physics', intakeName: 'Fall 2027' }];
   });
   context.mock.method(AdmissionInquiry, 'create', async (values) => {
     savedInquiries.push(values as Record<string, unknown>);
@@ -245,15 +275,47 @@ test('program lead capture still requires a published active intake', async (con
       name: 'Test Applicant',
       email: 'person@example.edu',
       message: 'Please share program details.',
-      programSlug: 'physics',
+      programId: 42,
+      intakeId: 12,
     },
   };
-
   await captureLead(request as never, response as never);
   assert.equal(responseStatus, 201);
   assert.equal(savedInquiries.length, 1);
   assert.match(String(savedInquiries[0].notes), /^Program: Physics/);
+  assert.match(String(savedInquiries[0].notes), /Intake: Fall 2027/);
   assert.equal((responseBody as { success: boolean }).success, true);
+});
+
+test('numeric program IDs resolve to the canonical published slug', async (context) => {
+  context.mock.method(sequelize, 'query', async (sql) => {
+    assert.match(sql, /cp\.target_id = :programId/);
+    return [{ slug: 'physics' }];
+  });
+  assert.deepEqual(await publicProgramIdRedirect(42), { redirectTo: 'physics' });
+});
+
+test('offering publish failure returns each failed guard condition', async (context) => {
+  context.mock.method(sequelize, 'transaction', async (_options, callback) => callback({} as never));
+  context.mock.method(sequelize, 'query', async (sql) => {
+    if (sql.includes('SELECT * FROM academic_program_offerings WHERE id')) {
+      return [{ id: 77, program_id: 42, status: 'MARKETING_REVIEW', seats: 0, application_close_date: '2020-01-01' }];
+    }
+    if (sql.includes('SELECT is_active FROM programs')) return [{ is_active: 0 }];
+    if (sql.includes('SELECT cv.id')) return [];
+    if (sql.includes('SELECT id FROM academic_catalog_pages')) return [];
+    return [];
+  });
+
+  await assert.rejects(
+    transitionOffering(77, 'PUBLISHED', 5),
+    (error: unknown) => {
+      const cause = error as { status?: number; errors?: Array<{ field: string }> };
+      assert.equal(cause.status, 409);
+      assert.deepEqual(cause.errors?.map((item) => item.field), ['program', 'curriculum', 'catalogPage', 'seats', 'applicationCloseDate']);
+      return true;
+    },
+  );
 });
 
 test('unpublished programs are not publicly exposed, and the admin preview uses the same apply target', async (context) => {
@@ -307,7 +369,7 @@ test('unpublished programs are not publicly exposed, and the admin preview uses 
   context.mock.method(sequelize, 'query', async (sql) => {
     if (sql.includes('SELECT s.name AS intakeLabel')) return [];
     if (sql.includes('SELECT cs.semester_number AS semesterNumber')) return [];
-    if (sql.includes('SELECT id, status, seats'))
+    if (sql.includes('SELECT id, intake_semester_id'))
       return [{ id: 77, status: 'PUBLISHED', windowStarted: 1, windowNotClosed: 1, hasSeats: 1 }];
     return [];
   });

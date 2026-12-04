@@ -44,6 +44,60 @@ export async function updateAssessmentComponent(componentId: number, input: Part
 export async function listAssessmentComponents(sectionId: number): Promise<Row[]> { return rows<Row>('SELECT c.* FROM assessment_scheme_components c JOIN assessment_schemes s ON s.id = c.scheme_id WHERE s.section_id = :sectionId ORDER BY c.id', { sectionId }); }
 export async function deleteAssessmentComponent(componentId: number): Promise<void> { await sequelize.query('DELETE c FROM assessment_scheme_components c JOIN assessment_schemes s ON s.id = c.scheme_id WHERE c.id = :componentId AND s.status <> \'LOCKED\'', { replacements: { componentId }, type: QueryTypes.DELETE }); }
 
+export async function listAssessmentRoster(sectionId: number, actorId: number, isAdmin: boolean): Promise<Row[]> {
+  if (!isAdmin) await assertTeacherOwnsSection(actorId, sectionId);
+  const registrations = await rows<Row>(`SELECT r.id registrationId, r.student_user_id studentUserId,
+      CONCAT_WS(' ', u.first_name, u.last_name) studentName,
+      COALESCE(sar.student_number, su.student_number) studentNumber,
+      COALESCE(sar.roll_number, su.roll_number) rollNumber,
+      ar.status resultStatus
+    FROM student_course_registrations r
+    JOIN users u ON u.id = r.student_user_id
+    LEFT JOIN student_admission_records sar ON sar.student_user_id = r.student_user_id
+    LEFT JOIN students_user su ON su.user_id = r.student_user_id
+    LEFT JOIN academic_result_records ar ON ar.registration_id = r.id
+    WHERE r.section_id = :sectionId AND r.status IN ('REGISTERED', 'COMPLETED', 'FAILED')
+    ORDER BY u.first_name, u.last_name, r.id`, { sectionId });
+  if (!registrations.length) return [];
+  const marks = await rows<Row>('SELECT registration_id registrationId, component_id componentId, marks_obtained marks FROM student_assessment_marks WHERE registration_id IN (:registrationIds)', {
+    registrationIds: registrations.map((registration) => Number(registration.registrationId)),
+  });
+  const marksByRegistration = new Map<number, Row[]>();
+  for (const mark of marks) {
+    const key = Number(mark.registrationId);
+    marksByRegistration.set(key, [...(marksByRegistration.get(key) ?? []), mark]);
+  }
+  return registrations.map((registration) => ({
+    ...registration,
+    resultStatus: registration.resultStatus ?? null,
+    marks: marksByRegistration.get(Number(registration.registrationId)) ?? [],
+  }));
+}
+
+export async function listResultsBySection(sectionId: number): Promise<Row[]> {
+  return rows<Row>(`SELECT r.*, r.id resultId, r.registration_id registrationId,
+      r.student_user_id studentUserId, r.total_marks totalMarks, r.grade_points gradePoints,
+      r.letter_grade letterGrade, r.compiled_by compiledBy, r.submitted_by submittedBy,
+      r.approved_by approvedBy, r.published_at publishedAt,
+      CONCAT_WS(' ', u.first_name, u.last_name) studentName
+    FROM academic_result_records r
+    JOIN student_course_registrations reg ON reg.id = r.registration_id
+    JOIN users u ON u.id = r.student_user_id
+    WHERE reg.section_id = :sectionId
+    ORDER BY r.id`, { sectionId });
+}
+
+export async function listResultAmendments(): Promise<Row[]> {
+  return rows<Row>(`SELECT a.*, a.id amendmentId, a.result_id resultId,
+      a.proposed_total_marks proposedTotalMarks, a.requested_by requestedBy,
+      a.decided_by decidedBy, a.decision_note decisionNote,
+      r.total_marks originalTotalMarks, r.letter_grade originalGrade,
+      r.grade_points originalGradePoints
+    FROM academic_result_amendments a
+    JOIN academic_result_records r ON r.id = a.result_id
+    ORDER BY CASE WHEN a.status = 'REQUESTED' THEN 0 ELSE 1 END, a.created_at DESC`);
+}
+
 export async function enterMarks(componentId: number, registrationId: number, marks: number | null, actorId: number, isAdmin: boolean): Promise<Row> {
   return withTransaction(async (transaction) => {
     const context = (await rows<Row>(`SELECT c.id component_id, c.max_marks, s.section_id, sem.status term_status, r.student_user_id, ar.status result_status
@@ -364,7 +418,14 @@ export async function transitionResult(resultId: number, next: 'SUBMITTED' | 'AP
       }
       await rows<Row>('SELECT id FROM student_course_registrations WHERE id = :registrationId FOR UPDATE', { registrationId: result.registration_id }, transaction);
       await sequelize.query('UPDATE academic_result_records SET status = :next, submitted_at = IF(:next = \'SUBMITTED\', NOW(), submitted_at), submitted_by = IF(:next = \'SUBMITTED\', :actorId, submitted_by), approved_by = IF(:next = \'APPROVED\', :actorId, approved_by), approved_at = IF(:next = \'APPROVED\', NOW(), approved_at), published_at = IF(:next = \'PUBLISHED\', NOW(), published_at), updated_at = NOW(), version = version + 1 WHERE id = :resultId', { replacements: { resultId, next, actorId }, type: QueryTypes.UPDATE, transaction });
-      if (next === 'PUBLISHED') await recomputeTerm(Number(result.student_user_id), Number(result.semester_id), transaction);
+      if (next === 'PUBLISHED') {
+        await recomputeTerm(Number(result.student_user_id), Number(result.semester_id), transaction);
+        const published = await rows<Row>('SELECT * FROM academic_result_records WHERE id = :resultId', { resultId }, transaction);
+        const termRecord = await rows<Row>('SELECT term_gpa termGpa, cgpa, academic_standing academicStanding FROM academic_student_term_records WHERE student_user_id = :studentUserId AND semester_id = :semesterId', {
+          studentUserId: Number(result.student_user_id), semesterId: Number(result.semester_id),
+        }, transaction);
+        return { ...published[0], ...(termRecord[0] ?? {}) };
+      }
       return (await rows<Row>('SELECT * FROM academic_result_records WHERE id = :resultId', { resultId }, transaction))[0];
     });
   } catch (caught) {
@@ -388,7 +449,7 @@ async function recomputeTerm(studentUserId: number, semesterId: number, transact
     VALUES (:studentUserId, :semesterId, :gpa, :attempted, :earned, :cgpa, :standing, :snapshot, NOW(), NOW(), NOW()) ON DUPLICATE KEY UPDATE term_gpa = VALUES(term_gpa), credit_hours_attempted = VALUES(credit_hours_attempted), credit_hours_earned = VALUES(credit_hours_earned), cgpa = VALUES(cgpa), academic_standing = VALUES(academic_standing), calculation_snapshot = VALUES(calculation_snapshot), calculated_at = NOW(), updated_at = NOW()`, { replacements: { studentUserId, semesterId, gpa, attempted, earned, cgpa, standing, snapshot: JSON.stringify({ resultCount: records.length }) }, type: QueryTypes.INSERT, transaction });
 }
 
-export async function transcript(studentUserId: number): Promise<Row> { const terms = await rows<Row>(`SELECT sem.id semester_id, sem.code, sem.name, tr.term_gpa, tr.cgpa, tr.credit_hours_earned, r.total_marks, r.letter_grade, r.grade_points, r.is_passing, c.code course_code, c.name course_name, reg.credits FROM academic_result_records r JOIN student_course_registrations reg ON reg.id = r.registration_id JOIN courses c ON c.id = reg.course_id JOIN semesters sem ON sem.id = r.semester_id LEFT JOIN academic_student_term_records tr ON tr.student_user_id = r.student_user_id AND tr.semester_id = r.semester_id WHERE r.student_user_id = :studentUserId AND r.status = 'PUBLISHED' ORDER BY sem.start_date, c.code`, { studentUserId }); return { studentUserId, terms }; }
+export async function transcript(studentUserId: number): Promise<Row> { const terms = await rows<Row>(`SELECT sem.id semester_id, sem.code, sem.name, tr.term_gpa, tr.cgpa, tr.academic_standing academicStanding, tr.credit_hours_earned, r.total_marks, r.letter_grade, r.grade_points, r.is_passing, c.code course_code, c.name course_name, reg.credits FROM academic_result_records r JOIN student_course_registrations reg ON reg.id = r.registration_id JOIN courses c ON c.id = reg.course_id JOIN semesters sem ON sem.id = r.semester_id LEFT JOIN academic_student_term_records tr ON tr.student_user_id = r.student_user_id AND tr.semester_id = r.semester_id WHERE r.student_user_id = :studentUserId AND r.status = 'PUBLISHED' ORDER BY sem.start_date, c.code`, { studentUserId }); return { studentUserId, terms }; }
 export async function degreeAudit(studentUserId: number): Promise<Row> {
   const data = await transcript(studentUserId);
   const [admission] = await rows<Row>(`SELECT ar.program_id, ar.admission_session_id,
@@ -472,6 +533,7 @@ export async function degreeAudit(studentUserId: number): Promise<Row> {
   }));
   const terms = data.terms as Row[];
   const currentCgpa = Number((terms.length ? terms[terms.length - 1]?.cgpa : 0) ?? 0);
+  const repeatedCourseRule = academicRecord[academicRecord.length - 1]?.repeatedCourseRule ?? 'REPLACE';
   const minGraduationCgpa = admission
     ? effectiveProgramMinimumCgpa(
       admission.program_min_graduation_cgpa == null ? null : Number(admission.program_min_graduation_cgpa),
@@ -485,9 +547,9 @@ export async function degreeAudit(studentUserId: number): Promise<Row> {
     electiveGroups: electiveGroupSpecs,
     academicRecord,
     currentCgpa,
-    repeatedCourseRule: 'REPLACE',
+    repeatedCourseRule,
   });
-  const passedCourses = resolvePassedCourses(academicRecord, 'REPLACE');
+  const passedCourses = resolvePassedCourses(academicRecord, repeatedCourseRule);
   const passedCourseIds = new Set(passedCourses.keys());
   const passedCourseGrades = new Map(
     [...passedCourses].filter(([, course]) => course.grade).map(([courseId, course]) => [courseId, course.grade!]),
@@ -575,6 +637,7 @@ export async function degreeAudit(studentUserId: number): Promise<Row> {
     degreeLevel: admission ? { code: admission.degree_level_code, name: admission.degree_level_name } : null,
     minGraduationCgpa,
     currentCgpa,
+    academicStanding: terms.length ? terms[terms.length - 1]?.academicStanding ?? null : null,
     cgpaSatisfied: completion.cgpaSatisfied,
     missingCoreCourses,
     unmetPrerequisites,

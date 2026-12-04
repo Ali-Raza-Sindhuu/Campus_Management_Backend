@@ -12,7 +12,6 @@ router.get('/teacher/sections/:sectionId/sessions', ...teacher, sessionsControll
 router.get('/teacher/attendance/sessions/:sessionId', ...teacher, rosterController);
 router.put('/teacher/attendance/sessions/:sessionId', ...teacher, markController);
 router.post('/teacher/attendance/sessions/:sessionId/submit', ...teacher, submitController);
-router.get('/teacher/sections/:sectionId/roster', ...teacher, sessionsController);
 router.get('/student/attendance', ...student, studentAttendanceController);
 router.get('/student/attendance/:sectionId/summary', ...student, summaryController);
 router.post('/student/attendance/leave-requests', ...student, leaveController);

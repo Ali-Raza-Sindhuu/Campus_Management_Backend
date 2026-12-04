@@ -24,11 +24,11 @@ function createApplyUrl(programId: number, offeringId: number): string {
 }
 
 export async function publicAdmissionApplyTarget(programId: number): Promise<{
-  applyTarget: { url: string; programId: number; offeringId: number } | null;
+  applyTarget: { url: string; programId: number; offeringId: number; intakeId: number } | null;
   applyDisabledReason: ApplyDisabledReason | null;
 }> {
   const offerings = await sequelize.query<OfferingRow>(
-    `SELECT id, status, seats,
+    `SELECT id, intake_semester_id AS intakeSemesterId, status, seats,
             (application_open_date <= CURRENT_DATE()) AS windowStarted,
             (application_close_date >= CURRENT_DATE()) AS windowNotClosed,
             (seats > 0) AS hasSeats
@@ -51,6 +51,7 @@ export async function publicAdmissionApplyTarget(programId: number): Promise<{
         url: createApplyUrl(programId, Number(available.id)),
         programId,
         offeringId: Number(available.id),
+        intakeId: Number(available.intakeSemesterId),
       },
       applyDisabledReason: null,
     };
