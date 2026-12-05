@@ -23,7 +23,7 @@ export interface SeatAvailability { totalSeats: number; used: number; available:
 export async function appendSeatEvent(input: {
   offeringId: number;
   quotaCode: string;
-  eventType: 'OFFERED' | 'CONFIRMED' | 'RELEASED' | 'PROMOTED' | 'CONVERTED_TO_OPEN_MERIT';
+  eventType: 'OFFERED' | 'CONFIRMED' | 'RELEASED' | 'PROMOTED' | 'CONVERTED_TO_OPEN_MERIT' | 'DEFERRED_OUT' | 'DEFERRED_IN';
   seatDelta: number;
   eventKey: string;
   transaction: Transaction;
@@ -103,7 +103,7 @@ export async function holdSeat(input: {
   quotaCode: string;
   offerId: number | null;
   transaction: Transaction;
-  eventType?: 'OFFERED' | 'PROMOTED';
+  eventType?: 'OFFERED' | 'PROMOTED' | 'DEFERRED_IN';
   eventKey?: string;
   causedByEventId?: number | null;
   actorId?: number | null;
@@ -149,7 +149,7 @@ export async function holdSeat(input: {
     causedByEventId: input.causedByEventId,
     actorId: input.actorId,
     transaction,
-    metadata: { source: eventType === 'PROMOTED' ? 'waitlist' : 'offer' },
+    metadata: { source: eventType === 'PROMOTED' ? 'waitlist' : eventType === 'DEFERRED_IN' ? 'deferral' : 'offer' },
   });
   return allocation;
 }
@@ -177,20 +177,26 @@ export async function confirmSeat(applicationId: number, transaction: Transactio
   return row;
 }
 
-export async function releaseSeat(applicationId: number, reason: string, transaction: Transaction, actorId: number | null = null): Promise<{ offeringId: number; quotaCode: string; event: Row } | null> {
+export async function releaseSeat(
+  applicationId: number,
+  reason: string,
+  transaction: Transaction,
+  actorId: number | null = null,
+  options: { ledgerEventType?: 'RELEASED' | 'DEFERRED_OUT'; releaseReason?: 'DECLINED' | 'EXPIRED' | 'WITHDRAWN' | 'REJECTED' | 'CANCELLED' | 'REPLACED' | 'OTHER' | 'DEFERRED'; eventKey?: string } = {},
+): Promise<{ offeringId: number; quotaCode: string; event: Row } | null> {
   const row = await AdmissionSeatAllocation.findOne({ where: { applicationId, status: { [Op.in]: ['HELD', 'CONFIRMED'] } }, transaction, lock: transaction.LOCK.UPDATE });
   if (!row) return null;
   const releasedAt = new Date();
-  await row.update({ status: 'RELEASED', releasedAt, releaseReason: reason }, { transaction });
+  await row.update({ status: 'RELEASED', releasedAt, releaseReason: options.releaseReason ?? reason }, { transaction });
   const event = await appendSeatEvent({
     offeringId: row.programAdmissionSessionId,
     quotaCode: row.quotaCode,
     applicationId,
     allocationId: Number(row.id),
     offerId: row.sourceOfferId,
-    eventType: 'RELEASED',
+    eventType: options.ledgerEventType ?? 'RELEASED',
     seatDelta: -1,
-    eventKey: `allocation:${row.id}:released:${new Date(row.heldAt).toISOString()}`,
+    eventKey: options.eventKey ?? `allocation:${row.id}:released:${new Date(row.heldAt).toISOString()}`,
     actorId,
     transaction,
     metadata: { reason, releasedAt: releasedAt.toISOString() },

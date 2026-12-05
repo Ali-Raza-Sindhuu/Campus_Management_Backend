@@ -564,6 +564,33 @@ export async function degreeAudit(studentUserId: number): Promise<Row> {
       ? record.repeated_course_rule as AcademicRecordEntry['repeatedCourseRule']
       : 'REPLACE',
   }));
+  const transferCredits = await rows<Row>(
+    `SELECT course_id, credits, requirement_type, elective_group_id, external_course_code,
+            external_course_name, external_grade, source_line_id
+       FROM academic_transfer_credits
+      WHERE student_user_id=:studentUserId AND status='GRANTED'
+      ORDER BY granted_at, id`,
+    { studentUserId },
+  );
+  const transferredCourseRecords: AcademicRecordEntry[] = transferCredits
+    .filter((credit) => credit.course_id != null)
+    .map((credit) => ({
+      courseId: Number(credit.course_id),
+      credits: Number(credit.credits),
+      grade: null,
+      gradePoints: null,
+      isPassing: true,
+      attemptNumber: 0,
+      repeatedCourseRule: 'REPLACE',
+    }));
+  academicRecord.push(...transferredCourseRecords);
+  const transferredElectiveCredits = transferCredits
+    .filter((credit) => credit.course_id == null)
+    .map((credit) => ({
+      credits: Number(credit.credits),
+      electiveGroupId: credit.elective_group_id == null ? null : Number(credit.elective_group_id),
+    }));
+  const additionalCompletedCredits = transferredElectiveCredits.reduce((sum, credit) => sum + credit.credits, 0);
   const terms = data.terms as Row[];
   const currentCgpa = Number((terms.length ? terms[terms.length - 1]?.cgpa : 0) ?? 0);
   const repeatedCourseRule = academicRecord[academicRecord.length - 1]?.repeatedCourseRule ?? 'REPLACE';
@@ -581,6 +608,8 @@ export async function degreeAudit(studentUserId: number): Promise<Row> {
     academicRecord,
     currentCgpa,
     repeatedCourseRule,
+    additionalCompletedCredits,
+    transferredElectiveCredits,
   });
   const passedCourses = resolvePassedCourses(academicRecord, repeatedCourseRule);
   const passedCourseIds = new Set(passedCourses.keys());
@@ -667,6 +696,7 @@ export async function degreeAudit(studentUserId: number): Promise<Row> {
     },
     requiredCredits: completion.totalCreditsRequired,
     totalCreditsEarned: completion.totalCreditsEarned,
+    transferredCredits: transferCredits,
     degreeLevel: admission ? { code: admission.degree_level_code, name: admission.degree_level_name } : null,
     minGraduationCgpa,
     currentCgpa,

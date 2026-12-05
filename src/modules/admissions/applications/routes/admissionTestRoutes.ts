@@ -360,6 +360,18 @@ router.post('/admin/admissions/test-sessions/:sessionId/publish-slips', requireP
   if (!sessionId.success) { sendError(response, next, sessionId.error); return; }
   await mutate(response, next, async (transaction) => {
     await sequelize.query('UPDATE admission_test_sessions SET published_slips=1,updated_at=NOW() WHERE id=:sessionId', { replacements: { sessionId: sessionId.data }, type: QueryTypes.UPDATE, transaction });
+    const candidates = await sequelize.query<{ applicationId: number }>(
+      'SELECT DISTINCT application_id AS applicationId FROM admission_test_candidates WHERE session_id=:sessionId',
+      { replacements: { sessionId: sessionId.data }, type: QueryTypes.SELECT, transaction },
+    );
+    const { AdmissionApplication } = await import('../../../../models/index.js');
+    const { notifyApplication } = await import('../../notifications/services/admissionNotifications.js');
+    for (const candidate of candidates) {
+      const application = await AdmissionApplication.findByPk(candidate.applicationId, { transaction });
+      if (application) {
+        await notifyApplication(application, `test-slips-published:${sessionId.data}`, 'SLIP_PUBLISHED', 'Admission test roll slips published', 'Your admission test roll slip is available.', transaction);
+      }
+    }
   });
 });
 

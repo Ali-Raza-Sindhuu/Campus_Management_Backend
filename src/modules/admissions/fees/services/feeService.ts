@@ -9,6 +9,7 @@ import { computeAssessment, computeLateFee, splitIntoChallans, addDays, type Adj
 import { fromMinor, toMinor } from './money.js';
 import { daysBetween } from '../../refunds/services/refundEngine.js';
 import { accrueLateFeeForChallan, runLateFeeAccrual } from './lateFeeService.js';
+import { financeFeeGroupForApplication } from '../../applications/services/admissionSpecialCasesService.js';
 
 /** Raised for business-rule violations; controllers turn it into a 4xx response. */
 export class FeeError extends Error { constructor(message: string, public status = 409, public code?: string) { super(message); } }
@@ -30,8 +31,8 @@ export async function convertAmount(amount: number, from: string, to: string, as
 }
 
 /* ------------------------------------------------------------------ structure resolution */
-export async function resolveStructure(context: AdmissionContext, transaction?: Transaction, asOf: string = todayIso()): Promise<Row | null> {
-  const candidates = await FeeStructure.findAll({ where: { programId: context.program.id, feeGroup: context.application.applicantType, status: 'PUBLISHED', effectiveFrom: { [Op.lte]: asOf }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: asOf } }] }, order: [['effectiveFrom', 'DESC']], transaction });
+export async function resolveStructure(context: AdmissionContext, transaction?: Transaction, asOf: string = todayIso(), feeGroup: string = context.application.applicantType): Promise<Row | null> {
+  const candidates = await FeeStructure.findAll({ where: { programId: context.program.id, feeGroup, status: 'PUBLISHED', effectiveFrom: { [Op.lte]: asOf }, [Op.or]: [{ effectiveUntil: null }, { effectiveUntil: { [Op.gte]: asOf } }] }, order: [['effectiveFrom', 'DESC']], transaction });
   return candidates.find((row) => row.admissionSessionId === context.session.id) ?? candidates.find((row) => row.admissionSessionId == null) ?? null;
 }
 
@@ -80,8 +81,11 @@ export async function buildAssessment(input: { applicationId: number; actorId: n
   if (!seat) throw new FeeError('A seat must be held before semester fee assessment', 409, 'SEAT_REQUIRED');
   const missingDocuments = ((context.offering.requiredDocuments ?? []) as Array<{ documentType: string; required: boolean }>).filter((item) => item.required && !documents.some((document) => document.documentType === item.documentType && document.verificationStatus === 'VERIFIED'));
   if (missingDocuments.length) throw new FeeError(`Required documents are not verified: ${missingDocuments.map((item) => item.documentType).join(', ')}`, 409, 'DOCUMENTS_REQUIRED');
-  const structure = await resolveStructure(context, transaction);
-  if (!structure) throw new FeeError(`No published ${context.application.applicantType.toLowerCase()} fee structure applies to ${context.program.code}`, 409, 'NO_FEE_STRUCTURE');
+  const feeGroup = context.application.applicantType === 'INTERNATIONAL'
+    ? await financeFeeGroupForApplication(input.applicationId, transaction)
+    : context.application.applicantType;
+  const structure = await resolveStructure(context, transaction, todayIso(), feeGroup);
+  if (!structure) throw new FeeError(`No published ${feeGroup.toLowerCase()} fee structure applies to ${context.program.code}`, 409, 'NO_FEE_STRUCTURE');
   if (input.installmentPlanId) { const plan = await InstallmentPlan.findOne({ where: { id: input.installmentPlanId, isActive: true }, transaction }); if (!plan) throw new FeeError('Installment plan not found or inactive', 400); }
   const [items, creditHours, { inputs, rows }] = await Promise.all([structureItems(structure.id, transaction), entryCreditHours(context, structure, transaction), adjustmentInputs(input.applicationId, transaction)]);
   const unknownOptional = (input.selectedOptionalHeadIds ?? []).filter((id) => !items.some((item) => item.feeHeadId === id && item.isOptional));
@@ -91,7 +95,7 @@ export async function buildAssessment(input: { applicationId: number; actorId: n
   for (const old of previous.filter((row) => ['DRAFT', 'ISSUED'].includes(row.status))) await old.update({ status: 'SUPERSEDED' }, { transaction });
   const rate = structure.currency === 'PKR' ? null : await latestRateToPkr(structure.currency, todayIso(), transaction);
   const assessment = await FeeAssessment.create({
-    applicationId: input.applicationId, version: (previous[0]?.version ?? 0) + 1, status: 'DRAFT', feeStructureId: structure.id, feeGroup: structure.feeGroup, currency: structure.currency, exchangeRate: rate, creditHoursAssumed: creditHours,
+    applicationId: input.applicationId, version: (previous[0]?.version ?? 0) + 1, status: 'DRAFT', feeStructureId: structure.id, feeGroup, currency: structure.currency, exchangeRate: rate, creditHoursAssumed: creditHours,
     grossAmount: result.gross, adjustmentTotal: result.adjustmentTotal, netAmount: result.net, installmentPlanId: input.installmentPlanId ?? null, notes: input.notes ?? null,
   }, { transaction });
   for (const line of result.lines) await FeeAssessmentLine.create({ assessmentId: assessment.id, feeHeadId: line.feeHeadId, description: line.description, basis: line.basis, quantity: line.quantity, unitAmount: line.unitAmount, grossAmount: line.gross, adjustmentAmount: line.adjustment, netAmount: line.net, refundClass: line.refundClass, scholarshipEligible: line.scholarshipEligible, isOptional: line.isOptional }, { transaction });

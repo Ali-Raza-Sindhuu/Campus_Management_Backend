@@ -6,7 +6,7 @@ export interface SchemeFacts {
   applicantTypes: string[] | null; degreeAwardLevels: string[] | null; programIds: number[] | null; eligibility: Record<string, unknown> | null; applicationStart: string | null; applicationEnd: string | null; effectiveFrom: string | null; effectiveUntil: string | null;
   approvalTiers: Array<{ maxPercent: number; authority: 'ADMIN' | 'SUPER_ADMIN' }> | null;
 }
-export interface ApplicantFacts { applicantType: string; programId: number; awardLevel: string | null; bestPercentage: number | null; ageYears: number | null; documentTypes: string[]; needAssessment: Record<string, unknown> | null; gender: string | null; positionHolder?: boolean; today: string }
+export interface ApplicantFacts { applicantType: string; programId: number; awardLevel: string | null; bestPercentage: number | null; ageYears: number | null; documentTypes: string[]; needAssessment: Record<string, unknown> | null; gender: string | null; positionHolder?: boolean; verifiedQuotaCodes?: string[]; today: string }
 export interface Eligibility { eligible: boolean; reasons: string[] }
 
 export function evaluateEligibility(scheme: SchemeFacts, facts: ApplicantFacts): Eligibility {
@@ -28,6 +28,16 @@ export function evaluateEligibility(scheme: SchemeFacts, facts: ApplicantFacts):
   const genders = Array.isArray(rules.genders) ? rules.genders as string[] : null;
   if (genders?.length && (!facts.gender || !genders.includes(facts.gender))) reasons.push('Scheme is restricted by gender');
   if (rules.requiresPositionHolder === true && !facts.positionHolder) reasons.push('Board or university position holder status is required');
+  const requiredQuotaClaims = typeof rules.requiredQuotaClaim === 'string'
+    ? [rules.requiredQuotaClaim]
+    : Array.isArray(rules.requiredQuotaClaims)
+      ? rules.requiredQuotaClaims.filter((value): value is string => typeof value === 'string')
+      : [];
+  for (const quotaCode of requiredQuotaClaims) {
+    if (!facts.verifiedQuotaCodes?.some((verified) => verified.toUpperCase() === quotaCode.toUpperCase())) {
+      reasons.push(`A verified ${quotaCode} quota claim is required`);
+    }
+  }
   const documents = Array.isArray(rules.requiredDocuments) ? rules.requiredDocuments as string[] : [];
   for (const documentType of documents) if (!facts.documentTypes.includes(documentType)) reasons.push(`Supporting document missing: ${documentType}`);
   return { eligible: reasons.length === 0, reasons };

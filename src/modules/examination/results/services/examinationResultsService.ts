@@ -5,6 +5,7 @@ import { ConflictError, ForbiddenError, NotFoundError } from '../../../../lib/er
 import { getStudentStatus } from '../../../../services/studentStatus.js';
 import { getFeeClearance } from '../../../finance/ledger/services/clearanceService.js';
 import { attendanceSummary } from '../../../academic/index.js';
+import { groupExamAccommodationFlags, type ExamAccommodationRow } from './examAccommodationPolicy.js';
 
 type Row = Record<string, unknown>;
 const one = async <T extends Row>(sql: string, replacements: Record<string, unknown>, transaction?: Transaction): Promise<T | undefined> => (await sequelize.query<T>(sql, { replacements, type: QueryTypes.SELECT, transaction }))[0];
@@ -26,7 +27,62 @@ export async function createExamSession(input: { semesterId: number; type: strin
 export async function addExamPaper(input: { sessionId: number; offeringId: number; sectionId: number; semesterId: number; date: string; start: string; end: string; roomId?: number; maxMarks: number; employeeIds?: number[]; actorId: number }): Promise<Row> {
   return withTransaction(async (tx) => { const issues = await validateExamPaper({ semesterId: input.semesterId, sectionId: input.sectionId, date: input.date, start: input.start, end: input.end, roomId: input.roomId, employeeIds: input.employeeIds }); if (issues.length) throw new ConflictError(`Date-sheet validation failed: ${issues.map((issue) => String(issue.code)).join(', ')}`); const [id] = await sequelize.query(`INSERT INTO exam_papers (session_id,offering_id,section_id,examination_date,start_time,end_time,room_id,max_marks,created_by,created_at,updated_at) VALUES (:sessionId,:offeringId,:sectionId,:date,:start,:end,:roomId,:maxMarks,:actorId,NOW(),NOW())`, { replacements: { ...input, roomId: input.roomId ?? null }, type: QueryTypes.INSERT, transaction: tx }); for (const employeeId of input.employeeIds ?? []) await sequelize.query('INSERT INTO exam_paper_invigilators (paper_id,employee_id,created_at,updated_at) VALUES (:id,:employeeId,NOW(),NOW())', { replacements: { id, employeeId }, type: QueryTypes.INSERT, transaction: tx }); return (await one('SELECT * FROM exam_papers WHERE id=:id', { id }, tx)) ?? {}; });
 }
-export async function generateSeats(paperId: number, confirm: boolean): Promise<Row> { if (!confirm) throw new ForbiddenError('Seat regeneration requires confirm=true'); return withTransaction(async (tx) => { const paper = await one<Row>('SELECT * FROM exam_papers WHERE id=:paperId FOR UPDATE', { paperId }, tx); if (!paper) throw new NotFoundError('Exam paper not found'); await sequelize.query('DELETE FROM exam_seats WHERE paper_id=:paperId', { replacements: { paperId }, type: QueryTypes.DELETE, transaction: tx }); const students = await many<Row>(`SELECT DISTINCT student_user_id AS studentUserId FROM student_course_registrations WHERE section_id=:sectionId AND status='REGISTERED' ORDER BY student_user_id`, { sectionId: paper.section_id }, tx); for (let i=0;i<students.length;i+=1) await sequelize.query('INSERT INTO exam_seats (paper_id,student_user_id,seat_number,created_at) VALUES (:paperId,:studentUserId,:seatNumber,NOW())', { replacements: { paperId, studentUserId: students[i].studentUserId, seatNumber: `S-${String(i+1).padStart(3, '0')}` }, type: QueryTypes.INSERT, transaction: tx }); return { paperId, generated: students.length, seats: await many('SELECT * FROM exam_seats WHERE paper_id=:paperId ORDER BY seat_number', { paperId }, tx) }; }); }
+export async function generateSeats(paperId: number, confirm: boolean): Promise<Row> {
+  if (!confirm) throw new ForbiddenError('Seat regeneration requires confirm=true');
+  return withTransaction(async (tx) => {
+    const paper = await one<Row>('SELECT * FROM exam_papers WHERE id=:paperId FOR UPDATE', { paperId }, tx);
+    if (!paper) throw new NotFoundError('Exam paper not found');
+    await sequelize.query('DELETE FROM exam_seats WHERE paper_id=:paperId', { replacements: { paperId }, type: QueryTypes.DELETE, transaction: tx });
+    const students = await many<Row>(
+      `SELECT DISTINCT student_user_id AS studentUserId
+         FROM student_course_registrations
+        WHERE section_id=:sectionId AND status='REGISTERED'
+        ORDER BY student_user_id`,
+      { sectionId: paper.section_id },
+      tx,
+    );
+    const studentIds = students.map((student) => Number(student.studentUserId));
+    const accommodations = studentIds.length
+      ? await many<ExamAccommodationRow>(
+        `SELECT record.student_user_id AS studentUserId,
+                request.accommodation_type AS accommodationType, request.details
+           FROM student_admission_records record
+           JOIN admission_accommodation_requests request
+             ON request.application_id=record.application_id AND request.status='APPROVED'
+          WHERE record.student_user_id IN (:studentIds)
+          ORDER BY record.student_user_id, request.id`,
+        { studentIds },
+        tx,
+      )
+      : [];
+    const flagsByStudent = groupExamAccommodationFlags(accommodations.map((row) => ({
+      studentUserId: Number(row.studentUserId),
+      accommodationType: row.accommodationType,
+      details: row.details == null ? null : String(row.details),
+    })));
+    for (let i = 0; i < students.length; i += 1) {
+      const studentUserId = Number(students[i]?.studentUserId);
+      await sequelize.query(
+        'INSERT INTO exam_seats (paper_id,student_user_id,seat_number,accommodation_flags,created_at) VALUES (:paperId,:studentUserId,:seatNumber,:accommodationFlags,NOW())',
+        {
+          replacements: {
+            paperId,
+            studentUserId,
+            seatNumber: `S-${String(i + 1).padStart(3, '0')}`,
+            accommodationFlags: JSON.stringify(flagsByStudent.get(studentUserId) ?? []),
+          },
+          type: QueryTypes.INSERT,
+          transaction: tx,
+        },
+      );
+    }
+    return {
+      paperId,
+      generated: students.length,
+      seats: await many('SELECT * FROM exam_seats WHERE paper_id=:paperId ORDER BY seat_number', { paperId }, tx),
+    };
+  });
+}
 
 export async function hallTicketEligibility(studentUserId: number, sessionId: number): Promise<Row> { const session = await one<Row>('SELECT * FROM exam_sessions WHERE id=:sessionId', { sessionId }); if (!session) throw new NotFoundError('Exam session not found'); const reasons: Row[] = []; const status = await getStudentStatus(studentUserId); if (status !== 'ACTIVE') reasons.push({ code: 'STUDENT_STATUS', message: `Student status is ${status ?? 'unknown'}` }); const registered = await one<Row>(`SELECT r.id FROM student_course_registrations r JOIN exam_papers p ON p.section_id=r.section_id WHERE p.session_id=:sessionId AND r.student_user_id=:studentUserId AND r.status='REGISTERED' LIMIT 1`, { sessionId, studentUserId }); if (!registered) reasons.push({ code: 'NOT_REGISTERED', message: 'Student is not registered in an exam course' }); const fee = await getFeeClearance(studentUserId, Number(session.semester_id)); if (!fee.cleared) reasons.push({ code: 'FEE_CLEARANCE', message: 'Outstanding fee balance blocks the hall ticket', dueAmount: fee.dueAmount }); const papers = await many<Row>('SELECT section_id AS sectionId FROM exam_papers WHERE session_id=:sessionId', { sessionId }); for (const paper of papers) { const summary = await attendanceSummary(studentUserId, Number(paper.sectionId)); if (!summary.eligible) reasons.push({ code: 'ATTENDANCE', sectionId: paper.sectionId, message: 'Attendance is below the required threshold' }); } const discipline = await one<Row>("SELECT id FROM student_discipline_cases WHERE student_user_id=:studentUserId AND status IN ('OPEN','UNDER_REVIEW') LIMIT 1", { studentUserId }); if (discipline) reasons.push({ code: 'DISCIPLINE_HOLD', message: 'An unresolved discipline case exists' }); return { eligible: reasons.length === 0, reasons, fee, status }; }
 export async function issueHallTicket(studentUserId: number, sessionId: number, actorId: number, overrideReason?: string): Promise<Row> { return withTransaction(async (tx) => { const existing = await one<Row>('SELECT * FROM hall_tickets WHERE session_id=:sessionId AND student_user_id=:studentUserId FOR UPDATE', { sessionId, studentUserId }, tx); if (existing) return existing; const eligibility = await hallTicketEligibility(studentUserId, sessionId); if (!eligibility.eligible && !overrideReason) throw new ForbiddenError('Hall ticket blocked; an override reason is required'); const seq = await nextValue('HALL_TICKET', String(sessionId), tx); const serial = `HT-${sessionId}-${seq}`; await sequelize.query('INSERT INTO hall_tickets (session_id,student_user_id,serial,issued_by,override_reason,issued_at,created_at,updated_at) VALUES (:sessionId,:studentUserId,:serial,:actorId,:overrideReason,NOW(),NOW(),NOW())', { replacements: { sessionId, studentUserId, serial, actorId, overrideReason: overrideReason ?? null }, type: QueryTypes.INSERT, transaction: tx }); return (await one('SELECT * FROM hall_tickets WHERE serial=:serial', { serial }, tx)) ?? {}; }); }

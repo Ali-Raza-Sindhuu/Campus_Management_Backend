@@ -34,7 +34,31 @@ export async function beforeOfferIssue(input: { applicationId: number; offerId?:
       );
     }
   }
-  const pending = await AdmissionCondition.count({ where: { applicationId: input.applicationId, status: { [Op.in]: ['PENDING', 'SUBMITTED'] } }, transaction: input.transaction });
+  if (input.offerId) {
+    await AdmissionCondition.update(
+      { offerId: input.offerId },
+      { where: { applicationId: input.applicationId, offerId: null }, transaction: input.transaction },
+    );
+  }
+  const offerConditions = await AdmissionCondition.findAll({
+    where: input.offerId ? { offerId: input.offerId } : { applicationId: input.applicationId },
+    transaction: input.transaction,
+  });
+  const pending = offerConditions.filter((condition) => ['PENDING', 'SUBMITTED'].includes(condition.status)).length;
+  const failed = offerConditions.filter((condition) => ['FAILED', 'EXPIRED'].includes(condition.status));
+  if (failed.length) {
+    throw new GateError('Application has expired or failed offer conditions.', failed.map((condition) => ({
+      code: 'OFFER_CONDITION_FAILED',
+      message: condition.title,
+      conditionId: condition.id,
+    })));
+  }
+  if (input.offerId) {
+    await AdmissionOffer.update(
+      { conditionStatus: pending ? 'CONDITIONAL' : offerConditions.length ? 'CONFIRMED' : 'NONE' },
+      { where: { id: input.offerId }, transaction: input.transaction },
+    );
+  }
   const letter = await issueLetter({ applicationId: input.applicationId, type: pending ? 'CONDITIONAL_OFFER' : 'OFFER', actorId: input.actorId, extra: { expiresAt: expiresAt.toISOString() }, transaction: input.transaction });
   return { expiresAt, conditions, letter };
 }
@@ -254,16 +278,23 @@ export async function finalizeEnrollment(input: { applicationId: number; enrollm
   return { studentNumber, rollNumber, record };
 }
 
-export async function maintenanceRun(transaction: Transaction): Promise<{ expiredOffers: number; expiredConditions: number; refreshedChallans: number; promoted: number }> {
+export async function maintenanceRun(transaction: Transaction): Promise<{ expiredOffers: number; expiredConditions: number; lapsedConditionalOffers: number; expiredDeferrals: number; refereeReminders: number; communicationTriggers: number; communicationMessagesQueued: number; appointmentReminders: number; refreshedChallans: number; promoted: number }> {
   const now = new Date();
   const expiration = await sweepExpiredOffers(transaction);
   let promoted = 0;
   const conditions = await (await import('./conditionService.js')).expireOverdueConditions(transaction);
+  const lapsedConditionalOffers = await (await import('./conditionalOfferService.js')).lapseExpiredConditionalOffers(transaction);
+  const expiredDeferrals = await (await import('./admissionDeferralService.js')).expireUnusedDeferrals(transaction);
+  const refereeReminders = await (await import('./admissionCommitteeService.js')).queueDueRefereeReminders(transaction);
+  const communications = await import('./admissionCommunicationsService.js');
+  const communicationTriggers = await communications.queueUpcomingCommunicationTriggers(transaction);
+  const communicationMessagesQueued = await communications.queueDueCommunicationDeliveries(transaction);
+  const appointmentReminders = await communications.queueAppointmentReminders(transaction);
   const refreshed = await (await import('../../fees/services/feeService.js')).refreshChallans(new Date().toISOString().slice(0, 10), transaction);
   const recentPromotions = await AdmissionOffer.count({
     where: { decisionSource: 'WAITLIST', status: 'ISSUED', issuedAt: { [Op.gte]: now } },
     transaction,
   });
   promoted = recentPromotions;
-  return { expiredOffers: expiration.expired, expiredConditions: conditions.length, refreshedChallans: refreshed.overdue + refreshed.lateFeesUpdated, promoted };
+  return { expiredOffers: expiration.expired, expiredConditions: conditions.length, lapsedConditionalOffers, expiredDeferrals, refereeReminders, communicationTriggers, communicationMessagesQueued, appointmentReminders, refreshedChallans: refreshed.overdue + refreshed.lateFeesUpdated, promoted };
 }

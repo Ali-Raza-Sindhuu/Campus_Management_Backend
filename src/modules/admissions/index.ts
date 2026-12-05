@@ -18,6 +18,17 @@ import admissionInterviewRoutes from './applications/routes/admissionInterviewRo
 import admissionMeritListRoutes from './applications/routes/admissionMeritListRoutes.js';
 import admissionOfferRoutes from './applications/routes/admissionOfferRoutes.js';
 import admissionWaitlistRoutes from './applications/routes/admissionWaitlistRoutes.js';
+import admissionPaymentRoutes from './applications/routes/admissionPaymentRoutes.js';
+import admissionEnrollmentFeeRoutes from './applications/routes/admissionEnrollmentFeeRoutes.js';
+import admissionEnrollmentRoutes from './applications/routes/admissionEnrollmentRoutes.js';
+import admissionGrievanceRoutes from './applications/routes/admissionGrievanceRoutes.js';
+import admissionReportRoutes from './applications/routes/admissionReportRoutes.js';
+import admissionDashboardRoutes from './applications/routes/admissionDashboardRoutes.js';
+import admissionAidRoutes from './applications/routes/admissionAidRoutes.js';
+import admissionSpecialCasesRoutes from './applications/routes/admissionSpecialCasesRoutes.js';
+import admissionTransferRoutes from './applications/routes/admissionTransferRoutes.js';
+import admissionConditionalCommitteeRoutes from './applications/routes/admissionConditionalCommitteeRoutes.js';
+import admissionCommunicationsRoutes from './applications/routes/admissionCommunicationsRoutes.js';
 
 const router = Router();
 router.use(studentSISRoutes);
@@ -31,6 +42,17 @@ router.use(admissionInterviewRoutes);
 router.use(admissionMeritListRoutes);
 router.use(admissionOfferRoutes);
 router.use(admissionWaitlistRoutes);
+router.use(admissionPaymentRoutes);
+router.use(admissionConditionalCommitteeRoutes);
+router.use(admissionCommunicationsRoutes);
+router.use(admissionEnrollmentFeeRoutes);
+router.use(admissionEnrollmentRoutes);
+router.use(admissionGrievanceRoutes);
+router.use(admissionReportRoutes);
+router.use(admissionDashboardRoutes);
+router.use(admissionAidRoutes);
+router.use(admissionTransferRoutes);
+router.use(admissionSpecialCasesRoutes);
 router.use(admissionSetupRoutes);
 router.use(admissionConfigRoutes);
 router.use(admissionWorkflowRoutes);
@@ -49,6 +71,11 @@ export {
   deliverPendingAdmissionEmails,
   queueAdmissionEmail,
 } from './notifications/services/admissionEmailService.js';
+export {
+  queueDueCommunicationDeliveries,
+  queueAppointmentReminders,
+  processAdmissionCommunicationQueue,
+} from './applications/services/admissionCommunicationsService.js';
 export {
   acceptAdmissionOffer,
   confirmSeatConfirmationFee,

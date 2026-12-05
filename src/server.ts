@@ -5,7 +5,7 @@ import { connectDatabase, disconnectDatabase, markDatabaseReady } from './db/con
 import { connectHrDatabase, disconnectHrDatabase } from './db/hrConnection.js';
 import { runMigrations } from './db/migrate.js';
 import { initializeAdmin } from './modules/auth/index.js';
-import { deliverPendingAdmissionEmails } from './modules/admissions/index.js';
+import { deliverPendingAdmissionEmails, processAdmissionCommunicationQueue } from './modules/admissions/index.js';
 
 const server = http.createServer(app);
 
@@ -43,7 +43,10 @@ server.listen(config.port, () => {
     }
     markDatabaseReady();
     console.log('Database initialized and ready.');
-    setInterval(() => { void deliverPendingAdmissionEmails().catch((error: unknown) => console.error('Admission email delivery configuration/error:', error instanceof Error ? error.message : String(error))); }, 30000);
+    setInterval(() => {
+      void processAdmissionCommunicationQueue().catch((error: unknown) => console.error('Admission communication queue processing failed:', error instanceof Error ? error.message : String(error)));
+      void deliverPendingAdmissionEmails().catch((error: unknown) => console.error('Admission email delivery configuration/error:', error instanceof Error ? error.message : String(error)));
+    }, 30000);
   }).catch((error: unknown) => console.error('Database initialization failed. Readiness will remain unavailable.', error));
 });
 

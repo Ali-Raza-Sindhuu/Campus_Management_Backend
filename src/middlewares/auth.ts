@@ -3,12 +3,15 @@ import { getAdmissionSessionAccountId, getSessionUserId, removeSession } from '.
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../db/connection.js';
 import { AdmissionAccount, Role, User } from '../models/index.js';
+import { ApplicantAuthProfile } from '../modules/admissions/applications/models/applicantAuth.js';
+import { getApplicantSessionAccountId } from '../modules/admissions/applications/services/applicantAuthService.js';
 
 declare module 'express-serve-static-core' {
   interface Request {
     authenticatedUser?: User;
     authenticatedRole?: Role;
     admissionAccount?: AdmissionAccount;
+    applicantAuthProfile?: ApplicantAuthProfile;
   }
 }
 
@@ -22,6 +25,22 @@ export async function requireAdmissionAuth(request: Request, response: Response,
   request.admissionAccount = account;
   request.authenticatedUser = user;
   request.authenticatedRole = role;
+  next();
+}
+
+export async function requireApplicantAuth(request: Request, response: Response, next: NextFunction): Promise<void> {
+  const accountId = await getApplicantSessionAccountId(request.cookies?.applicant_session);
+  if (!accountId) { response.status(401).json({ success: false, message: 'Authentication required', errors: [] }); return; }
+  const [account, profile] = await Promise.all([
+    AdmissionAccount.findByPk(accountId),
+    ApplicantAuthProfile.findByPk(accountId),
+  ]);
+  if (!account || account.accountStatus !== 'ACTIVE' || !profile || !profile.emailVerifiedAt || !profile.phoneVerifiedAt) {
+    response.status(401).json({ success: false, message: 'Authentication required', errors: [] });
+    return;
+  }
+  request.admissionAccount = account;
+  request.applicantAuthProfile = profile;
   next();
 }
 

@@ -35,6 +35,7 @@ type ApplicationRow = {
   admissionCategory: string;
   extraMarks: unknown;
   quotaClaim: unknown;
+  quotaClaims?: Array<{ quotaCode: string; quotaTypeId: number; status: string }>;
 };
 type QuotaRow = {
   offeringId: number;
@@ -126,6 +127,7 @@ export interface MeritApplicationScores {
   testScores: Array<{ score: number; maximumScore: number }>;
   interviewScores: Array<{ score: number; maximumScore: number }>;
   extraMarks: Array<{ score: number; maximumScore: number }>;
+  committeeScore: number | null;
   submittedAt: string | null;
 }
 
@@ -155,6 +157,11 @@ export function computeMerit(application: MeritApplicationScores, formula: Merit
     } else if (component.type === 'INTERVIEW_SCORE') {
       if (!interview) throw new AdmissionMeritListError(409, 'A complete, locked interview result is required by the merit formula.', [{ field: 'interview', applicationId: application.applicationId }]);
       scores.INTERVIEW_SCORE = interview;
+    } else if (component.type === 'COMMITTEE_SCORE') {
+      if (application.committeeScore == null) {
+        throw new AdmissionMeritListError(409, 'A consolidated committee score is required by the merit formula.', [{ field: 'committeeReview', applicationId: application.applicationId }]);
+      }
+      scores.COMMITTEE_SCORE = application.committeeScore;
     } else {
       if (!extra) throw new AdmissionMeritListError(409, 'Valid extra marks are required by the merit formula.', [{ field: 'extraMarks', applicationId: application.applicationId }]);
       scores.EXTRA_MARKS = extra;
@@ -273,12 +280,17 @@ function applicationClaimsQuota(application: ApplicationRow, quota: QuotaRow): b
   if (quota.quotaCode.toUpperCase() === 'OPEN_MERIT') return true;
   const claims = parseQuotaClaim(application.quotaClaim);
   const keys = [quota.quotaCode.toUpperCase(), `ID:${quota.quotaTypeId}`];
+  const persisted = application.quotaClaims?.find((claim) =>
+    claim.quotaCode.toUpperCase() === quota.quotaCode.toUpperCase()
+      || claim.quotaTypeId === quota.quotaTypeId,
+  );
+  if (persisted) return !Boolean(quota.requiresVerification) || persisted.status === 'VERIFIED';
+  if (Boolean(quota.requiresVerification)) return false;
   const explicitClaim = keys.some((key) => claims.claimed.has(key));
   const explicitVerified = keys.some((key) => claims.verified.has(key));
   const matchesType = quotaMatchesApplicantType(quota.applicantTypes, application.applicantType);
-  if (matchesType) return !Boolean(quota.requiresVerification) || explicitVerified;
-  if (!explicitClaim) return false;
-  return !Boolean(quota.requiresVerification) || explicitVerified;
+  if (matchesType) return true;
+  return explicitClaim && explicitVerified;
 }
 
 function preferenceEligibility(
@@ -473,6 +485,29 @@ async function buildCandidates(
   }
 
   const applicationIds = applications.map((application) => application.id);
+  const persistedClaims = await selectRows<{
+    applicationId: number;
+    quotaTypeId: number;
+    quotaCode: string;
+    status: string;
+  }>(
+    `SELECT claim.application_id AS applicationId, claim.quota_type_id AS quotaTypeId,
+            quota.code AS quotaCode, claim.status
+       FROM admission_quota_claims claim
+       JOIN admission_quota_types quota ON quota.id=claim.quota_type_id
+      WHERE claim.application_id IN (:applicationIds)`,
+    { applicationIds },
+    transaction,
+  );
+  const claimsByApplication = new Map<number, typeof persistedClaims>();
+  for (const claim of persistedClaims) {
+    const current = claimsByApplication.get(claim.applicationId) ?? [];
+    current.push(claim);
+    claimsByApplication.set(claim.applicationId, current);
+  }
+  for (const application of applications) {
+    application.quotaClaims = claimsByApplication.get(application.id) ?? [];
+  }
   const preferences = await selectRows<Preference & { applicationId: number }>(
     `SELECT pref.application_id AS applicationId,
             COALESCE(pref.program_admission_session_id, app.program_admission_session_id) AS offeringId,
@@ -684,6 +719,23 @@ async function buildCandidates(
     interviewsByApplicationAndOffering.set(key, list);
   }
 
+  const committeeRows = await selectRows<{ applicationId: number; offeringId: number; score: number | string }>(
+    `SELECT application_id AS applicationId,
+            program_admission_session_id AS offeringId,
+            consolidated_score AS score
+       FROM admission_committee_reviews
+      WHERE program_admission_session_id IN (:offeringIds)
+        AND application_id IN (:applicationIds)
+        AND status IN ('CONSOLIDATED', 'DECIDED')
+        AND consolidated_score IS NOT NULL`,
+    { offeringIds: scopedOfferingIds, applicationIds: scopedApplicationIds },
+    transaction,
+  );
+  const committeeScoresByApplicationAndOffering = new Map<string, number>();
+  for (const row of committeeRows) {
+    committeeScoresByApplicationAndOffering.set(pairKey(row.applicationId, row.offeringId), Number(row.score));
+  }
+
   const candidates: Candidate[] = [];
   const ineligibleEntries: DraftEntry[] = [];
   const formulaIds = new Set<number>();
@@ -775,6 +827,7 @@ async function buildCandidates(
       testScores: testScoresByOffering.get(offeringId) ?? [],
       interviewScores: interviewScoresByOffering.get(offeringId) ?? [],
       extraMarks,
+      committeeScore: committeeScoresByApplicationAndOffering.get(pairKey(application.id, offeringId)) ?? null,
       submittedAt: application.submittedAt ? new Date(application.submittedAt).toISOString() : null,
     });
     const firstPreference = scoredPreferences.find((preference) => preference.eligibility.outcome === 'PASS');

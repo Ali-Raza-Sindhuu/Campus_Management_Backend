@@ -8,6 +8,7 @@ import { buildAssessment, FeeError, issueAssessment, settleChallan } from '../..
 import { checkStacking, evaluateEligibility, meritAwardPercent, requiredAuthority, type ApplicantFacts, type ExistingAward, type SchemeFacts } from './scholarshipEngine.js';
 import { audit } from '../../../../services/admission/auditLog.js';
 import { toMinor } from '../../fees/services/money.js';
+import { listVerifiedQuotaClaims } from '../../applications/services/admissionSpecialCasesService.js';
 
 export class ScholarshipError extends Error { constructor(message: string, public status = 409, public reasons: string[] = []) { super(message); } }
 const OPEN_AWARD = ['PENDING_ACCEPTANCE', 'ACTIVE'];
@@ -19,11 +20,14 @@ export const schemeFacts = (scheme: Row): SchemeFacts => ({
 });
 
 export async function applicantFacts(context: AdmissionContext, needAssessment: Record<string, unknown> | null, transaction?: Transaction): Promise<ApplicantFacts> {
-  const documents = await ApplicationDocument.findAll({ where: { applicationId: context.application.id, verificationStatus: 'VERIFIED' }, transaction });
+  const [documents, quotaClaims] = await Promise.all([
+    ApplicationDocument.findAll({ where: { applicationId: context.application.id, verificationStatus: 'VERIFIED' }, transaction }),
+    listVerifiedQuotaClaims(context.application.id, transaction),
+  ]);
   const reference = context.classesStartDate && context.classesStartDate > todayIso() ? context.classesStartDate : todayIso();
   return {
     applicantType: context.application.applicantType, programId: context.program.id, awardLevel: context.awardLevel, bestPercentage: context.bestPercentage, ageYears: context.dateOfBirth ? ageOn(context.dateOfBirth, reference) : null,
-    documentTypes: documents.map((document) => document.documentType), needAssessment, gender: typeof context.profile.gender === 'string' ? context.profile.gender : null, positionHolder: needAssessment?.positionHolder === true, today: todayIso(),
+    documentTypes: documents.map((document) => document.documentType), needAssessment, gender: typeof context.profile.gender === 'string' ? context.profile.gender : null, positionHolder: needAssessment?.positionHolder === true, verifiedQuotaCodes: quotaClaims.map((claim) => claim.quotaCode), today: todayIso(),
   };
 }
 

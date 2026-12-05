@@ -48,6 +48,7 @@ function mockAuditDatabase(
     courses?: typeof curriculumCourses;
     transcript?: typeof transcriptTerms;
     prerequisites?: Array<Record<string, unknown>>;
+    transferCredits?: Array<Record<string, unknown>>;
   } = {},
 ): void {
   context.mock.method(sequelize, 'query', async (sql) => {
@@ -56,6 +57,7 @@ function mockAuditDatabase(
     if (sql.includes('FROM curriculum_courses cc')) return options.courses ?? curriculumCourses;
     if (sql.includes('FROM curriculum_elective_groups eg')) return [{ id: 1, code: 'EL-GRP', name: 'Elective Group', required_credits: 3, minimum_courses: 1 }];
     if (sql.includes('FROM academic_result_records r') && sql.includes('gsv.repeated_course_rule')) return options.records ?? publishedRecords();
+    if (sql.includes('FROM academic_transfer_credits')) return options.transferCredits ?? [];
     if (sql.includes('FROM course_prerequisites cp')) return options.prerequisites ?? [{
       course_id: 101,
       prerequisite_course_id: 100,
@@ -126,6 +128,47 @@ test('repeat policy controls whether an earlier passing attempt satisfies a requ
   });
   assert.equal(replaced.isEligibleForGraduation, false);
   assert.equal(counted.isEligibleForGraduation, true);
+});
+
+test('degree audit counts transferred mapped and elective credits without changing CGPA', async (context) => {
+  mockAuditDatabase(context, {
+    courses: [
+      ...curriculumCourses,
+      { course_id: 105, code: 'CS105', name: 'Second Elective', credits: 3, is_mandatory: 0, classification: 'ELECTIVE', elective_group_id: 1 },
+    ],
+    transferCredits: [
+      {
+        course_id: 101,
+        credits: 3,
+        requirement_type: 'CORE',
+        elective_group_id: null,
+        external_course_code: 'EXT101',
+        external_course_name: 'Transferred Core',
+        external_grade: 'B',
+        source_line_id: 500,
+      },
+      {
+        course_id: null,
+        credits: 3,
+        requirement_type: 'ELECTIVE',
+        elective_group_id: 1,
+        external_course_code: 'EXT-E',
+        external_course_name: 'Transferred Elective',
+        external_grade: 'A',
+        source_line_id: 501,
+      },
+    ],
+  });
+
+  const result = await degreeAudit(1001);
+
+  assert.deepEqual(result.missingCoreCourses.map(({ courseId }: { courseId: number }) => courseId), [102]);
+  assert.equal(result.totalCreditsEarned, 12);
+  assert.deepEqual(result.unmetElectiveGroups.map((group: { earnedCredits: number; missingCredits: number }) => ({
+    earnedCredits: group.earnedCredits,
+    missingCredits: group.missingCredits,
+  })), [{ earnedCredits: 3, missingCredits: 0 }]);
+  assert.equal(result.currentCgpa, 2.8);
 });
 
 test('fully completed student has no audit deficiencies and remains graduation-eligible', async (context) => {

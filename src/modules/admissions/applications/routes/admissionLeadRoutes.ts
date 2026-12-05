@@ -119,6 +119,7 @@ router.post('/admin/admissions/leads', requirePermission('admission.lead.create'
     utmContent: z.string().trim().max(120).nullable().optional(),
     message: z.string().trim().max(2000).nullable().optional(),
     consent: z.boolean(),
+    referralCode: z.string().trim().max(40).nullable().optional(),
   }).strict().safeParse(request.body);
   if (!parsed.success) { sendError(response, next, parsed.error); return; }
   await mutate(response, next, async (transaction) => {

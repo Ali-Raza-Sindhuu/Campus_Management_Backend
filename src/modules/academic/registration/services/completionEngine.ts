@@ -41,6 +41,8 @@ export interface ProgrammeCompletionInput {
   academicRecord: AcademicRecordEntry[];
   currentCgpa: number;
   repeatedCourseRule?: 'REPLACE' | 'AVERAGE' | 'COUNT_ALL';
+  additionalCompletedCredits?: number;
+  transferredElectiveCredits?: Array<{ credits: number; electiveGroupId?: number | null }>;
 }
 
 export interface ProgrammeCompletionResult {
@@ -109,7 +111,9 @@ export function evaluateProgrammeCompletion(input: ProgrammeCompletionInput): Pr
   // Graduation requirements count a course once; its repeat rule decides which attempts establish a pass.
   const passedCoursesMap = resolvePassedCourses(input.academicRecord, input.repeatedCourseRule);
 
-  const totalCreditsEarned = Array.from(passedCoursesMap.values()).reduce((sum, course) => sum + course.credits, 0);
+  const additionalCompletedCredits = Math.max(0, input.additionalCompletedCredits ?? 0);
+  const totalCreditsEarned = Array.from(passedCoursesMap.values()).reduce((sum, course) => sum + course.credits, 0)
+    + additionalCompletedCredits;
   const creditsRemaining = Math.max(0, input.requiredCredits - totalCreditsEarned);
   if (totalCreditsEarned < input.requiredCredits) {
     deficiencies.push(`Total credits shortfall: ${totalCreditsEarned}/${input.requiredCredits} earned (${creditsRemaining} credits remaining).`);
@@ -150,6 +154,9 @@ export function evaluateProgrammeCompletion(input: ProgrammeCompletionInput): Pr
         groupCoursesPassed += 1;
       }
     }
+    groupCreditsEarned += (input.transferredElectiveCredits ?? [])
+      .filter((credit) => credit.electiveGroupId === group.id)
+      .reduce((sum, credit) => sum + Math.max(0, credit.credits), 0);
 
     const creditsMissing = Math.max(0, group.requiredCredits - groupCreditsEarned);
     const countMissing = Math.max(0, group.minimumCourses - groupCoursesPassed);

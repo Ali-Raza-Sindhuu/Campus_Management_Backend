@@ -607,3 +607,68 @@ Chunk 3 continuation adds scoped registration-window checks inside registration 
 - Added focused program-offering/catalog publishing service, controller and routes with the required workflow transitions and publishing-event history.
 - Added protected publishing queue/CRUD endpoints and rate-limited public program list, detail, and program-lead endpoints; public responses omit internal IDs and seat counts.
 - Publishing is blocked unless the program is active, an approved active curriculum exists, and a program catalog page exists. Published offerings auto-close on date or zero seats.
+
+## Applicant API handoff — ADM-7
+
+Status: implemented, awaiting approval.
+
+Applicant routes use the separate `/api/v1/applicant/*` realm and `requireApplicantAuth`. Applicant sessions use `applicant_session`; staff and legacy admission sessions are not accepted. Ownership queries return 404 for cross-applicant resources. Auth, OTP, public inquiry and public result lookup routes use rate limits. Public result lookup requires application number plus date of birth and returns only published test/merit data.
+
+Implemented route families:
+
+- Auth/profile: register, OTP verify/resend, login, refresh, logout, forgot/reset/change password, profile, deletion request.
+- Applications: open cycles, form definition, draft create/get/list, section autosave, education records, preferences, documents, submit, withdraw.
+- Payments: application/payment status, challan and receipt PDFs, application and seat-confirmation fee challans, enrollment invoice preview/create.
+- Tracking/results: applicant-safe timeline, roll slips, published test results, published merit position, offer and enrollment status.
+- Offers: list/get/letter, accept, decline, confirm paid seat confirmation fee.
+- Grievances: list/get/create public-safe grievance records.
+- Preferences/inquiry: notification preferences and public inquiry submission.
+
+The applicant route implementation reuses ADM-1 through ADM-6 services for eligibility, submission, fees, offers, enrollment, grievances and leads. It does not duplicate those business rules.
+
+Frontend implementation contract: [APPLICANT_API_FRONTEND_HANDOFF.md](APPLICANT_API_FRONTEND_HANDOFF.md).
+
+Progress line: Applicant API backend: implemented, awaiting approval
+
+## Applicant API additions — ADM-7B
+
+Status: implemented, awaiting approval.
+
+Added `/api/v1/applicant/*` routes for public scholarship schemes, scholarship applications/status/appeals, awards and applicant response; international profiles, English tests, foreign certificate evaluations, quota claims and accommodation requests; supplemental document uploads; transfer credit submissions/results and re-evaluation requests; offer conditions, deferrals and referee invitation status; and appointment cancellation. Existing applicant communication preferences, consent history, appointment booking, privacy requests and export endpoints remain in the communications routes.
+
+All application-scoped additions use applicant authentication and verify application ownership. Documents are validated using the configured admission document type, MIME, size and file-signature checks. Transfer transcripts can be uploaded as multiple active transcript records; condition submissions verify the attached document IDs belong to the same application. Passport/visa values and quota identifiers are masked in applicant responses. Migration 373 adds the TRANSCRIPT document type and condition supporting-document IDs; it is registered but was not run.
+
+Frontend contract and state diagram: [APPLICANT_API_FRONTEND_HANDOFF.md](APPLICANT_API_FRONTEND_HANDOFF.md). The supplied frontend audit has no numbered section 5.2; the handoff maps the concrete pages/components named in its sections 1–2 and identifies the new panels that still need frontend adoption.
+
+Progress line: Applicant API additions: implemented, awaiting approval
+
+## Scholarships and Aid backend — ADM-8
+
+Status: implemented, awaiting approval.
+
+Migration:
+
+- `368-scholarships-aid-scheme-complete` — adds reference scheme types, scheme versions and version identifiers, budget/cap fields, award proposal keys, appeal fields, renewal runs/results, reinstatement requests, award letter history and SIS handover tracking. Registered in `src/db/migrate.ts` and `src/db/migrationStatus.ts`; unapplied until migration approval.
+
+Ownership and relationships:
+
+- Schemes, applications and awards remain owned by Admissions.
+- Fee concessions and reassessment continue through `FeeAdjustment` and `buildAssessment/issueAssessment/reassessApplication` in the Finance fee services.
+- Enrollment creates the admission entitlement, with Finance concession scheduling. SIS award-record handover is represented by `AdmissionScholarshipEntitlement.sisScholarshipRecordId`; no existing SIS scholarship creation service was found in static review, so live SIS record handover is an explicit integration gap (`not found - please verify`) until an SIS service exists or is implemented.
+- Academic renewal inputs come from `academic_student_term_records` (`cgpa`, `credit_hours_earned`) and award rules from the scholarship continuation/renewal JSON.
+- Offer letters append active/pending scholarship benefit text; fee preview/create include active scholarship awards.
+- Withdrawal and award status paths reverse or reassess Finance concessions.
+
+Key implementation:
+
+- [scholarshipAidService.ts](/D:/Campus-Management-System/Campus_Management_Backend/src/modules/admissions/scholarships/services/scholarshipAidService.ts) — reference types, scheme validation, versioning guard, stacking guard, budget/cap queries.
+- [scholarshipAwardService.ts](/D:/Campus-Management-System/Campus_Management_Backend/src/modules/admissions/scholarships/services/scholarshipAwardService.ts) — merit dry-run/commit, applications, appeals, over-award, accept/revoke and award PDFs.
+- [scholarshipRenewalService.ts](/D:/Campus-Management-System/Campus_Management_Backend/src/modules/admissions/scholarships/services/scholarshipRenewalService.ts) — disbursement preview/handover, renewal dry-run/run, reinstatement, override and reports.
+- [admissionAidRoutes.ts](/D:/Campus-Management-System/Campus_Management_Backend/src/modules/admissions/applications/routes/admissionAidRoutes.ts) — admin permission-aware aid endpoints and applicant reinstatement.
+- [scholarshipAidPolicy.test.ts](/D:/Campus-Management-System/Campus_Management_Backend/src/modules/admissions/tests/scholarshipAidPolicy.test.ts) — stacking, caps, version lock, appeal reviewer separation, over-award and exact-threshold renewal policies.
+
+Frontend implementation contract:
+
+- [SCHOLARSHIPS_FRONTEND_HANDOFF.md](/D:/Campus-Management-System/Campus_Management_Backend/SCHOLARSHIPS_FRONTEND_HANDOFF.md)
+
+Progress line: Scholarships backend: implemented, awaiting approval

@@ -17,6 +17,7 @@ import {
 } from '../../student-records/services/admissionReadiness.js';
 import { assertApplicationEligibleForCurrentRules, latestApplicationEligibility } from '../services/admissionEligibilityService.js';
 import { AdmissionEligibilityError } from '../services/admissionEligibilityService.js';
+import { assertReapplicationAllowed } from '../services/admissionApplicationService.js';
 import {
   AcademicRecord,
   AdmissionAccount,
@@ -814,6 +815,10 @@ export async function uploadDocument(request: Request, response: Response): Prom
     'INTERMEDIATE_CERTIFICATE',
     'INTERMEDIATE_TRANSCRIPT',
     'PREVIOUS_DEGREE',
+    'STATEMENT_OF_PURPOSE',
+    'RESEARCH_PROPOSAL',
+    'PORTFOLIO',
+    'REFEREE_LETTER',
     'ADDITIONAL',
   ]);
   if (!documentType.success || !allowedDocumentTypes.has(documentType.data)) {
@@ -1317,6 +1322,7 @@ export async function submitManualApplication(request: Request, response: Respon
         });
       return;
     }
+    await assertReapplicationAllowed(application, transaction);
     const fee = Number(
       (application.get('programAdmissionSession') as ProgramAdmissionSession).applicationFee
     );
@@ -1534,6 +1540,7 @@ export async function submitApplication(request: Request, response: Response): P
     }
 
     const isCorrectionSubmission = application.applicationStatus === 'NEEDS_CORRECTION';
+    if (!isCorrectionSubmission) await assertReapplicationAllowed(application, transaction);
     const nextStatus = isCorrectionSubmission ? 'UNDER_REVIEW' : 'SUBMITTED';
     await application.update(
       {

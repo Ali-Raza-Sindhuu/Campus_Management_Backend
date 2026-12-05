@@ -161,6 +161,19 @@ const migrationNames = [
   '358-admission-merit-runs',
   '359-admission-offers',
   '360-admission-seat-ledger-waitlist-letters',
+  '361-admission-payment-purpose-reconciliation',
+  '362-admission-enrollment-fee-entitlements',
+  '363-admission-enrollment-provisioning',
+  '364-admission-grievances',
+  '365-admission-reports-dashboard',
+  '366-applicant-auth',
+  '367-applicant-application-workflow',
+  '368-scholarships-aid-scheme-complete',
+  '369-admission-international-claims-accommodations',
+  '370-admission-transfer-credit',
+  '371-admission-conditional-offers-deferrals-committee',
+  '372-admission-communications-referrals-privacy',
+  '373-admission-applicant-api-additions',
 ];
 
 try {

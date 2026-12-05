@@ -8,10 +8,52 @@ import {
   AdmissionApplicationEvent,
   AdmissionApplicationPreference,
 } from '../models/admissionApplications.js';
+import { canReapply } from './transferCreditPolicy.js';
 
 export class AdmissionApplicationError extends Error {
   constructor(public status: number, message: string, public errors: Array<Record<string, unknown>> = []) {
     super(message);
+  }
+}
+
+export async function assertReapplicationAllowed(application: AdmissionApplication, transaction: Transaction): Promise<void> {
+  const cycle = await AdmissionSession.findByPk(application.admissionSessionId, {
+    transaction,
+    lock: transaction.LOCK.UPDATE,
+  });
+  if (!cycle) throw new AdmissionApplicationError(409, 'The admission cycle is unavailable.');
+
+  const previous = await sequelize.query<{ id: number; status: string }>(
+    `SELECT DISTINCT prior.id, prior.application_status AS status
+       FROM admission_applications current
+       JOIN admission_applications prior
+         ON prior.id<>current.id
+        AND prior.admission_session_id<>current.admission_session_id
+        AND (
+          (current.applicant_id IS NOT NULL AND prior.applicant_id=current.applicant_id)
+          OR (current.admission_account_id IS NOT NULL AND prior.admission_account_id=current.admission_account_id)
+          OR (
+            JSON_UNQUOTE(JSON_EXTRACT(current.applicant_profile,'$.cnic')) IS NOT NULL
+            AND REPLACE(REPLACE(JSON_UNQUOTE(JSON_EXTRACT(current.applicant_profile,'$.cnic')),'-',''),' ','')
+              = REPLACE(REPLACE(JSON_UNQUOTE(JSON_EXTRACT(prior.applicant_profile,'$.cnic')),'-',''),' ','')
+          )
+        )
+      WHERE current.id=:applicationId
+        AND prior.submitted_at IS NOT NULL
+        AND prior.application_status NOT IN ('DRAFT','WITHDRAWN_DRAFT')`,
+    { replacements: { applicationId: application.id }, type: QueryTypes.SELECT, transaction },
+  );
+  const priorStatuses = previous.map((row) => row.status);
+  if (!canReapply({
+    policy: cycle.reapplicationPolicy,
+    priorStatuses,
+    maximumApplications: cycle.maxApplicationsPerApplicant == null
+      ? null
+      : Number(cycle.maxApplicationsPerApplicant),
+  })) {
+    throw new AdmissionApplicationError(409, 'This admission cycle does not allow another application based on the applicant prior history.', [
+      { field: 'reapplicationPolicy', message: 'The cycle reapplication policy blocked submission.', priorApplicationCount: priorStatuses.length },
+    ]);
   }
 }
 
@@ -340,13 +382,16 @@ export async function transitionApplication(input: {
       break;
   }
   if (errors.length) throw new AdmissionApplicationError(422, 'Application transition has validation errors.', errors);
+  if (input.target === 'SUBMIT' && previous === 'DRAFT') {
+    await assertReapplicationAllowed(application, input.transaction);
+  }
 
   await application.update({
     applicationStatus: next,
     ...(input.target === 'SUBMIT' ? { submittedAt: new Date(), applicationNumber: await issueApplicationNumber(application, input.transaction) } : {}),
     updatedBy: input.actorId,
   }, { transaction: input.transaction });
-  await AdmissionStatusHistory.create({
+  const history = await AdmissionStatusHistory.create({
     applicationId: application.id,
     previousStatus: previous,
     newStatus: next,
@@ -355,6 +400,17 @@ export async function transitionApplication(input: {
   }, { transaction: input.transaction });
   await addEvent(application.id, `STATUS_${input.target}`, input.actorId, input.note ?? null, input.reasonCode ?? null, { previousStatus: previous, newStatus: next }, input.transaction);
   await audit(input.actorId, `ADMISSION_APPLICATION_${input.target}`, 'AdmissionApplication', application.id, { previousStatus: previous, newStatus: next, reasonCode: input.reasonCode ?? null }, input.transaction);
+  const communication = input.target === 'SUBMIT'
+    ? ['APPLICATION_SUBMITTED', 'Application submitted', 'Your application has been submitted.']
+    : input.target === 'CORRECTION_REQUIRED'
+      ? ['CORRECTION_REQUESTED', 'Application returned for correction', input.note ?? 'Your application requires corrections.']
+      : input.target === 'VERIFIED'
+        ? ['APPLICATION_VERIFIED', 'Application verified', 'Your application has been verified.']
+        : null;
+  if (communication) {
+    const { notifyApplication } = await import('../../notifications/services/admissionNotifications.js');
+    await notifyApplication(application, `application-status:${String(history.get('id'))}`, communication[0], communication[1], communication[2], input.transaction);
+  }
   return application;
 }
 

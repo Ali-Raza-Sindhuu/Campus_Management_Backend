@@ -4,9 +4,9 @@ import { resolve, relative, isAbsolute } from 'node:path';
 import { z } from 'zod';
 import { sequelize } from '../../../../db/connection.js';
 import { config } from '../../../../config/env.js';
-import { requireAuth } from '../../../../middlewares/auth.js';
+import { requireApplicantAuth, requireAuth } from '../../../../middlewares/auth.js';
 import { requirePermission } from '../../../../middlewares/hrPermissions.js';
-import { ApplicationDocument } from '../../../../models/index.js';
+import { AdmissionApplication, ApplicationDocument } from '../../../../models/index.js';
 import {
   AdmissionDocumentError,
   assignDocuments,
@@ -99,6 +99,48 @@ router.post('/admin/admissions/applications/:id/documents/reupload', requirePerm
     actorId: actorId(request),
     transaction,
   }), 201);
+});
+
+router.post('/applicant/applications/:id/documents/supplemental', requireApplicantAuth, upload.single('file'), async (request, response, next) => {
+  const applicationId = parseId(request, response);
+  const accountId = request.admissionAccount?.id;
+  if (applicationId == null) return;
+  if (accountId == null) { response.status(401).json({ success: false, message: 'Applicant authentication is required.', errors: [] }); return; }
+  if (!request.file) {
+    response.status(422).json({ success: false, message: 'A file is required.', errors: [{ field: 'file', message: 'Upload a PDF, JPEG or PNG file.' }] });
+    return;
+  }
+  const parsed = z.object({
+    documentType: z.enum(['ADDITIONAL', 'TRANSCRIPT', 'MATRIC_TRANSCRIPT', 'INTERMEDIATE_TRANSCRIPT', 'PREVIOUS_DEGREE']),
+  }).strict().safeParse(request.body);
+  if (!parsed.success) { sendError(response, next, parsed.error); return; }
+  try {
+    const application = await AdmissionApplication.findOne({ where: { id: applicationId, admissionAccountId: accountId } });
+    if (!application || ['WITHDRAWN', 'REJECTED', 'INELIGIBLE', 'ENROLLED'].includes(application.applicationStatus)) {
+      throw new AdmissionDocumentError(404, 'Application not found.');
+    }
+    await mutate(response, next, async (transaction) => {
+      const document = await reuploadDocument({
+        applicationId,
+        documentType: parsed.data.documentType,
+        file: request.file!,
+        actorId: request.admissionAccount?.userId ?? actorId(request),
+        transaction,
+        allowMultipleActive: true,
+      });
+      return {
+        id: document.id,
+        documentType: document.documentType,
+        version: document.version,
+        isActive: document.isActive,
+        originalFilename: document.originalFilename,
+        mimeType: document.mimeType,
+        fileSize: document.fileSize,
+        verificationStatus: document.verificationStatus,
+        uploadedAt: document.uploadedAt,
+      };
+    }, 201);
+  } catch (error) { sendError(response, next, error); }
 });
 
 router.get('/admin/admissions/documents/:documentId/versions', requirePermission('admission.document.view'), async (request, response, next) => {

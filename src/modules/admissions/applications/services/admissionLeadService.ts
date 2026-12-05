@@ -6,6 +6,7 @@ import { AdmissionApplicant } from '../models/admissionApplications.js';
 import { AdmissionLeadActivity } from '../models/admissionLeads.js';
 import { audit } from '../../../../services/admission/auditLog.js';
 import { queueAdmissionEmail } from '../../notifications/services/admissionEmailService.js';
+import { resolveReferralPartnerId } from './admissionReferralService.js';
 
 export class AdmissionLeadError extends Error {
   constructor(public status: number, message: string, public errors: Array<Record<string, unknown>> = []) {
@@ -30,6 +31,7 @@ export interface LeadInput {
   utmContent?: string | null;
   message?: string | null;
   consent: boolean;
+  referralCode?: string | null;
   actorId?: number | null;
 }
 
@@ -39,6 +41,7 @@ function normalize(value: string): string {
 
 export async function createOrDedupeLead(input: LeadInput, transaction?: Transaction) {
   const cycleId = input.cycleId ?? null;
+  const referralPartnerId = await resolveReferralPartnerId(input.referralCode, transaction);
   let existing: Row | null = null;
   try {
     existing = await AdmissionInquiry.findOne({
@@ -80,6 +83,7 @@ export async function createOrDedupeLead(input: LeadInput, transaction?: Transac
       utmTerm: input.utmTerm ?? existing.utmTerm,
       utmContent: input.utmContent ?? existing.utmContent,
       consent: input.consent,
+      ...(referralPartnerId ? { referralPartnerId, referredBy: input.referralCode?.trim().toUpperCase() ?? null } : {}),
     }, { transaction });
     return { lead: existing, deduplicated: true };
   }
@@ -106,7 +110,8 @@ export async function createOrDedupeLead(input: LeadInput, transaction?: Transac
     utmTerm: input.utmTerm ?? null,
     utmContent: input.utmContent ?? null,
     consent: input.consent,
-    referredBy: null,
+    referralPartnerId,
+    referredBy: input.referralCode?.trim().toUpperCase() ?? null,
     notes: input.message ?? null,
     status: 'NEW',
     leadStatus: 'NEW',

@@ -1,5 +1,5 @@
-import { createHmac, timingSafeEqual } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import { isAbsolute, relative, resolve } from 'node:path';
 import { Op, type Transaction } from 'sequelize';
 import { config } from '../../../../config/env.js';
@@ -15,6 +15,34 @@ import {
 export class AdmissionDocumentError extends Error {
   constructor(public status: number, message: string, public errors: Array<Record<string, unknown>> = []) {
     super(message);
+  }
+}
+
+export function validateAdmissionDocumentUpload(input: {
+  file: { buffer: Buffer; mimetype: string; size: number };
+  allowedMimeTypes: string[];
+  maximumSizeBytes: number;
+}): void {
+  if (!input.allowedMimeTypes.includes(input.file.mimetype)) {
+    throw new AdmissionDocumentError(422, 'Uploaded file type is not allowed.', [
+      { field: 'file', mimeType: input.file.mimetype, message: 'Upload an allowed file type.' },
+    ]);
+  }
+  if (input.file.size > input.maximumSizeBytes) {
+    throw new AdmissionDocumentError(422, 'Uploaded file exceeds the maximum size.', [
+      { field: 'file', maximumSizeBytes: input.maximumSizeBytes, message: `Maximum file size is ${input.maximumSizeBytes} bytes.` },
+    ]);
+  }
+  const pdf = input.file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
+  const jpeg = input.file.buffer[0] === 0xff && input.file.buffer[1] === 0xd8 && input.file.buffer[2] === 0xff;
+  const png = input.file.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  const validContent = (input.file.mimetype === 'application/pdf' && pdf)
+    || (input.file.mimetype === 'image/jpeg' && jpeg)
+    || (input.file.mimetype === 'image/png' && png);
+  if (!validContent) {
+    throw new AdmissionDocumentError(422, 'File content does not match its declared type.', [
+      { field: 'file', message: 'Upload a valid PDF, JPEG or PNG file.' },
+    ]);
   }
 }
 
@@ -54,6 +82,7 @@ export async function reuploadDocument(input: {
   file: { buffer: Buffer; originalname: string; mimetype: string; size: number };
   actorId: number | null;
   transaction: Transaction;
+  allowMultipleActive?: boolean;
 }) {
   const application = await AdmissionApplication.findByPk(input.applicationId, { transaction: input.transaction, lock: input.transaction.LOCK.UPDATE });
   if (!application) throw new AdmissionDocumentError(404, 'Application not found');
@@ -72,17 +101,9 @@ export async function reuploadDocument(input: {
 
   const allowedMimeTypes = checklist?.allowedMimeTypes ?? documentType.allowedMimeTypes;
   const maximumSize = checklist?.maximumSizeBytes ?? documentType.maximumSizeBytes;
-  if (!allowedMimeTypes.includes(input.file.mimetype)) throw new AdmissionDocumentError(422, 'Uploaded file type is not allowed.', [{ field: 'file', mimeType: input.file.mimetype, message: 'Upload an allowed file type.' }]);
-  if (input.file.size > maximumSize) throw new AdmissionDocumentError(422, 'Uploaded file exceeds the maximum size.', [{ field: 'file', maximumSizeBytes: maximumSize, message: `Maximum file size is ${maximumSize} bytes.` }]);
-  const pdf = input.file.buffer.subarray(0, 5).toString('ascii') === '%PDF-';
-  const jpeg = input.file.buffer[0] === 0xff && input.file.buffer[1] === 0xd8 && input.file.buffer[2] === 0xff;
-  const png = input.file.buffer.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
-  const validContent = (input.file.mimetype === 'application/pdf' && pdf)
-    || (input.file.mimetype === 'image/jpeg' && jpeg)
-    || (input.file.mimetype === 'image/png' && png);
-  if (!validContent) throw new AdmissionDocumentError(422, 'File content does not match its declared type.', [{ field: 'file', message: 'Upload a valid PDF, JPEG or PNG file.' }]);
+  validateAdmissionDocumentUpload({ file: input.file, allowedMimeTypes, maximumSizeBytes: maximumSize });
 
-  const active = await ApplicationDocument.findOne({
+  const active = input.allowMultipleActive ? null : await ApplicationDocument.findOne({
     where: {
       applicationId: input.applicationId,
       ...(checklist ? { checklistItemId: checklist.id } : { documentType: documentType.code }),
@@ -95,7 +116,8 @@ export async function reuploadDocument(input: {
   const nextVersion = active ? Number(active.version) + 1 : 1;
 
   const extension = input.file.mimetype === 'application/pdf' ? 'pdf' : input.file.mimetype === 'image/png' ? 'png' : 'jpg';
-  const filename = `${createHmac('sha256', 'admission-document').update(`${input.applicationId}:${input.checklistItemId ?? documentType.code}:${nextVersion}:${Date.now()}`).digest('hex')}.${extension}`;
+  const uploadNonce = input.allowMultipleActive ? `:${randomBytes(16).toString('hex')}` : '';
+  const filename = `${createHmac('sha256', 'admission-document').update(`${input.applicationId}:${input.checklistItemId ?? documentType.code}:${nextVersion}:${Date.now()}${uploadNonce}`).digest('hex')}.${extension}`;
   const relativePath = `${input.applicationId}/${filename}`;
   const baseDirectory = resolve(config.uploads.directory);
   const filePath = resolve(baseDirectory, relativePath);
@@ -104,39 +126,50 @@ export async function reuploadDocument(input: {
   await mkdir(resolve(filePath, '..'), { recursive: true });
   await writeFile(filePath, input.file.buffer, { flag: 'wx' });
 
-  const document = await ApplicationDocument.create({
-    applicationId: input.applicationId,
-    documentType: documentType.code,
-    checklistItemId: checklist?.id ?? null,
-    version: nextVersion,
-    isActive: true,
-    filePath: relativePath,
-    originalFilename: input.file.originalname.slice(0, 255),
-    mimeType: input.file.mimetype,
-    fileSize: input.file.size,
-    verificationStatus: 'PENDING',
-    verificationRemarks: null,
-    uploadedBy: input.actorId,
-    uploadedAt: new Date(),
-    scanStatus: 'PENDING',
-  }, { transaction: input.transaction });
-  await AdmissionApplicationDocumentVersion.create({
-    documentId: document.id,
-    applicationId: input.applicationId,
-    checklistItemId: checklist?.id ?? null,
-    version: nextVersion,
-    filePath: relativePath,
-    originalFilename: document.originalFilename,
-    mimeType: document.mimeType,
-    fileSize: document.fileSize,
-    uploadedBy: input.actorId,
-    uploadedAt: new Date(),
-    status: 'PENDING',
-    reasonCode: null,
-    scanStatus: 'PENDING',
-  }, { transaction: input.transaction });
-  await audit(input.actorId, 'ADMISSION_DOCUMENT_UPLOADED', 'ApplicationDocument', document.id, { applicationId: input.applicationId, version: nextVersion }, input.transaction);
-  return document;
+  try {
+    const document = await ApplicationDocument.create({
+      applicationId: input.applicationId,
+      documentType: documentType.code,
+      checklistItemId: checklist?.id ?? null,
+      version: nextVersion,
+      isActive: true,
+      filePath: relativePath,
+      originalFilename: input.file.originalname.slice(0, 255),
+      mimeType: input.file.mimetype,
+      fileSize: input.file.size,
+      verificationStatus: 'PENDING',
+      verificationRemarks: null,
+      uploadedBy: input.actorId,
+      uploadedAt: new Date(),
+      scanStatus: 'PENDING',
+    }, { transaction: input.transaction });
+    await AdmissionApplicationDocumentVersion.create({
+      documentId: document.id,
+      applicationId: input.applicationId,
+      checklistItemId: checklist?.id ?? null,
+      version: nextVersion,
+      filePath: relativePath,
+      originalFilename: document.originalFilename,
+      mimeType: document.mimeType,
+      fileSize: document.fileSize,
+      uploadedBy: input.actorId,
+      uploadedAt: new Date(),
+      status: 'PENDING',
+      reasonCode: null,
+      scanStatus: 'PENDING',
+    }, { transaction: input.transaction });
+    await audit(input.actorId, 'ADMISSION_DOCUMENT_UPLOADED', 'ApplicationDocument', document.id, { applicationId: input.applicationId, version: nextVersion }, input.transaction);
+    return document;
+  } catch (error) {
+    try {
+      await unlink(filePath);
+    } catch (cleanupError) {
+      if (!(cleanupError instanceof Error && 'code' in cleanupError && cleanupError.code === 'ENOENT')) {
+        throw new AggregateError([error, cleanupError], 'The uploaded file could not be removed after a failed document write.');
+      }
+    }
+    throw error;
+  }
 }
 
 export async function documentVersions(documentId: number) {
@@ -194,7 +227,9 @@ async function moveApplicationCorrection(applicationId: number, actorId: number 
   const previous = application.applicationStatus;
   await application.update({ applicationStatus: 'NEEDS_CORRECTION', updatedBy: actorId }, { transaction });
   await AdmissionStatusHistory.create({ applicationId, previousStatus: previous, newStatus: 'NEEDS_CORRECTION', changedBy: actorId, remarks: note }, { transaction });
-  await AdmissionApplicationEvent.create({ applicationId, eventType: 'DOCUMENT_CORRECTION_REQUESTED', actorId, note, reasonCode: 'DOCUMENT_RESUBMISSION', metadata: {}, occurredAt: new Date() }, { transaction });
+  const event = await AdmissionApplicationEvent.create({ applicationId, eventType: 'DOCUMENT_CORRECTION_REQUESTED', actorId, note, reasonCode: 'DOCUMENT_RESUBMISSION', metadata: {}, occurredAt: new Date() }, { transaction });
+  const { notifyApplication } = await import('../../notifications/services/admissionNotifications.js');
+  await notifyApplication(application, `application-document-correction:${event.id}`, 'CORRECTION_REQUESTED', 'Application returned for correction', note, transaction);
 }
 
 export async function reviewDocumentAction(input: {

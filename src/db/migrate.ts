@@ -124,6 +124,18 @@ import { up as createAdmissionInterviews } from './migrations/357-admission-inte
 import { up as createAdmissionMeritRuns } from './migrations/358-admission-merit-runs.js';
 import { up as createAdmissionOffers } from './migrations/359-admission-offers.js';
 import { up as createAdmissionSeatLedgerWaitlistLetters } from './migrations/360-admission-seat-ledger-waitlist-letters.js';
+import { up as createAdmissionPaymentPurposeReconciliation } from './migrations/361-admission-payment-purpose-reconciliation.js';
+import { up as createAdmissionEnrollmentFeeEntitlements } from './migrations/362-admission-enrollment-fee-entitlements.js';
+import { up as createAdmissionEnrollmentProvisioning } from './migrations/363-admission-enrollment-provisioning.js';
+import { up as createAdmissionGrievances } from './migrations/364-admission-grievances.js';
+import { up as createAdmissionReportsDashboard } from './migrations/365-admission-reports-dashboard.js';
+import { up as createApplicantAuth } from './migrations/366-applicant-auth.js';
+import { up as createApplicantApplicationWorkflow } from './migrations/367-applicant-application-workflow.js';
+import { up as createScholarshipsAidSchemeComplete } from './migrations/368-scholarships-aid-scheme-complete.js';
+import { up as createAdmissionInternationalClaimsAccommodations } from './migrations/369-admission-international-claims-accommodations.js';
+import { up as createAdmissionTransferCredit } from './migrations/370-admission-transfer-credit.js';
+import { up as createAdmissionConditionalOffersDeferralsCommittee } from './migrations/371-admission-conditional-offers-deferrals-committee.js';
+import { up as createAdmissionCommunicationsReferralsPrivacy } from './migrations/372-admission-communications-referrals-privacy.js';
 import { hrMigrations } from './hrMigrations.js';
 
 const migrations = [
@@ -251,6 +263,18 @@ const migrations = [
   { name: '358-admission-merit-runs', run: createAdmissionMeritRuns },
   { name: '359-admission-offers', run: createAdmissionOffers },
   { name: '360-admission-seat-ledger-waitlist-letters', run: createAdmissionSeatLedgerWaitlistLetters },
+  { name: '361-admission-payment-purpose-reconciliation', run: createAdmissionPaymentPurposeReconciliation },
+  { name: '362-admission-enrollment-fee-entitlements', run: createAdmissionEnrollmentFeeEntitlements },
+  { name: '363-admission-enrollment-provisioning', run: createAdmissionEnrollmentProvisioning },
+  { name: '364-admission-grievances', run: createAdmissionGrievances },
+  { name: '365-admission-reports-dashboard', run: createAdmissionReportsDashboard },
+  { name: '366-applicant-auth', run: createApplicantAuth },
+  { name: '367-applicant-application-workflow', run: createApplicantApplicationWorkflow },
+  { name: '368-scholarships-aid-scheme-complete', run: createScholarshipsAidSchemeComplete },
+  { name: '369-admission-international-claims-accommodations', run: createAdmissionInternationalClaimsAccommodations },
+  { name: '370-admission-transfer-credit', run: createAdmissionTransferCredit },
+  { name: '371-admission-conditional-offers-deferrals-committee', run: createAdmissionConditionalOffersDeferralsCommittee },
+  { name: '372-admission-communications-referrals-privacy', run: createAdmissionCommunicationsReferralsPrivacy },
 ];
 
 // Full names are the migration identity. Numeric prefixes are not unique in the

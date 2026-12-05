@@ -18,12 +18,14 @@ export const meritComponentTypes = [
   'ENTRY_TEST',
   'INTERVIEW_SCORE',
   'EXTRA_MARKS',
+  'COMMITTEE_SCORE',
 ] as const;
 export const tieBreakCriteria = [
   'PREVIOUS_EDUCATION_PERCENTAGE',
   'ENTRY_TEST_PERCENTAGE',
   'INTERVIEW_SCORE',
   'EXTRA_MARKS',
+  'COMMITTEE_SCORE',
   'SUBMITTED_AT',
   'APPLICATION_ID',
   'SEEDED_RANDOM',
@@ -36,7 +38,7 @@ export const meritFormulaSchema = z.object({
     type: z.enum(meritComponentTypes),
     weight: z.number().min(0).max(100),
     minimumThreshold: z.number().min(0).max(100).nullable().optional(),
-  }).strict()).min(1).max(4),
+  }).strict()).min(1).max(5),
   tieBreakOrder: z.array(z.enum(tieBreakCriteria)).min(1).max(tieBreakCriteria.length),
   randomSeed: z.string().trim().min(1).max(128),
 }).strict();
@@ -49,6 +51,7 @@ export const meritPreviewSchema = z.object({
     ENTRY_TEST: z.object({ score: z.number().min(0), maximumScore: z.number().positive() }).strict().optional(),
     INTERVIEW_SCORE: z.object({ score: z.number().min(0), maximumScore: z.number().positive() }).strict().optional(),
     EXTRA_MARKS: z.object({ score: z.number().min(0), maximumScore: z.number().positive() }).strict().optional(),
+    COMMITTEE_SCORE: z.number().min(0).max(100).optional(),
   }).strict(),
   submittedAt: z.string().datetime().optional(),
 }).strict();
@@ -77,7 +80,7 @@ export function seededTieBreakKey(seed: string, applicationId: number): string {
 
 function normalizedScore(type: typeof meritComponentTypes[number], value: number | { score: number; maximumScore: number } | undefined): number | null {
   if (value === undefined) return null;
-  if (type === 'PREVIOUS_EDUCATION_PERCENTAGE') return typeof value === 'number' ? value : null;
+  if (type === 'PREVIOUS_EDUCATION_PERCENTAGE' || type === 'COMMITTEE_SCORE') return typeof value === 'number' ? value : null;
   if (typeof value === 'number' || value.maximumScore <= 0 || value.score < 0 || value.score > value.maximumScore) return null;
   return value.score / value.maximumScore * 100;
 }

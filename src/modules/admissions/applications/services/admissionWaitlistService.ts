@@ -6,6 +6,7 @@ import { AdmissionApplicationEvent } from '../models/admissionApplications.js';
 import { AdmissionOffer, AdmissionOfferHistory } from '../models/admissionWorkflow.js';
 import {
   AdmissionLetter,
+  AdmissionCondition,
   AdmissionQuotaType,
   AdmissionSeatAllocation,
   AdmissionSeatEvent,
@@ -211,6 +212,16 @@ async function promoteEligibleEntry(input: {
   if (allocation.quotaCode !== offer.quotaCode) {
     await offer.update({ quotaCode: allocation.quotaCode }, { transaction });
   }
+  await AdmissionCondition.update(
+    { offerId: offer.id },
+    { where: { applicationId: candidate.application.id, offerId: null }, transaction },
+  );
+  const offerConditions = await AdmissionCondition.findAll({ where: { offerId: offer.id }, transaction });
+  if (offerConditions.some((condition) => ['FAILED', 'EXPIRED'].includes(condition.status))) {
+    throw new AdmissionWaitlistError(409, 'A waitlisted applicant has an expired or failed condition.');
+  }
+  const hasPendingConditions = offerConditions.some((condition) => ['PENDING', 'SUBMITTED'].includes(condition.status));
+  await offer.update({ conditionStatus: hasPendingConditions ? 'CONDITIONAL' : offerConditions.length ? 'CONFIRMED' : 'NONE' }, { transaction });
   await AdmissionOfferHistory.create({
     offerId: offer.id,
     previousStatus: null,
@@ -232,7 +243,7 @@ async function promoteEligibleEntry(input: {
   await removeFromWaitlist(candidate.application.id, 'PROMOTED', transaction, offer.id);
   await issueLetter({
     applicationId: candidate.application.id,
-    type: 'OFFER',
+    type: hasPendingConditions ? 'CONDITIONAL_OFFER' : 'OFFER',
     actorId: input.actorId,
     extra: { expiresAt: validUntil.toISOString(), promotedFromWaitlist: true, offerNumber: offer.offerNumber },
     transaction,

@@ -1,6 +1,6 @@
 import type { Transaction } from 'sequelize';
 import { AdmissionOffer } from '../models/admissionWorkflow.js';
-import { AdmissionCondition, AdmissionSeatAllocation, CreditTransferRequest, InternationalApplicantDetails } from '../../student-records/models/admissionManagement.js';
+import { AdmissionCondition, AdmissionEnglishProficiencyRecord, AdmissionSeatAllocation, CreditTransferRequest, InternationalApplicantDetails } from '../../student-records/models/admissionManagement.js';
 import { ProgrammePathway } from '../../../academic/index.js';
 import { Op } from 'sequelize';
 import { evaluateGates, type Blocker, type GateFacts } from './admissionRules.js';
@@ -8,6 +8,7 @@ import { loadContext, todayIso, type AdmissionContext } from './admissionContext
 import { internationalFacts, loadSettings } from './conditionService.js';
 import { openDuplicateCount } from './duplicateService.js';
 import { enrollmentPaymentStatus, type EnrollmentPayment } from '../../fees/services/feeService.js';
+import { englishTestIsCurrent } from './specialCasesPolicy.js';
 
 /** Raised when a stage gate fails; controllers answer 409 with the blockers. */
 export class GateError extends Error { constructor(message: string, public blockers: Blocker[], public status = 409) { super(message); } }
@@ -22,10 +23,17 @@ export async function evaluateApplicationGate(applicationId: number, stage: 'OFF
   const context = await loadContext(applicationId, transaction);
   if (!context) return null;
   const strict = Boolean(context.offering.strictAdmissionControls);
-  const [settings, conditions, details, openFlags, acceptedOffer, seat, transfers] = await Promise.all([
+  const [settings, conditions, details, openFlags, acceptedOffer, seat, transfers, currentEnglishRecord] = await Promise.all([
     loadSettings(transaction), AdmissionCondition.findAll({ where: { applicationId }, transaction }), InternationalApplicantDetails.findOne({ where: { applicationId }, transaction }), openDuplicateCount(applicationId, transaction),
     AdmissionOffer.findOne({ where: { applicationId, status: { [Op.in]: ['ACCEPTED', 'ACCEPTED_PENDING_FEE', 'CONFIRMED'] } }, transaction }), AdmissionSeatAllocation.findOne({ where: { applicationId, status: { [Op.in]: ['HELD', 'CONFIRMED'] } }, transaction }),
     CreditTransferRequest.findOne({ where: { applicationId }, transaction }),
+    context.application.applicantType === 'INTERNATIONAL'
+      ? AdmissionEnglishProficiencyRecord.findOne({
+        where: { applicationId, status: 'VERIFIED' },
+        order: [['expiresAt', 'DESC'], ['id', 'DESC']],
+        transaction,
+      })
+      : Promise.resolve(null),
   ]);
   const payment = await enrollmentPaymentStatus(applicationId, strict, transaction);
   const application = context.application;
@@ -38,5 +46,12 @@ export async function evaluateApplicationGate(applicationId: number, stage: 'OFF
     offerAccepted: Boolean(acceptedOffer), seatHeld: Boolean(seat), seatRequired: strict, feeRequired: strict, assessmentIssued: payment.assessmentIssued, enrollmentPaymentSatisfied: payment.satisfied, openOnlinePaymentVerification: payment.pendingVerification,
     creditTransferPending: Boolean(transfers && ['SUBMITTED', 'UNDER_REVIEW'].includes(transfers.status)), entryNeedsPathway, pathwayFound: Boolean(pathway),
   };
-  return { context, strict, blockers: strict ? evaluateGates(facts) : [], payment, facts };
+  const blockers = strict ? evaluateGates(facts) : [];
+  const hasCurrentEnglishRecord = Boolean(
+    currentEnglishRecord && englishTestIsCurrent(String(currentEnglishRecord.expiresAt), todayIso()),
+  );
+  if (strict && application.applicantType === 'INTERNATIONAL' && details?.englishTestType !== 'EXEMPT' && !hasCurrentEnglishRecord) {
+    blockers.push({ code: 'ENGLISH_PROFICIENCY_EXPIRED_OR_UNVERIFIED', message: 'A current, reviewer-verified English proficiency record is required.' });
+  }
+  return { context, strict, blockers, payment, facts };
 }

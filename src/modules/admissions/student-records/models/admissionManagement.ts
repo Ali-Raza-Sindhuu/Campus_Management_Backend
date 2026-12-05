@@ -40,6 +40,7 @@ function define(name: string, tableName: string, attributes: ModelAttributes, op
 /* ------------------------------------------------------------------ intake, international, conditions */
 export const InternationalApplicantDetails = define('InternationalApplicantDetails', 'international_applicant_details', {
   id: A.id, applicationId: A.uint(false), nationalityCountry: A.str(2), passportNumber: A.str(40), passportIssueDate: A.date(), passportExpiryDate: A.date(), passportIssuingCountry: A.str(2), countryOfResidence: A.str(2),
+  nationalityCategory: A.en(['FOREIGN_NATIONAL', 'OVERSEAS_PAKISTANI', 'DUAL_NATIONAL', 'OTHER'], false, 'FOREIGN_NATIONAL'), previousInstructionLanguage: A.str(80), internationalFeeCategoryCode: A.str(40),
   visaStatus: A.en(['NOT_REQUIRED', 'NOT_STARTED', 'APPLIED', 'ISSUED', 'REFUSED', 'EXPIRED'], false, 'NOT_STARTED'), visaType: A.str(60), visaNumber: A.str(60), visaIssueDate: A.date(), visaExpiryDate: A.date(),
   embassyNocStatus: A.en(['NOT_REQUIRED', 'PENDING', 'SUBMITTED', 'ISSUED', 'REJECTED'], false, 'PENDING'), hecNocStatus: A.en(['NOT_REQUIRED', 'PENDING', 'SUBMITTED', 'ISSUED', 'REJECTED'], false, 'PENDING'),
   equivalenceStatus: A.en(['NOT_REQUIRED', 'PENDING', 'SUBMITTED', 'VERIFIED', 'REJECTED'], false, 'PENDING'), equivalenceBody: A.en(['NONE', 'IBCC', 'HEC'], false, 'NONE'), equivalenceCertificateNumber: A.str(60), equivalenceDueDate: A.date(),
@@ -48,17 +49,47 @@ export const InternationalApplicantDetails = define('InternationalApplicantDetai
   fundingSource: A.en(['SELF', 'FAMILY', 'GOVERNMENT_SCHOLARSHIP', 'EMBASSY', 'EMPLOYER', 'OTHER'], false, 'SELF'), sponsorName: A.str(180),
   medicalClearanceStatus: A.en(['NOT_REQUIRED', 'PENDING', 'SUBMITTED', 'VERIFIED'], false, 'PENDING'), translationNotarised: A.bool(false), undertakingSignedAt: A.dt(), arrivalDate: A.date(), residencePermitExpiry: A.date(), notes: A.text(),
 });
+export const AdmissionInternationalFeeCategory = define('AdmissionInternationalFeeCategory', 'admission_international_fee_categories', {
+  id: A.id, code: A.str(40, false), name: A.str(120, false), financeFeeGroup: A.en(['DOMESTIC', 'OVERSEAS_PAKISTANI', 'INTERNATIONAL'], false, 'INTERNATIONAL'), isActive: A.bool(true),
+});
+export const AdmissionInternationalCountryRule = define('AdmissionInternationalCountryRule', 'admission_international_country_rules', {
+  id: A.id, countryCode: A.str(2, false), equivalenceRequired: A.bool(false), equivalenceBody: A.en(['NONE', 'IBCC', 'HEC'], false, 'NONE'),
+  feeCategoryCode: A.str(40), isActive: A.bool(true), createdBy: A.uint(), updatedBy: A.uint(),
+});
+export const AdmissionEnglishExemptionRule = define('AdmissionEnglishExemptionRule', 'admission_english_exemption_rules', {
+  id: A.id, countryCode: A.str(2), instructionLanguage: A.str(80), note: A.str(500), isActive: A.bool(true), createdBy: A.uint(), updatedBy: A.uint(),
+});
+export const AdmissionEnglishProficiencyRecord = define('AdmissionEnglishProficiencyRecord', 'admission_english_proficiency_records', {
+  id: A.id, applicationId: A.uint(false), testType: A.en(['IELTS', 'TOEFL', 'DET', 'PTE', 'SAT_EBRW', 'MOI_LETTER']), score: A.dec('score', 5, 1),
+  testDate: A.date(), expiresAt: A.date(), instructionLanguage: A.str(80), documentId: A.uint(), status: A.en(['SUBMITTED', 'VERIFIED', 'REJECTED'], false, 'SUBMITTED'),
+  reviewerId: A.uint(), reviewedAt: A.dt(), reviewNote: A.text(),
+});
+export const AdmissionForeignCertificateEvaluation = define('AdmissionForeignCertificateEvaluation', 'admission_foreign_certificate_evaluations', {
+  id: A.id, applicationId: A.uint(false), academicRecordId: A.uint(), issuingAuthority: A.str(180, false), certificateNumber: A.str(80, false),
+  certificateDocumentId: A.uint(), equivalenceRequired: A.bool(false), equivalenceDocumentId: A.uint(), status: A.en(['PENDING', 'VERIFIED', 'REJECTED'], false, 'PENDING'),
+  reviewerId: A.uint(), reviewedAt: A.dt(), reviewNote: A.text(),
+});
+export const AdmissionQuotaClaim = define('AdmissionQuotaClaim', 'admission_quota_claims', {
+  id: A.id, applicationId: A.uint(false), quotaTypeId: A.uint(false), verificationMethod: A.en(['SIS_STUDENT', 'HR_EMPLOYEE', 'SUPPORTING_DOCUMENT']),
+  referenceRollNumber: A.str(60), employeeNumber: A.str(40), supportingDocumentId: A.uint(), status: A.en(['PENDING', 'VERIFIED', 'REJECTED'], false, 'PENDING'),
+  verificationNote: A.text(), verifiedBy: A.uint(), verifiedAt: A.dt(),
+});
+export const AdmissionAccommodationRequest = define('AdmissionAccommodationRequest', 'admission_accommodation_requests', {
+  id: A.id, applicationId: A.uint(false), accommodationType: A.en(['EXTRA_TIME', 'ACCESSIBLE_SEATING', 'OTHER']), details: A.text(),
+  status: A.en(['REQUESTED', 'APPROVED', 'REJECTED'], false, 'REQUESTED'), reviewNote: A.text(), reviewedBy: A.uint(), reviewedAt: A.dt(), createdBy: A.uint(),
+});
 export const AdmissionCondition = define('AdmissionCondition', 'admission_conditions', {
   id: A.id, applicationId: A.uint(false),
-  conditionType: A.en(['RESULT_PENDING', 'EQUIVALENCE_CERTIFICATE', 'ENGLISH_PROFICIENCY', 'VISA', 'HEC_NOC', 'EMBASSY_NOC', 'MEDICAL_CLEARANCE', 'GUARDIAN_UNDERTAKING', 'SIGNED_UNDERTAKING', 'DOCUMENT_ORIGINALS', 'OTHER']),
+  conditionType: A.en(['RESULT_PENDING', 'EQUIVALENCE_CERTIFICATE', 'ENGLISH_PROFICIENCY', 'VISA', 'HEC_NOC', 'EMBASSY_NOC', 'MEDICAL_CLEARANCE', 'GUARDIAN_UNDERTAKING', 'SIGNED_UNDERTAKING', 'DOCUMENT_ORIGINALS', 'OTHER', 'RECONFIRMATION']),
   title: A.str(180, false), description: A.text(), requiredBefore: A.en(['OFFER', 'ENROLLMENT', 'CLASSES_START']), deadline: A.date(),
-  status: A.en(['PENDING', 'SUBMITTED', 'VERIFIED', 'WAIVED', 'FAILED', 'EXPIRED'], false, 'PENDING'), autoGenerated: A.bool(false), resolvedBy: A.uint(), resolvedAt: A.dt(), resolutionNotes: A.text(), createdBy: A.uint(),
+  status: A.en(['PENDING', 'SUBMITTED', 'VERIFIED', 'WAIVED', 'FAILED', 'EXPIRED'], false, 'PENDING'), autoGenerated: A.bool(false), resolvedBy: A.uint(), resolvedAt: A.dt(), resolutionNotes: A.text(), createdBy: A.uint(), offerId: A.uint(), verifierId: A.uint(),
+  supportingDocumentIds: A.json('supportingDocumentIds'),
 });
 export const AdmissionInquiry = define('AdmissionInquiry', 'admission_inquiries', {
   id: A.id, reference: A.str(30, false), fullName: A.str(150, false), phone: A.str(30), email: A.str(190), applicantType: A.en(['DOMESTIC', 'OVERSEAS_PAKISTANI', 'INTERNATIONAL'], false, 'DOMESTIC'), nationality: A.str(80),
   programInterestId: A.uint(), admissionSessionId: A.uint(), source: A.en(['WALK_IN', 'PHONE', 'EMAIL', 'EDUCATION_FAIR', 'SOCIAL_MEDIA', 'REFERRAL', 'AGENT', 'OTHER'], false, 'WALK_IN'), referredBy: A.str(150), notes: A.text(),
   status: A.en(['NEW', 'CONTACTED', 'FOLLOW_UP', 'CONVERTED', 'LOST'], false, 'NEW'), nextFollowUpAt: A.dt(), handledBy: A.uint(), convertedApplicationId: A.uint(), createdBy: A.uint(),
-  leadSource: A.str(40), utmSource: A.str(120), utmMedium: A.str(120), utmCampaign: A.str(120), utmTerm: A.str(120), utmContent: A.str(120),
+  leadSource: A.str(40), utmSource: A.str(120), utmMedium: A.str(120), utmCampaign: A.str(120), utmTerm: A.str(120), utmContent: A.str(120), referralPartnerId: A.uint(),
   consent: A.bool(false), leadStatus: A.str(40, false, 'NEW'), lostReason: A.str(120), applicantId: A.uint(), firstResponseAt: A.dt(), assignedTo: A.uint(),
 });
 export const AdmissionDuplicateFlag = define('AdmissionDuplicateFlag', 'admission_duplicate_flags', {
@@ -69,6 +100,8 @@ export const AdmissionSettings = define('AdmissionSettings', 'admission_settings
   id: { type: DataTypes.TINYINT.UNSIGNED, primaryKey: true }, defaultOfferValidityDays: A.uint(false, 7), passportMinimumValidityMonths: A.uint(false, 6), minorAgeYears: A.uint(false, 18),
   oneAcceptancePerApplicant: A.bool(true), allowSelfApproval: A.bool(false), equivalenceDeadlineDays: A.uint(false, 60), defaultDeadlineGraceDays: A.uint(false, 0),
   adminAdjustmentAuthorityPercent: pct('adminAdjustmentAuthorityPercent', false, 25), refundApprovalThreshold: money('refundApprovalThreshold', false, 0), conditionTemplates: A.json('conditionTemplates'), updatedBy: A.uint(),
+  seatConfirmationFee: money('seatConfirmationFee', false, 0), seatConfirmationCurrency: A.cur(),
+  enrollmentUndoWindowDays: A.uint(false, 7), sectionAllocationRule: A.en(['FILL_IN_ORDER', 'BALANCE'], false, 'FILL_IN_ORDER'),
 });
 
 /* ------------------------------------------------------------------ seats and waitlist */
@@ -88,11 +121,11 @@ export const ProgramSeatQuota = define('ProgramSeatQuota', 'program_seat_quotas'
 });
 export const AdmissionSeatAllocation = define('AdmissionSeatAllocation', 'admission_seat_allocations', {
   id: A.id, applicationId: A.uint(false), programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false, 'OPEN_MERIT'), status: A.en(['HELD', 'CONFIRMED', 'RELEASED'], false, 'HELD'), sourceOfferId: A.uint(),
-  heldAt: A.dt(false), confirmedAt: A.dt(), releasedAt: A.dt(), releaseReason: A.en(['DECLINED', 'EXPIRED', 'WITHDRAWN', 'REJECTED', 'CANCELLED', 'REPLACED', 'OTHER'], true),
+  heldAt: A.dt(false), confirmedAt: A.dt(), releasedAt: A.dt(), releaseReason: A.en(['DECLINED', 'EXPIRED', 'WITHDRAWN', 'REJECTED', 'CANCELLED', 'REPLACED', 'OTHER', 'DEFERRED'], true),
 });
 export const AdmissionSeatEvent = define('AdmissionSeatEvent', 'admission_seat_events', {
   id: A.id, programAdmissionSessionId: A.uint(false), quotaCode: A.str(40, false), applicationId: A.uint(), allocationId: A.uint(), offerId: A.uint(),
-  eventType: A.en(['OFFERED', 'CONFIRMED', 'RELEASED', 'PROMOTED', 'CONVERTED_TO_OPEN_MERIT']), seatDelta: { type: DataTypes.SMALLINT, allowNull: false, defaultValue: 0 },
+  eventType: A.en(['OFFERED', 'CONFIRMED', 'RELEASED', 'PROMOTED', 'CONVERTED_TO_OPEN_MERIT', 'DEFERRED_OUT', 'DEFERRED_IN']), seatDelta: { type: DataTypes.SMALLINT, allowNull: false, defaultValue: 0 },
   quantity: A.uint(false, 1), eventKey: A.str(180, false), causedByEventId: A.uint(), actorId: A.uint(), metadata: A.json('metadata'), createdAt: A.dt(false),
 }, { underscored: true, timestamps: false });
 export const AdmissionWaitlistEntry = define('AdmissionWaitlistEntry', 'admission_waitlist_entries', {
@@ -135,7 +168,7 @@ export const FeeAssessmentLine = define('FeeAssessmentLine', 'admission_fee_asse
   refundClass: A.str(30, false), scholarshipEligible: A.bool(false), isOptional: A.bool(false),
 });
 export const FeeChallan = define('FeeChallan', 'fee_challans', {
-  id: A.id, challanNumber: A.str(50, false), challanReference: A.str(60), openPeriodKey: A.str(120), applicationId: A.uint(), studentUserId: A.uint(), semesterId: A.uint(), assessmentId: A.uint(false), challanType: A.en(['ENROLLMENT', 'INSTALLMENT', 'ADJUSTMENT', 'LATE_FEE', 'OTHER'], false, 'ENROLLMENT'), installmentNumber: A.uint(false, 1),
+  id: A.id, challanNumber: A.str(50, false), challanReference: A.str(60), openPeriodKey: A.str(120), applicationId: A.uint(), studentUserId: A.uint(), semesterId: A.uint(), assessmentId: A.uint(false), challanType: A.en(['APPLICATION_FEE', 'SEAT_CONFIRMATION', 'ENROLLMENT', 'INSTALLMENT', 'ADJUSTMENT', 'LATE_FEE', 'OTHER'], false, 'OTHER'), installmentNumber: A.uint(false, 1),
   currency: A.cur(), amountDue: money('amountDue', false), amountPaid: money('amountPaid', false, 0), lateFeeAccrued: money('lateFeeAccrued', false, 0), dueDate: A.date(false), validUntil: A.date(),
   status: A.en(['UNPAID', 'PARTIAL', 'PARTIALLY_PAID', 'PAID', 'OVERDUE', 'CANCELLED', 'EXPIRED', 'PENDING_VERIFICATION', 'WAIVED', 'REFUNDED'], false, 'UNPAID'), issuedAt: A.dt(false), cancelledReason: A.str(500),
 });
@@ -149,6 +182,7 @@ export const FeePayment = define('FeePayment', 'fee_payments', {
   method: A.en(['BANK_DEPOSIT', 'BANK_TRANSFER', 'WIRE_TRANSFER', 'ONLINE_GATEWAY', 'CASH_COUNTER', 'CHEQUE', 'PAY_ORDER', 'DEMAND_DRAFT', 'SPONSOR_PAYMENT', 'CREDIT_ADJUSTMENT']), channel: A.en(['ONLINE', 'OFFLINE'], false, 'OFFLINE'),
   paymentChannel: A.str(30), reference: A.str(120), bankReference: A.str(120), bankName: A.str(120), instrumentNumber: A.str(60), instrumentDate: A.date(), paidAt: A.dt(), depositDate: A.date(), receivedBy: A.uint(), sponsorId: A.uint(), creditId: A.uint(),
   status: A.en(['PENDING_VERIFICATION', 'VERIFIED', 'REJECTED', 'BOUNCED', 'REVERSED'], false, 'PENDING_VERIFICATION'), verifiedBy: A.uint(), verifiedAt: A.dt(), rejectionReason: A.str(500), idempotencyKey: A.str(150), ledgerEntryId: A.uint(),
+  gatewayTransactionId: A.str(150), reconciliationStatus: A.en(['PENDING', 'MATCHED', 'MISMATCHED'], false, 'PENDING'), reconciliationReference: A.str(150),
 });
 export const FeeFinePolicy = define('FeeFinePolicy', 'fee_fine_policies', {
   id: A.id, code: A.str(60, false), name: A.str(180, false), fineType: A.en(['FIXED', 'PERCENT'], false), frequency: A.en(['DAILY', 'WEEKLY', 'MONTHLY'], false),
@@ -169,17 +203,22 @@ export const ScholarshipScheme = define('ScholarshipScheme', 'scholarship_scheme
   requiresApplication: A.bool(true), autoAward: A.bool(false), durationType: A.en(['ONE_TIME', 'FIRST_SEMESTER', 'STANDARD_DURATION', 'ACADEMIC_YEAR_RENEWABLE'], false, 'STANDARD_DURATION'), durationSemesters: A.uint(), continuation: A.json('continuation'),
   isStackable: A.bool(false), exclusivityGroup: A.str(40), maxCombinedPercent: pct('maxCombinedPercent', false, 100), seatsPerScope: A.uint(), seatScope: A.en(['NONE', 'PER_PROGRAMME', 'PER_SESSION', 'PER_PROGRAMME_SESSION'], false, 'NONE'),
   applicationStart: A.date(), applicationEnd: A.date(), approvalTiers: A.json('approvalTiers'), isPublic: A.bool(false), status: A.en(['DRAFT', 'ACTIVE', 'SUSPENDED', 'CLOSED'], false, 'DRAFT'), effectiveFrom: A.date(), effectiveUntil: A.date(), createdBy: A.uint(), updatedBy: A.uint(),
+  versionNumber: A.uint(false, 1), parentSchemeId: A.uint(), typeCode: A.str(40), priority: A.uint(false, 100),
+  totalBudget: money('totalBudget'), budgetUsed: money('budgetUsed', false, 0), awardsCap: A.uint(), awardsUsed: A.uint(false, 0),
+  singleMeritPerStudent: A.bool(true), renewalRules: A.json('renewalRules'), forfeitureRules: A.json('forfeitureRules'),
 });
 export const ScholarshipMeritBand = define('ScholarshipMeritBand', 'scholarship_merit_bands', { id: A.id, schemeId: A.uint(false), qualificationLevel: A.str(40), minPercentage: pct('minPercentage', false), maxPercentage: pct('maxPercentage', false, 100), awardPercent: pct('awardPercent', false) });
 export const ScholarshipApplication = define('ScholarshipApplication', 'scholarship_applications', {
   id: A.id, applicationId: A.uint(false), schemeId: A.uint(false), status: A.en(['APPLIED', 'UNDER_REVIEW', 'DOCUMENTS_REQUIRED', 'RECOMMENDED', 'APPROVED', 'REJECTED', 'WITHDRAWN', 'CANCELLED', 'WAITLISTED'], false, 'APPLIED'),
   requestedPercent: pct('requestedPercent'), recommendedPercent: pct('recommendedPercent'), recommendedAmount: money('recommendedAmount'), approvedPercent: pct('approvedPercent'), approvedAmount: money('approvedAmount'),
   needAssessment: A.json('needAssessment'), rationale: A.text(), requiresEscalation: A.bool(false), recommendedBy: A.uint(), recommendedAt: A.dt(), approvedBy: A.uint(), approvedAt: A.dt(), decisionNotes: A.text(), createdBy: A.uint(),
+  appealStatus: A.str(30), appealReason: A.text(), appealDocumentIds: A.json('appealDocumentIds'), appealDecisionNote: A.text(), appealedAt: A.dt(), appealDecidedAt: A.dt(), appealDecidedBy: A.uint(),
 });
 export const ScholarshipAward = define('ScholarshipAward', 'scholarship_awards', {
   id: A.id, scholarshipApplicationId: A.uint(), applicationId: A.uint(false), schemeId: A.uint(false), studentUserId: A.uint(), benefitType: A.en(['PERCENT', 'FIXED_AMOUNT', 'FULL']), benefitPercent: pct('benefitPercent'), benefitAmount: money('benefitAmount'), currency: A.cur(),
   appliesToCategories: A.json('appliesToCategories'), validFromSemesterNumber: A.uint(false, 1), durationSemesters: A.uint(), status: A.en(['PENDING_ACCEPTANCE', 'ACTIVE', 'SUSPENDED', 'REVOKED', 'EXPIRED', 'COMPLETED', 'DECLINED'], false, 'PENDING_ACCEPTANCE'),
   acceptedAt: A.dt(), awardLetterNumber: A.str(50), continuation: A.json('continuation'), fundingSource: A.str(20), sponsorId: A.uint(), revokedReason: A.str(500), revokedBy: A.uint(), createdBy: A.uint(),
+  proposalKey: A.str(160), awardTermSemesterId: A.uint(), letterNumber: A.str(80), letterVersion: A.uint(false, 1),
 });
 export const FeeAdjustment = define('FeeAdjustment', 'fee_adjustments', {
   id: A.id, applicationId: A.uint(), studentUserId: A.uint(), semesterId: A.uint(), assessmentId: A.uint(), adjustmentType: A.en(['SCHOLARSHIP', 'DISCOUNT', 'WAIVER', 'SURCHARGE', 'LATE_FEE_WAIVER', 'PROCESSING_FEE_WAIVER', 'CORRECTION', 'CREDIT_TRANSFER_REBATE']),
@@ -204,16 +243,54 @@ export const RefundRequest = define('RefundRequest', 'refund_requests', {
   requestedBy: A.uint(), approvedBy: A.uint(), approvedAt: A.dt(), paidBy: A.uint(), paidAt: A.dt(), rejectionReason: A.str(500), calculation: A.json('calculation'),
 });
 export const RefundRequestLine = define('RefundRequestLine', 'refund_request_lines', { id: A.id, refundId: A.uint(false), feeHeadId: A.uint(), description: A.str(255, false), paidAmount: money('paidAmount', false), refundablePercent: pct('refundablePercent', false, 0), refundAmount: money('refundAmount', false, 0), retainedAmount: money('retainedAmount', false, 0), basis: A.str(200) });
+export const AdmissionGatewayEvent = define('AdmissionGatewayEvent', 'admission_gateway_events', {
+  id: A.id, applicationId: A.uint(), challanId: A.uint(), gatewayTransactionId: A.str(150, false), gatewayReference: A.str(150),
+  challanNumber: A.str(50), status: A.en(['PENDING_CHALLAN', 'SUCCEEDED', 'FAILED', 'LATE_AFTER_EXPIRY'], false, 'PENDING_CHALLAN'),
+  amount: money('amount', false), currency: A.cur(), payload: A.json('payload'), processedAt: A.dt(),
+});
 export const AdmissionDeferral = define('AdmissionDeferral', 'admission_deferrals', {
-  id: A.id, applicationId: A.uint(false), fromSessionId: A.uint(false), toSessionId: A.uint(false), reason: A.text(false), status: A.en(['REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED', 'COMPLETED'], false, 'REQUESTED'),
-  retainedCreditId: A.uint(), requestedBy: A.uint(), decidedBy: A.uint(), decidedAt: A.dt(), decisionNotes: A.text(), newApplicationId: A.uint(),
+  id: A.id, applicationId: A.uint(false), fromSessionId: A.uint(false), toSessionId: A.uint(false), reason: A.text(false), status: A.en(['REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED', 'COMPLETED', 'EXPIRED'], false, 'REQUESTED'),
+  retainedCreditId: A.uint(), requestedBy: A.uint(), decidedBy: A.uint(), decidedAt: A.dt(), decisionNotes: A.text(), newApplicationId: A.uint(), expiresAt: A.dt(), targetOfferId: A.uint(), reconfirmBy: A.dt(),
+});
+export const AdmissionCommitteeRubric = define('AdmissionCommitteeRubric', 'admission_committee_rubrics', {
+  id: A.id, programAdmissionSessionId: A.uint(false), criteria: A.json('criteria', false), isHolisticReview: A.bool(true), createdBy: A.uint(), updatedBy: A.uint(),
+});
+export const AdmissionCommitteeReview = define('AdmissionCommitteeReview', 'admission_committee_reviews', {
+  id: A.id, applicationId: A.uint(false), programAdmissionSessionId: A.uint(false), rubricId: A.uint(false),
+  status: A.en(['IN_REVIEW', 'CONSOLIDATED', 'DECIDED'], false, 'IN_REVIEW'), consolidatedScore: A.dec('consolidatedScore', 6, 3),
+  consolidatedAt: A.dt(), decision: A.en(['ACCEPT', 'REJECT', 'DEFER']), decisionNote: A.text(), decidedBy: A.uint(), decidedAt: A.dt(),
+  supervisorEmployeeId: A.uint(), createdBy: A.uint(),
+});
+export const AdmissionCommitteeReviewer = define('AdmissionCommitteeReviewer', 'admission_committee_reviewers', {
+  id: A.id, reviewId: A.uint(false), employeeId: A.uint(false), status: A.en(['ASSIGNED', 'CONFLICTED', 'SCORED'], false, 'ASSIGNED'),
+  conflictNote: A.text(), scores: A.json('scores'), totalScore: A.dec('totalScore', 6, 3), comments: A.text(), scoredAt: A.dt(),
+});
+export const AdmissionRefereeInvitation = define('AdmissionRefereeInvitation', 'admission_referee_invitations', {
+  id: A.id, reviewId: A.uint(false), refereeName: A.str(150, false), email: A.str(190, false), relationship: A.str(120),
+  tokenHash: A.str(64, false), expiresAt: A.dt(false), submittedAt: A.dt(), letter: A.text(),
+  status: A.en(['PENDING', 'SUBMITTED', 'EXPIRED'], false, 'PENDING'), createdBy: A.uint(),
+});
+export const AdmissionSupervisorProfile = define('AdmissionSupervisorProfile', 'admission_supervisor_profiles', {
+  id: A.id, employeeId: A.uint(false), eligible: A.bool(false), maximumSupervisions: A.uint(false, 0), programIds: A.json('programIds'),
+  updatedBy: A.uint(),
+});
+export const AdmissionScholarshipEntitlement = define('AdmissionScholarshipEntitlement', 'admission_scholarship_entitlements', {
+  id: A.id, applicationId: A.uint(false), awardId: A.uint(false), schemeId: A.uint(false),
+  benefitType: A.en(['PERCENT', 'FIXED_AMOUNT', 'FULL'], false), benefitPercent: pct('benefitPercent'), benefitAmount: money('benefitAmount'),
+  currency: A.cur(), status: A.en(['ACTIVE', 'EXPIRED', 'CARRIED', 'REVOKED'], false, 'ACTIVE'), sisScholarshipRecordId: A.uint(), carriedAt: A.dt(), createdBy: A.uint(),
 });
 export const CreditTransferRequest = define('CreditTransferRequest', 'admission_credit_transfer_requests', {
   id: A.id, applicationId: A.uint(false), pathwayId: A.uint(), previousInstitution: A.str(180, false), previousProgram: A.str(180), previousCgpa: A.dec('previousCgpa', 3, 2), status: A.en(['SUBMITTED', 'UNDER_REVIEW', 'APPROVED', 'PARTIALLY_APPROVED', 'REJECTED'], false, 'SUBMITTED'),
   creditsClaimed: A.uint(false, 0), creditsApproved: A.uint(false, 0), decidedBy: A.uint(), decidedAt: A.dt(), notes: A.text(), createdBy: A.uint(),
+  transcriptDocumentIds: A.json('transcriptDocumentIds'), evaluationStage: A.en(['PRELIMINARY', 'FULL'], false, 'PRELIMINARY'), evaluatedBy: A.uint(), evaluatedAt: A.dt(), approvedBy: A.uint(), approvedAt: A.dt(),
 });
 export const CreditTransferLine = define('CreditTransferLine', 'admission_credit_transfer_lines', {
   id: A.id, requestId: A.uint(false), externalCourseCode: A.str(40), externalCourseName: A.str(180, false), externalCredits: A.uint(false), externalGrade: A.str(10), mappedCourseId: A.uint(), approvedCredits: A.uint(false, 0), status: A.en(['PENDING', 'APPROVED', 'REJECTED'], false, 'PENDING'), remarks: A.str(500),
+  externalCourseDescription: A.text(), completedAt: A.date(), mappingType: A.en(['ACADEMIC_COURSE', 'ELECTIVE_CREDIT', 'NOT_ACCEPTED'], false, 'ELECTIVE_CREDIT'), requirementType: A.en(['CORE', 'ELECTIVE', 'GENERAL_EDUCATION', 'OTHER']), electiveGroupId: A.uint(), proposedCredits: A.uint(), evaluationStage: A.en(['PRELIMINARY', 'FULL'], false, 'PRELIMINARY'), evaluatedBy: A.uint(),
+  reevaluationRequestedBy: A.uint(), reevaluationRequestedAt: A.dt(), reevaluationReason: A.text(), reevaluationDecidedBy: A.uint(), reevaluationDecidedAt: A.dt(), reevaluationDecisionNote: A.text(),
+});
+export const AdmissionTransferCreditPolicy = define('AdmissionTransferCreditPolicy', 'admission_transfer_credit_policies', {
+  id: A.id, programId: A.uint(false), maximumTransferPercent: A.dec('maximumTransferPercent', 5, 2, false, 100), minimumGrade: A.str(10, false, 'C'), maximumCourseAgeYears: A.uint(), createdBy: A.uint(), updatedBy: A.uint(),
 });
 export const AdmissionLetter = define('AdmissionLetter', 'admission_letters', {
   id: A.id, applicationId: A.uint(false), letterType: A.en(['OFFER', 'CONDITIONAL_OFFER', 'ADMISSION_CONFIRMATION', 'VISA_SUPPORT', 'SCHOLARSHIP_AWARD', 'FEE_ASSESSMENT', 'WAITLIST', 'REJECTION', 'WITHDRAWAL_ACKNOWLEDGEMENT', 'OFFER_CANCELLATION']),

@@ -18,6 +18,7 @@ import {
 import { StudentCourseRegistration } from '../../../academic/index.js';
 import { createStudentChallan } from './challanService.js';
 import { ensureAndLockFinanceAccount, postCharge, postCredit } from './ledgerService.js';
+import { financeFeeGroupForApplication } from '../../../admissions/applications/services/admissionSpecialCasesService.js';
 
 const round2 = (n: number): number => Math.round(n * 100) / 100;
 
@@ -81,7 +82,9 @@ export async function generateStudentSemesterAssessment(input: {
     if (!record) throw new NotFoundError('Student admission record not found');
     if (!semester) throw new NotFoundError('Semester not found');
 
-    const feeGroup = String(record.applicantType ?? 'DOMESTIC');
+    const feeGroup = String(record.applicantType) === 'INTERNATIONAL' && record.applicationId
+      ? await financeFeeGroupForApplication(Number(record.applicationId), tx)
+      : String(record.applicantType ?? 'DOMESTIC');
     const semesterNumber = Number(semester.sequenceNumber ?? record.entrySemesterNumber ?? 1);
     const structure = await resolveStudentFeeStructure(
       Number(record.programId),

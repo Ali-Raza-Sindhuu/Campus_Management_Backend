@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { QueryTypes, type Transaction } from 'sequelize';
 import { sequelize } from '../../../../db/connection.js';
 import { audit } from '../../../../services/admission/auditLog.js';
+import { groupAccommodationFlags } from './specialCasesPolicy.js';
 
 export class AdmissionTestError extends Error {
   constructor(public status: number, message: string, public errors: Array<Record<string, unknown>> = []) {
@@ -25,6 +26,7 @@ interface PlanRow {
   roomCode: string;
   seatNumber: number;
   rollNumber: string;
+  specialNeeds: unknown;
 }
 
 export async function eligibleCandidates(testId: number, sessionId: number, transaction?: Transaction): Promise<CandidateRow[]> {
@@ -101,6 +103,29 @@ export async function previewAllocation(testId: number, sessionId: number) {
     { replacements: { sessionId }, type: QueryTypes.SELECT },
   );
   let candidates = await eligibleCandidates(testId, sessionId);
+  const applicationIds = candidates.map((candidate) => candidate.applicationId);
+  if (applicationIds.length) {
+    const accommodations = await sequelize.query<{
+      applicationId: number;
+      accommodationType: string;
+      details: string | null;
+    }>(
+      `SELECT application_id AS applicationId, accommodation_type AS accommodationType, details
+         FROM admission_accommodation_requests
+        WHERE application_id IN (:applicationIds) AND status='APPROVED'
+        ORDER BY id`,
+      { replacements: { applicationIds }, type: QueryTypes.SELECT },
+    );
+    const byApplication = groupAccommodationFlags(accommodations.map((accommodation) => ({
+      applicationId: Number(accommodation.applicationId),
+      type: accommodation.accommodationType,
+      details: accommodation.details,
+    })));
+    candidates = candidates.map((candidate) => ({
+      ...candidate,
+      specialNeeds: byApplication.get(candidate.applicationId) ?? [],
+    }));
+  }
   if (test.allocationOrder === 'RANDOM') {
     const seed = test.randomSeed ?? createHash('sha256').update(String(testId)).digest('hex');
     candidates = [...candidates].sort((left, right) => {
@@ -132,6 +157,7 @@ export async function previewAllocation(testId: number, sessionId: number) {
       venueRoomId: restrictedRoom.venueRoomId,
       roomCode: restrictedRoom.roomCode,
       seatNumber,
+      specialNeeds: candidate.specialNeeds,
       rollNumber: test.rollNumberFormat
         .replace('{year}', String(new Date().getUTCFullYear()).slice(-2))
         .replace('{sequence}', String(sequence).padStart(6, '0')),
@@ -176,10 +202,10 @@ export async function commitAllocation(testId: number, sessionId: number, actorI
       await sequelize.query(
         `INSERT INTO admission_test_candidates
            (test_id,session_id,application_id,venue_room_id,roll_number,seat_number,attendance_status,special_needs,allocated_by,allocated_at,created_at,updated_at)
-         VALUES (:testId,:sessionId,:applicationId,:venueRoomId,:rollNumber,:seatNumber,'NOT_RECORDED',NULL,:actorId,NOW(),NOW(),NOW())
+         VALUES (:testId,:sessionId,:applicationId,:venueRoomId,:rollNumber,:seatNumber,'NOT_RECORDED',:specialNeeds,:actorId,NOW(),NOW(),NOW())
          ON DUPLICATE KEY UPDATE session_id=:sessionId, venue_room_id=:venueRoomId, roll_number=:rollNumber,
-                                 seat_number=:seatNumber, allocated_by=:actorId, allocated_at=NOW(), updated_at=NOW()`,
-        { replacements: { testId, sessionId, applicationId: row.applicationId, venueRoomId: row.venueRoomId, rollNumber, seatNumber: row.seatNumber, actorId }, type: QueryTypes.UPDATE, transaction },
+                                 seat_number=:seatNumber, special_needs=:specialNeeds, allocated_by=:actorId, allocated_at=NOW(), updated_at=NOW()`,
+        { replacements: { testId, sessionId, applicationId: row.applicationId, venueRoomId: row.venueRoomId, rollNumber, seatNumber: row.seatNumber, specialNeeds: JSON.stringify(row.specialNeeds ?? []), actorId }, type: QueryTypes.UPDATE, transaction },
       );
     }
     await sequelize.query('UPDATE admission_test_roll_sequences SET last_value=:lastValue,updated_at=NOW() WHERE test_id=:testId', { replacements: { lastValue, testId }, type: QueryTypes.UPDATE, transaction });

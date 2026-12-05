@@ -222,7 +222,7 @@ router.get('/admin/admissions/seat-ledger', requirePermission('admission.seat_le
   const query = z.object({
     programOfferingId: id.optional(),
     quotaCode: z.string().trim().min(1).max(40).optional(),
-    eventType: z.enum(['OFFERED', 'CONFIRMED', 'RELEASED', 'PROMOTED', 'CONVERTED_TO_OPEN_MERIT']).optional(),
+    eventType: z.enum(['OFFERED', 'CONFIRMED', 'RELEASED', 'PROMOTED', 'CONVERTED_TO_OPEN_MERIT', 'DEFERRED_OUT', 'DEFERRED_IN']).optional(),
     page,
     pageSize,
   }).strict().safeParse(request.query);

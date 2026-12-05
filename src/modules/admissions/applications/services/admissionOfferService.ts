@@ -9,7 +9,7 @@ import {
   AdmissionOfferLetterVersion,
 } from '../models/admissionWorkflow.js';
 import { AdmissionApplicationEvent } from '../models/admissionApplications.js';
-import { FeeChallan } from '../../student-records/models/admissionManagement.js';
+import { AdmissionCondition, FeeChallan, ScholarshipAward, ScholarshipScheme } from '../../student-records/models/admissionManagement.js';
 import { queueAdmissionEmail } from '../../notifications/services/admissionEmailService.js';
 import { confirmSeat, SeatUnavailableError } from './seatService.js';
 import { GateError } from './gateService.js';
@@ -61,6 +61,7 @@ type LetterData = {
   validUntil: string;
   feeInstructions: string;
   instructions: string;
+  scholarshipText?: string;
 };
 
 export class AdmissionOfferError extends Error {
@@ -111,6 +112,7 @@ function renderOfferHtml(data: LetterData, letterNumber: string): string {
     <p>Respond by: <strong>${escapeHtml(data.validUntil)}</strong></p>
     <p>${escapeHtml(data.feeInstructions)}</p>
     <p>${escapeHtml(data.instructions)}</p>
+    ${data.scholarshipText ? `<p>Scholarship award: ${escapeHtml(data.scholarshipText)}</p>` : ''}
     <p>Admissions Office</p>
   </div>`;
 }
@@ -260,6 +262,18 @@ export async function createOfferLetterVersion(
   const offer = await AdmissionOffer.findByPk(offerId, { transaction, lock: transaction.LOCK.UPDATE });
   if (!offer) throw new AdmissionOfferError(404, 'Offer not found.');
   const data = await loadLetterData(offerId, transaction);
+  const awards = await ScholarshipAward.findAll({
+    where: { applicationId: offer.applicationId, status: { [Op.in]: ['PENDING_ACCEPTANCE', 'ACTIVE', 'SUSPENDED'] } },
+    include: [{ model: ScholarshipScheme, as: 'scheme' }],
+    transaction,
+  });
+  const scholarshipText = awards.map((award) => {
+    const scheme = award.get('scheme') as { name?: string } | undefined;
+    const benefit = award.benefitType === 'FIXED_AMOUNT'
+      ? `${award.currency} ${Number(award.benefitAmount ?? 0).toFixed(2)}`
+      : `${award.benefitType === 'FULL' ? 100 : Number(award.benefitPercent ?? 0).toFixed(2)}%`;
+    return `${scheme?.name ?? 'Scholarship'}: ${benefit}`;
+  }).join('; ');
   const previous = await AdmissionOfferLetterVersion.max('version', { where: { offerId }, transaction });
   const version = Number(previous ?? 0) + 1;
   const letterNumber = `OFL-${offer.offerNumber ?? `LEGACY-${offer.id}`}-V${version}`;
@@ -273,6 +287,7 @@ export async function createOfferLetterVersion(
     validUntil: data.validUntil,
     feeInstructions: data.feeInstructions,
     instructions: data.instructions,
+    scholarshipText: scholarshipText || undefined,
   };
   const bodyHtml = renderOfferHtml(letterData, letterNumber);
   const letter = await AdmissionOfferLetterVersion.create({
@@ -706,6 +721,31 @@ async function expireOfferInTransaction(
   await audit(actorId, 'ADMISSION_OFFER_EXPIRED', 'AdmissionOffer', offer.id, { offerNumber: offer.offerNumber }, transaction);
 }
 
+export async function lapseConditionalOffer(
+  offerId: number,
+  actorId: number | null,
+  transaction: Transaction,
+  note: string,
+): Promise<void> {
+  const offer = await AdmissionOffer.findByPk(offerId, { transaction, lock: transaction.LOCK.UPDATE });
+  if (!offer) throw new AdmissionOfferError(404, 'Offer not found.');
+  if (!['ISSUED', 'ACCEPTED_PENDING_FEE', 'ACCEPTED', 'CONFIRMED'].includes(offer.status)) return;
+  await offer.update({ conditionStatus: 'REVOKED' }, { transaction });
+  await expireOfferInTransaction(offer, actorId, transaction, note);
+  const application = await AdmissionApplication.findByPk(offer.applicationId, { transaction });
+  if (application) {
+    const { notifyApplication } = await import('../../notifications/services/admissionNotifications.js');
+    await notifyApplication(
+      application,
+      `offer-condition-lapsed:${offer.id}`,
+      'OFFER_CONDITION_LAPSED',
+      'Conditional offer revoked',
+      'A required offer condition was not met by its deadline. The offer has been revoked and the seat released.',
+      transaction,
+    );
+  }
+}
+
 export async function sweepExpiredOffers(transaction?: Transaction): Promise<{ expired: number }> {
   const ownTransaction = transaction ?? await sequelize.transaction();
   const ownsTransaction = !transaction;
@@ -734,6 +774,24 @@ export async function acceptAdmissionOffer(offerId: number, actorId: number | nu
     const offer = await AdmissionOffer.findByPk(offerId, { transaction, lock: transaction.LOCK.UPDATE });
     if (!offer) throw new AdmissionOfferError(404, 'Offer not found.');
     if (offer.status !== 'ISSUED') throw new AdmissionOfferError(409, 'Offer is no longer awaiting a response.');
+    if (offer.conditionStatus === 'CONDITIONAL') {
+      const unresolved = await AdmissionCondition.findAll({
+        where: { offerId: offer.id, status: { [Op.in]: ['PENDING', 'SUBMITTED'] } },
+        transaction,
+        lock: transaction.LOCK.UPDATE,
+      });
+      if (!unresolved.length || unresolved.some((condition) => condition.conditionType !== 'RECONFIRMATION')) {
+        throw new AdmissionOfferError(409, 'All offer conditions must be verified before accepting.');
+      }
+      for (const condition of unresolved) {
+        await condition.update({
+          status: 'VERIFIED',
+          resolvedAt: new Date(),
+          resolutionNotes: 'Applicant reconfirmed the deferred offer by accepting it.',
+        }, { transaction });
+      }
+      await offer.update({ conditionStatus: 'CONFIRMED' }, { transaction });
+    }
     const deadline = asDate(offer.validUntil ?? offer.expiresAt);
     if (!deadline || deadline <= new Date()) {
       await expireOfferInTransaction(offer, actorId, transaction, 'Offer expired before applicant response.');
@@ -748,6 +806,7 @@ export async function acceptAdmissionOffer(offerId: number, actorId: number | nu
       note: 'Applicant accepted; awaiting seat confirmation fee.',
       transaction,
     });
+    await (await import('./admissionDeferralService.js')).completeDeferralForOffer(offer.id, transaction);
     const { onOfferAccepted } = await import('./flowService.js');
     await onOfferAccepted({ applicationId: offer.applicationId, actorId, transaction });
     const application = await AdmissionApplication.findByPk(offer.applicationId, { transaction });
@@ -922,6 +981,9 @@ export async function renderAdmissionOfferLetterPdf(offerId: number, version?: n
     document.text(`Quota: ${data.quotaCode}`);
     document.text(`Respond by: ${data.validUntil || 'See applicant portal'}`);
     document.moveDown(0.8).text(data.feeInstructions);
+    if (data.scholarshipText) {
+      document.moveDown(0.4).text(`Scholarship award: ${data.scholarshipText}`);
+    }
     document.moveDown(0.5).text(data.instructions, { width: 480 });
     document.moveDown(1.5).text('Admissions Office');
     document.end();

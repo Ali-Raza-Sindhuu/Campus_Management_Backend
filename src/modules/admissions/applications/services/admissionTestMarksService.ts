@@ -299,6 +299,20 @@ export async function publishTest(testId: number, published: boolean, actorId: n
     const rows = await sequelize.query<{ id: number }>('SELECT id FROM admission_entry_tests WHERE id=:testId FOR UPDATE', { replacements: { testId }, type: QueryTypes.SELECT, transaction });
     if (!rows[0]) throw new AdmissionTestMarksError(404, 'Entry test not found');
     await sequelize.query('UPDATE admission_entry_tests SET results_published=:published,updated_by=:actorId,updated_at=NOW() WHERE id=:testId', { replacements: { testId, published, actorId }, type: QueryTypes.UPDATE, transaction });
+    if (published) {
+      const candidates = await sequelize.query<{ applicationId: number }>(
+        'SELECT DISTINCT application_id AS applicationId FROM admission_test_candidates WHERE test_id=:testId',
+        { replacements: { testId }, type: QueryTypes.SELECT, transaction },
+      );
+      const { AdmissionApplication } = await import('../../../../models/index.js');
+      const { notifyApplication } = await import('../../notifications/services/admissionNotifications.js');
+      for (const candidate of candidates) {
+        const application = await AdmissionApplication.findByPk(candidate.applicationId, { transaction });
+        if (application) {
+          await notifyApplication(application, `test-results-published:${testId}`, 'RESULTS_PUBLISHED', 'Admission test results published', 'Admission test results are now available.', transaction);
+        }
+      }
+    }
     await audit(actorId, published ? 'ADMISSION_TEST_RESULTS_PUBLISHED' : 'ADMISSION_TEST_RESULTS_UNPUBLISHED', 'AdmissionEntryTest', testId, {}, transaction);
     await transaction.commit();
   } catch (error) {

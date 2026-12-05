@@ -201,12 +201,12 @@ async function rulesFor(ruleSetId: number, transaction?: Transaction) {
   return AdmissionEligibilityRule.findAll({ where: { ruleSetId }, order: [['sequence', 'ASC']], transaction });
 }
 
-async function latestRuleSet(cycleId: number, programId: number, transaction: Transaction, lock = false) {
+async function latestRuleSet(cycleId: number, programId: number, transaction?: Transaction, lock = false) {
   return AdmissionEligibilityRuleSet.findOne({
     where: { cycleId, programId },
     order: [['version', 'DESC']],
     transaction,
-    ...(lock ? { lock: transaction.LOCK.UPDATE } : {}),
+    ...(lock && transaction ? { lock: transaction.LOCK.UPDATE } : {}),
   });
 }
 
@@ -343,6 +343,34 @@ function recordFacts(records: AcademicRecord[]): EligibilityApplicationFacts['ac
     cgpa: record.get('cgpa') == null ? null : Number(record.get('cgpa')),
     subjects: Array.isArray(record.get('subjects')) ? (record.get('subjects') as string[]) : [],
   }));
+}
+
+export async function previewApplicantEligibility(
+  cycleId: number,
+  programId: number,
+  facts: EligibilityApplicationFacts,
+  transaction?: Transaction,
+) {
+  const ruleSet = await latestRuleSet(cycleId, programId, transaction);
+  if (!ruleSet) return { configured: false as const, outcome: 'UNCONFIGURED' as const, ruleSetId: null, version: null, result: null };
+  const rules = await rulesFor(ruleSet.id, transaction);
+  const result = evaluateEligibility(facts, {
+    id: ruleSet.id,
+    version: ruleSet.version,
+    rules: rules.map((rule) => ({
+      id: rule.id,
+      type: rule.type as EligibilityRuleInput['type'],
+      parameters: rule.parameters,
+      anyOfGroup: rule.anyOfGroup,
+    })),
+  });
+  return {
+    configured: true as const,
+    outcome: result.passed ? 'PASS' as const : 'FAIL' as const,
+    ruleSetId: ruleSet.id,
+    version: ruleSet.version,
+    result,
+  };
 }
 
 async function entryTestFacts(applicationId: number, programAdmissionSessionId: number, transaction: Transaction) {

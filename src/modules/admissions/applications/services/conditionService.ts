@@ -1,8 +1,10 @@
 import { Op, type Transaction } from 'sequelize';
-import { AdmissionCondition, AdmissionSettings, InternationalApplicantDetails, type Row } from '../../student-records/models/admissionManagement.js';
+import { AdmissionCondition, AdmissionEnglishProficiencyRecord, AdmissionSettings, InternationalApplicantDetails, type Row } from '../../student-records/models/admissionManagement.js';
 import { generateConditions, type InternationalFacts } from './admissionRules.js';
 import { loadContext, todayIso } from './admissionContext.js';
 import { ApplicationDocument } from '../../../../models/index.js';
+import { AdmissionOffer } from '../models/admissionWorkflow.js';
+import { englishTestIsCurrent } from './specialCasesPolicy.js';
 
 export const internationalFacts = (details: Row | null): InternationalFacts | null => (details ? {
   visaStatus: details.visaStatus, hecNocStatus: details.hecNocStatus, embassyNocStatus: details.embassyNocStatus, equivalenceStatus: details.equivalenceStatus, englishTestType: details.englishTestType,
@@ -37,7 +39,14 @@ export async function syncConditions(applicationId: number, actorId: number | nu
 /** Marks international conditions verified when the structured details already prove them (document review stays manual). */
 export async function autoResolveFromInternational(applicationId: number, details: Row | null, classesStartDate: string | null, transaction?: Transaction): Promise<void> {
   if (!details) return;
-  const open = await AdmissionCondition.findAll({ where: { applicationId, status: { [Op.in]: ['PENDING', 'SUBMITTED'] } }, transaction });
+  const [open, currentEnglishRecord] = await Promise.all([
+    AdmissionCondition.findAll({ where: { applicationId, status: { [Op.in]: ['PENDING', 'SUBMITTED'] } }, transaction }),
+    AdmissionEnglishProficiencyRecord.findOne({
+      where: { applicationId, status: 'VERIFIED', expiresAt: { [Op.gte]: todayIso() } },
+      order: [['expiresAt', 'DESC'], ['id', 'DESC']],
+      transaction,
+    }),
+  ]);
   const verified = (type: string, ok: boolean) => open.filter((row) => row.conditionType === type && ok);
   const targets: Array<[Row[], string]> = [
     [verified('EQUIVALENCE_CERTIFICATE', details.equivalenceStatus === 'VERIFIED'), 'Equivalence certificate verified'],
@@ -46,9 +55,33 @@ export async function autoResolveFromInternational(applicationId: number, detail
     [verified('VISA', details.visaStatus === 'ISSUED' && Boolean(details.visaExpiryDate) && (!classesStartDate || String(details.visaExpiryDate) >= classesStartDate)), 'Visa issued and valid at the start of classes'],
     [verified('MEDICAL_CLEARANCE', details.medicalClearanceStatus === 'VERIFIED'), 'Medical clearance verified'],
     [verified('SIGNED_UNDERTAKING', Boolean(details.undertakingSignedAt)), 'Undertaking signed'],
-    [verified('ENGLISH_PROFICIENCY', details.englishTestType === 'EXEMPT' && Boolean(details.englishExemptionReason)), 'English proficiency exemption recorded'],
+    [verified('ENGLISH_PROFICIENCY', (details.englishTestType === 'EXEMPT' && Boolean(details.englishExemptionReason)) || Boolean(currentEnglishRecord && englishTestIsCurrent(String(currentEnglishRecord.expiresAt), todayIso()))), 'English proficiency is current or an exemption is recorded'],
   ];
-  for (const [rows, note] of targets) for (const row of rows) await row.update({ status: 'VERIFIED', resolvedAt: new Date(), resolutionNotes: `Auto-verified from applicant details: ${note}` }, { transaction });
+  const resolved: Row[] = [];
+  for (const [rows, note] of targets) {
+    for (const row of rows) {
+      await row.update({ status: 'VERIFIED', resolvedAt: new Date(), resolutionNotes: `Auto-verified from applicant details: ${note}` }, { transaction });
+      resolved.push(row);
+    }
+  }
+  const offerIds = [...new Set(resolved.map((row) => Number(row.offerId)).filter(Number.isSafeInteger))];
+  for (const offerId of offerIds) {
+    const offer = await AdmissionOffer.findByPk(offerId, { transaction, ...(transaction ? { lock: transaction.LOCK.UPDATE } : {}) });
+    if (!offer) continue;
+    if (transaction) {
+      const { refreshOfferConditionStatus } = await import('./conditionalOfferService.js');
+      await refreshOfferConditionStatus(offer, transaction, null);
+    } else {
+      const { sequelize } = await import('../../../../db/connection.js');
+      await sequelize.transaction(async (ownedTransaction) => {
+        const lockedOffer = await AdmissionOffer.findByPk(offerId, { transaction: ownedTransaction, lock: ownedTransaction.LOCK.UPDATE });
+        if (lockedOffer) {
+          const { refreshOfferConditionStatus } = await import('./conditionalOfferService.js');
+          await refreshOfferConditionStatus(lockedOffer, ownedTransaction, null);
+        }
+      });
+    }
+  }
 }
 
 /** Expires pending conditions whose deadline has passed; the caller decides what to do with the affected applications. */

@@ -59,6 +59,7 @@ export const config = {
   },
   studentEmailDomain: process.env.STUDENT_EMAIL_DOMAIN ?? '',
   admission: { defaultSectionCapacity: Number(process.env.DEFAULT_SECTION_CAPACITY ?? 40) },
+  applicant: { otpSecret: process.env.APPLICANT_OTP_SECRET ?? '' },
   databaseTesting: {
     enabled: process.env.ENABLE_DB_TEST_CONSOLE === 'true',
   },
@@ -84,6 +85,9 @@ export function validateStartupConfig(): void {
   }
   if (config.nodeEnv === 'production' && !config.database.password) {
     throw new Error('DB_PASSWORD is required in production.');
+  }
+  if (config.nodeEnv === 'production' && config.applicant.otpSecret.length < 32) {
+    throw new Error('APPLICANT_OTP_SECRET must contain at least 32 characters in production.');
   }
   if (!Number.isInteger(config.email.port) || config.email.port < 1 || config.email.port > 65535) {
     throw new Error('SMTP_PORT must be a valid TCP port.');

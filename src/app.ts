@@ -10,6 +10,9 @@ import { isDatabaseReady } from './db/connection.js';
 import authRoutes from './modules/auth/index.js';
 import academicRoutes from './modules/academic/index.js';
 import admissionsRoutes from './modules/admissions/index.js';
+import applicantAuthRoutes from './modules/admissions/applications/routes/applicantAuthRoutes.js';
+import applicantApplicationRoutes from './modules/admissions/applications/routes/applicantApplicationRoutes.js';
+import applicantExperienceRoutes from './modules/admissions/applications/routes/applicantExperienceRoutes.js';
 import examinationRoutes from './modules/examination/index.js';
 import hrRoutes, { HrError } from './modules/hr/index.js';
 import accessControlRoutes from './routes/accessControlRoutes.js';
@@ -29,7 +32,7 @@ app.use(cors({ origin: config.frontendOrigin, credentials: true }));
 app.use(cookieParser());
 app.use((request, response, next) => {
   const origin = request.get('origin');
-  const hasSession = Boolean(request.cookies?.campus_session || request.cookies?.admission_session);
+  const hasSession = Boolean(request.cookies?.campus_session || request.cookies?.admission_session || request.cookies?.applicant_session);
   const fetchSite = request.get('sec-fetch-site');
   if (hasSession && ['POST', 'PUT', 'PATCH', 'DELETE'].includes(request.method) && origin !== config.frontendOrigin && fetchSite !== 'same-origin' && fetchSite !== 'none') {
     response.status(403).json({ success: false, message: 'Request origin is not allowed', errors: [] });
@@ -85,6 +88,9 @@ app.get('/api/v1/health/ready', (_request, response) => {
 app.use('/api/v1', hrRoutes);
 app.use('/api/v1', contentRoutes);
 app.use('/api/v1', accessControlRoutes);
+app.use('/api/v1', applicantAuthRoutes);
+app.use('/api/v1', applicantApplicationRoutes);
+app.use('/api/v1', applicantExperienceRoutes);
 app.use('/api/v1', admissionsRoutes);
 app.use('/api/v1', authRoutes);
 app.use('/api/v1', academicRoutes);

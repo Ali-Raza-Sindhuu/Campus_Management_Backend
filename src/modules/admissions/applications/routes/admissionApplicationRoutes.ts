@@ -20,6 +20,7 @@ import {
   updateApplicationAdmin,
   maskApplicant,
 } from '../services/admissionApplicationService.js';
+import { ApplicantApplicationError, createCorrectionRequest, applicantApplicationErrorResponse } from '../services/applicantApplicationService.js';
 
 const router = Router();
 router.use('/admin/admissions', requireAuth);
@@ -56,6 +57,9 @@ const preferencesSchema = z.object({ programPreferences: z.array(idSchema).min(1
 const transitionSchema = z.object({
   reasonCode: z.string().trim().max(80).optional(),
   note: z.string().trim().max(4000).optional(),
+  allowedFields: z.array(z.string().trim().min(1).max(80)).max(30).optional(),
+  checklistItemIds: z.array(idSchema).max(50).optional(),
+  deadlineAt: z.string().datetime().optional(),
 }).strict();
 
 function actorId(request: Request): number | null {
@@ -69,6 +73,11 @@ function sendError(response: Response, next: NextFunction, error: unknown): void
   }
   if (error instanceof z.ZodError) {
     response.status(422).json({ success: false, message: 'Invalid request.', errors: error.issues.map((issue) => ({ field: issue.path.join('.'), message: issue.message })) });
+    return;
+  }
+  const applicantError = applicantApplicationErrorResponse(error);
+  if (applicantError) {
+    response.status(applicantError.status).json({ success: false, code: applicantError.code, message: applicantError.message, errors: applicantError.errors });
     return;
   }
   next(error);
@@ -206,7 +215,24 @@ const transitionRoute = (action: 'SUBMIT' | 'UNDER_SCRUTINY' | 'CORRECTION_REQUI
     if (id == null) return;
     const parsed = transitionSchema.safeParse(request.body ?? {});
     if (!parsed.success) { sendError(response, next, parsed.error); return; }
-    await mutate(response, next, (transaction) => transitionApplication({ id, target: action, reasonCode: parsed.data.reasonCode, note: parsed.data.note, actorId: actorId(request), transaction }));
+    await mutate(response, next, async (transaction) => {
+      const transitioned = await transitionApplication({ id, target: action, reasonCode: parsed.data.reasonCode, note: parsed.data.note, actorId: actorId(request), transaction });
+      if (action !== 'CORRECTION_REQUIRED') return transitioned;
+      if (!parsed.data.deadlineAt || (!parsed.data.allowedFields?.length && !parsed.data.checklistItemIds?.length)) {
+        throw new ApplicantApplicationError(422, 'VALIDATION_FAILED', 'A correction scope and deadline are required.', [
+          { field: 'allowedFields', message: 'Specify at least one editable field or document.' },
+          { field: 'deadlineAt', message: 'Specify the correction deadline.' },
+        ]);
+      }
+      return createCorrectionRequest({
+        applicationId: id,
+        actorId: actorId(request),
+        reason: parsed.data.note ?? parsed.data.reasonCode ?? 'Correction requested.',
+        allowedFields: parsed.data.allowedFields ?? [],
+        checklistItemIds: parsed.data.checklistItemIds ?? [],
+        deadlineAt: new Date(parsed.data.deadlineAt),
+      }, transaction);
+    });
   });
 };
 
