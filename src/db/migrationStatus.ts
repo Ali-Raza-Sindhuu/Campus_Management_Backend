@@ -174,6 +174,19 @@ const migrationNames = [
   '371-admission-conditional-offers-deferrals-committee',
   '372-admission-communications-referrals-privacy',
   '373-admission-applicant-api-additions',
+  '374-sis-student-master',
+  '375-sis-guardians-education',
+  '376-sis-documents',
+  '377-sis-data-corrections',
+  '378-sis-number-rules',
+  '379-sis-batch-sections-allocation',
+  '380-sis-import-jobs',
+  '381-sis-enrollment-integrity',
+  '382-sis-status-workflow',
+  '383-sis-transfers',
+  '384-sis-standing',
+  '385-sis-graduation-clearance',
+  '386-sis-holds',
 ];
 
 try {

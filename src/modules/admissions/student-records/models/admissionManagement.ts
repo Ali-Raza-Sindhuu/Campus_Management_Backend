@@ -300,8 +300,8 @@ export const AdmissionLetter = define('AdmissionLetter', 'admission_letters', {
 
 /* ------------------------------------------------------------------ student id and admission records */
 export const StudentIdFormat = define('StudentIdFormat', 'student_id_formats', {
-  id: A.id, code: A.str(40, false), name: A.str(150, false), identifierType: A.en(['STUDENT_ID', 'ROLL_NUMBER'], false, 'STUDENT_ID'), template: A.str(160, false), sequenceScope: A.en(['GLOBAL', 'YEAR', 'SESSION', 'PROGRAM_SESSION', 'PROGRAM_YEAR'], false, 'PROGRAM_SESSION'), sequenceStart: A.uint(false, 1),
-  appliesToAwardLevels: A.json('appliesToAwardLevels'), effectiveFrom: A.date(false), effectiveUntil: A.date(), status: A.en(['DRAFT', 'PUBLISHED', 'ARCHIVED'], false, 'DRAFT'), createdBy: A.uint(),
+  id: A.id, code: A.str(40, false), name: A.str(150, false), identifierType: A.en(['STUDENT_ID', 'ROLL_NUMBER', 'ID_CARD'], false, 'STUDENT_ID'), template: A.str(160, false), sequenceScope: A.en(['GLOBAL', 'YEAR', 'SESSION', 'PROGRAM_SESSION', 'PROGRAM_YEAR', 'BATCH', 'INTAKE_YEAR'], false, 'PROGRAM_SESSION'), sequenceStart: A.uint(false, 1),
+  appliesToAwardLevels: A.json('appliesToAwardLevels'), effectiveFrom: A.date(false), effectiveUntil: A.date(), status: A.en(['DRAFT', 'PUBLISHED', 'ARCHIVED'], false, 'DRAFT'), createdBy: A.uint(), versionNumber: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 1, field: 'version_number' }, supersedesFormatId: { type: DataTypes.INTEGER.UNSIGNED, allowNull: true, field: 'supersedes_format_id' }, issuedCount: { type: DataTypes.INTEGER.UNSIGNED, allowNull: false, defaultValue: 0, field: 'issued_count' }, resetPolicy: { type: DataTypes.ENUM('NEVER', 'YEARLY'), allowNull: false, defaultValue: 'NEVER', field: 'reset_policy' },
 });
 export const StudentIdSequence = define('StudentIdSequence', 'student_id_sequences', { id: A.id, formatId: A.uint(false), scopeKey: A.str(120, false), lastValue: A.uint(false, 0) });
 export const StudentIdRegistry = define('StudentIdRegistry', 'student_id_registry', {

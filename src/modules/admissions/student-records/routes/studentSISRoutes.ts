@@ -25,14 +25,16 @@ import { getStudentActivationSummary } from '../services/activationSummary.js';
 const router = Router();
 const admin = [requireAuth, requireRoles('SUPER_ADMIN', 'ADMIN')];
 const student = [requireAuth, requireRoles('STUDENT')];
-const statuses = ['ACTIVE', 'FROZEN', 'ON_LEAVE', 'WITHDRAWN', 'DISMISSED', 'GRADUATED'] as const;
+const statuses = ['ACTIVE', 'FROZEN', 'ON_LEAVE', 'SUSPENDED', 'WITHDRAWN', 'DISMISSED', 'GRADUATED', 'INACTIVE'] as const;
 const statusTransitions: Record<typeof statuses[number], readonly typeof statuses[number][]> = {
   ACTIVE: ['FROZEN', 'ON_LEAVE', 'WITHDRAWN', 'DISMISSED', 'GRADUATED'],
   FROZEN: ['ACTIVE', 'ON_LEAVE', 'WITHDRAWN', 'DISMISSED'],
   ON_LEAVE: ['ACTIVE', 'FROZEN', 'WITHDRAWN', 'DISMISSED'],
+  SUSPENDED: ['ACTIVE', 'DISMISSED', 'WITHDRAWN'],
   WITHDRAWN: ['ACTIVE'],
   DISMISSED: [],
   GRADUATED: [],
+  INACTIVE: [],
 };
 const privateRoot = resolve(process.cwd(), 'storage', 'private', 'students');
 const idSchema = z.string().regex(/^\d+$/).transform(Number).refine((value) => Number.isSafeInteger(value) && value > 0);

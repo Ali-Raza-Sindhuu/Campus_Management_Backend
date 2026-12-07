@@ -33,6 +33,7 @@ import {
 import { audit } from '../../../../services/admission/auditLog.js';
 import { ensureAndLockFinanceAccount, getFeeClearance, postCharge, postCredit } from '../../../finance/index.js';
 import { getStudentStatus } from '../../../../services/studentStatus.js';
+import { assertNoBlockingHold, HoldError } from '../../../admissions/student-records/services/holdService.js';
 import { checkStudentEligibility, getAcademicStanding, getSectionTimetableSlots, getServerNow, loadRegistrationSettings, resolveCreditLimits, resolveGradingRulesForProgram, resolveWindowStatus, slotsOverlap } from './eligibilityService.js';
 import { evaluateProgrammeCompletion, type ProgrammeCompletionResult } from './completionEngine.js';
 import { checkCreditHourLoad } from './overloadEngine.js';
@@ -117,6 +118,12 @@ export async function registerStudentForCourse(input: RegisterCourseInput): Prom
         409,
         status ? `Student status ${status} does not allow course registration` : 'Student status has not been established',
       );
+    }
+    try {
+      await assertNoBlockingHold(input.studentUserId, 'registration', transaction, hasOverride ? { actorId: input.actorUserId!, actorRole: 'ADMIN', reason: input.overrideReason } : undefined);
+    } catch (error) {
+      if (error instanceof HoldError) throw new RegistrationError(error.status, error.message);
+      throw error;
     }
 
     const admissionRecord = await StudentAdmissionRecord.findOne({
@@ -827,6 +834,15 @@ export async function dropStudentCourse(
       promotedStudentUserId,
     };
   });
+}
+
+export async function withdrawStudentRegistrations(studentUserId: number, actorUserId: number | null, reason: string, transaction: Transaction): Promise<number> {
+  const registrations = await StudentCourseRegistration.findAll({ where: { studentUserId, status: 'REGISTERED' }, transaction, lock: transaction.LOCK.UPDATE });
+  for (const registration of registrations) {
+    await registration.update({ status: 'WITHDRAWN', withdrawnAt: new Date(), grade: 'W', updatedBy: actorUserId }, { transaction });
+    await recordHistory(registration.id, 'REGISTERED', 'WITHDRAWN', reason, actorUserId, transaction);
+  }
+  return registrations.length;
 }
 
 export async function cancelWaitlistEntry(waitlistId: number, studentUserId: number, isAdmin = false): Promise<RegistrationWaitlist> {

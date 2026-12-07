@@ -1,5 +1,17 @@
 import { Router } from 'express';
 import studentSISRoutes from './student-records/routes/studentSISRoutes.js';
+import sisStudentRoutes from './student-records/routes/sisStudentRoutes.js';
+import sisGuardianEducationRoutes from './student-records/routes/sisGuardianEducationRoutes.js';
+import sisDocumentRoutes from './student-records/routes/sisDocumentRoutes.js';
+import sisCorrectionRoutes from './student-records/routes/sisCorrectionRoutes.js';
+import sisNumberRuleRoutes from './student-records/routes/sisNumberRuleRoutes.js';
+import sisAllocationRoutes from './student-records/routes/sisAllocationRoutes.js';
+import sisImportRoutes from './student-records/routes/sisImportRoutes.js';
+import sisStatusWorkflowRoutes from './student-records/routes/sisStatusWorkflowRoutes.js';
+import sisTransferRoutes from './student-records/routes/sisTransferRoutes.js';
+import sisStandingRoutes from './student-records/routes/sisStandingRoutes.js';
+import sisGraduationClearanceRoutes from './student-records/routes/sisGraduationClearanceRoutes.js';
+import sisHoldRoutes from './student-records/routes/sisHoldRoutes.js';
 import admissionConfigRoutes from './applications/routes/admissionConfigRoutes.js';
 import admissionWorkflowRoutes from './applications/routes/admissionWorkflowRoutes.js';
 import admissionFineRoutes from './fees/routes/admissionFineRoutes.js';
@@ -32,6 +44,18 @@ import admissionCommunicationsRoutes from './applications/routes/admissionCommun
 
 const router = Router();
 router.use(studentSISRoutes);
+router.use(sisStudentRoutes);
+router.use(sisGuardianEducationRoutes);
+router.use(sisDocumentRoutes);
+router.use(sisCorrectionRoutes);
+router.use(sisNumberRuleRoutes);
+router.use(sisAllocationRoutes);
+router.use(sisImportRoutes);
+router.use(sisStatusWorkflowRoutes);
+router.use(sisTransferRoutes);
+router.use(sisStandingRoutes);
+router.use(sisGraduationClearanceRoutes);
+router.use(sisHoldRoutes);
 router.use(admissionRulesRoutes);
 router.use(admissionApplicationRoutes);
 router.use(admissionDocumentRoutes);

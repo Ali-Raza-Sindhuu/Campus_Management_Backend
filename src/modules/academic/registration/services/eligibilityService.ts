@@ -26,6 +26,7 @@ import {
 } from '../models/studentRegistration.js';
 import { getFeeClearance, type FeeClearanceResult } from '../../../finance/index.js';
 import { getStudentStatus } from '../../../../services/studentStatus.js';
+import { getActiveHolds } from '../../../admissions/student-records/services/holdService.js';
 import { checkCreditHourLoad } from './overloadEngine.js';
 import { checkPrerequisitesAndCorequisites } from './prerequisiteEngine.js';
 import { resolveGradingScheme } from '../../assessment/services/gradingSchemeService.js';
@@ -78,6 +79,9 @@ export async function getAcademicStanding(
   studentUserId: number,
   transaction?: Transaction,
 ): Promise<AcademicStanding> {
+  const sisStanding = await import('../../../admissions/student-records/services/standingService.js');
+  const authoritative = await sisStanding.latestStanding(studentUserId, transaction);
+  if (authoritative !== 'GOOD') return authoritative === 'SUSPENSION_REVIEW' || authoritative === 'DISMISSAL_REVIEW' ? 'SUSPENDED' : authoritative === 'PROBATION' ? 'PROBATION' : 'GOOD';
   const latest = await StudentSemesterProgression.findOne({
     where: { studentUserId },
     order: [['semesterNumber', 'DESC']],
@@ -179,6 +183,7 @@ export async function resolveCreditLimits(
   degreeId: number | null | undefined,
   standing: AcademicStanding,
   transaction?: Transaction,
+  studentUserId?: number,
 ): Promise<{ min: number; max: number; overloadMax: number; summerMax: number }> {
   let min = 9;
   let max = 18;
@@ -208,6 +213,11 @@ export async function resolveCreditLimits(
   if (standing === 'PROBATION') {
     max = Math.min(max, Math.max(min, 12));
     overloadMax = max;
+    if (studentUserId) {
+      const sisStanding = await import('../../../admissions/student-records/services/standingService.js');
+      max = await sisStanding.probationCreditLimit(studentUserId, max, transaction);
+      overloadMax = Math.min(overloadMax, max);
+    }
   }
 
   return { min, max, overloadMax, summerMax };
@@ -247,6 +257,8 @@ export async function checkStudentEligibility(input: {
         : 'Student status has not been established.',
     );
   }
+  const holds = await getActiveHolds(studentUserId, transaction);
+  for (const hold of holds.filter((row) => [1, true, '1'].includes(row.blocks_registration))) reasons.push(`Active ${hold.hold_type} hold blocks course registration: ${hold.reason}`);
 
   const feeClearance = await getFeeClearance(studentUserId, semesterId, transaction);
   if (!feeClearance.cleared) {
@@ -288,7 +300,7 @@ export async function checkStudentEligibility(input: {
   });
   const currentCredits = concurrentRegs.reduce((sum, r) => sum + Number(r.credits ?? 0), 0);
   const degreeId = (admissionRecord?.get('degreeId') as number | null | undefined) ?? null;
-  const limits = await resolveCreditLimits(degreeId, standing, transaction);
+  const limits = await resolveCreditLimits(degreeId, standing, transaction, studentUserId);
 
   return {
     eligible: reasons.length === 0,

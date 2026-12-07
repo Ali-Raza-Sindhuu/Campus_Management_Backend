@@ -26,6 +26,8 @@ import {
 } from '../../student-records/models/admissionManagement.js';
 import { AdmissionEnrollment, AdmissionOffer } from '../models/admissionWorkflow.js';
 import { finalizeEnrollment, onOfferClosed } from './flowService.js';
+import { copyAdmissionEducation } from '../../student-records/services/studentEducationService.js';
+import { linkVerifiedAdmissionDocuments } from '../../student-records/services/studentDocumentService.js';
 import { enrollmentPaymentStatus } from '../../fees/services/feeService.js';
 import { queueAdmissionEmail } from '../../notifications/services/admissionEmailService.js';
 import { audit } from '../../../../services/admission/auditLog.js';
@@ -201,6 +203,8 @@ export async function enrollApplicant(applicationId: number, actorId: number | n
       actorId,
       transaction,
     });
+    await copyAdmissionEducation({ studentUserId: user.id, applicationId, actorId, transaction });
+    await linkVerifiedAdmissionDocuments({ studentUserId: user.id, applicationId, actorId, transaction });
 
     if (!config.studentEmailDomain.trim()) throw new AdmissionEnrollmentError(503, 'Student email domain is not configured.');
     const universityEmail = `${finalized.studentNumber.toLowerCase().replace(/[^a-z0-9]+/g, '.')}@${config.studentEmailDomain}`;

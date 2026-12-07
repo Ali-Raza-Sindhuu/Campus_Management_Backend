@@ -1,11 +1,10 @@
 import { Op, type Transaction } from 'sequelize';
 import { AdmissionApplication, Program, ProgramAdmissionSession } from '../../../../models/index.js';
-import { AdmissionEnrollment } from '../../applications/models/admissionWorkflow.js';
 import { ProgrammeCohort, ProgrammeCohortSection } from '../../../academic/index.js';
 import { StudentAdmissionRecord, type Row } from '../models/admissionManagement.js';
-import { StudentCohortHistory } from '../../../../models/studentSIS.js';
 import { AdmissionSettings } from '../models/admissionManagement.js';
 import { grantAdmissionTransferCredits } from '../../../academic/assessment/services/academicTransferCreditService.js';
+import { assignRecordToSection } from './studentAllocationService.js';
 
 export async function assignAcademicGrouping(input: { record: Row; enrollmentId: number; actorId: number | null; transaction: Transaction }): Promise<{ cohort: ProgrammeCohort; section: ProgrammeCohortSection }> {
   const application = await AdmissionApplication.findByPk(Number(input.record.get('applicationId')), { transaction: input.transaction, lock: input.transaction.LOCK.UPDATE });
@@ -59,19 +58,6 @@ export async function assignAcademicGrouping(input: { record: Row; enrollmentId:
     }
   }
   if (!section) throw new Error(`No open section has capacity for batch ${cohort.id}`);
-  const previousCohortId = input.record.get('cohortId') == null ? null : Number(input.record.get('cohortId'));
-  const previousSectionId = input.record.get('sectionId') == null ? null : Number(input.record.get('sectionId'));
-  await input.record.update({ cohortId: cohort.id, sectionId: section.id }, { transaction: input.transaction });
-  await StudentCohortHistory.create({
-    studentUserId: Number(input.record.get('studentUserId')),
-    previousCohortId,
-    newCohortId: cohort.id,
-    previousSectionId,
-    newSectionId: section.id,
-    reason: previousCohortId === null ? 'Assigned on enrollment approval' : 'Academic grouping assignment updated',
-    changedBy: input.actorId,
-    changedAt: new Date(),
-  }, { transaction: input.transaction });
-  await AdmissionEnrollment.update({ cohortId: cohort.id, sectionId: section.id }, { where: { id: input.enrollmentId }, transaction: input.transaction });
+  await assignRecordToSection(input.record, cohort, section, input.record.get('cohortId') == null ? 'Assigned on enrollment approval' : 'Academic grouping assignment updated', input.actorId, input.transaction);
   return { cohort, section };
 }

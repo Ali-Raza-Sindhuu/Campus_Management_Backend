@@ -9,9 +9,9 @@ import { evaluateApplicationGate, GateError } from './gateService.js';
 import { issueAssessment } from '../../fees/services/feeService.js';
 import { issueLetter } from './letterService.js';
 import { confirmSeat, holdSeat, releaseSeat } from './seatService.js';
-import { generateStudentNumber } from '../../student-identity/services/studentIdService.js';
+import { generateNumber } from '../../student-identity/services/studentIdService.js';
+import { create as createStudentRecord } from '../../student-records/services/studentCreationService.js';
 import { assignAcademicGrouping } from '../../student-records/services/academicHandoverService.js';
-import { StudentStatus, StudentStatusHistory } from '../../../../models/studentSIS.js';
 import { sweepExpiredOffers } from './admissionOfferService.js';
 import { AdmissionApplicationEvent } from '../models/admissionApplications.js';
 
@@ -252,23 +252,31 @@ export async function finalizeEnrollment(input: { applicationId: number; enrollm
       ?? publishedVersions[0];
   if (!curriculumVersion) throw new Error('No published curriculum version is effective for this intake');
 
-  const studentId = await generateStudentNumber(gate.context, input.actorId, input.transaction, 'STUDENT_ID');
-  const rollId = await generateStudentNumber(gate.context, input.actorId, input.transaction, 'ROLL_NUMBER');
+  const studentId = await generateNumber('REGISTRATION_NUMBER', gate.context, input.actorId, input.transaction);
+  const rollId = await generateNumber('ROLL_NUMBER', gate.context, input.actorId, input.transaction);
   const studentNumber = studentId.studentNumber;
   const rollNumber = rollId.studentNumber;
+  const application = gate.context.application;
   const registryIds = await StudentIdRegistry.findAll({
     where: { applicationId: input.applicationId, identifierType: { [Op.in]: ['STUDENT_ID', 'ROLL_NUMBER'] }, status: 'ASSIGNED' },
     transaction: input.transaction,
   });
   for (const registry of registryIds) await registry.update({ userId: input.student.userId }, { transaction: input.transaction });
   await input.student.update({ studentNumber, rollNumber }, { transaction: input.transaction });
+  await createStudentRecord({
+    userId: input.student.userId,
+    idempotencyKey: `admission:${input.applicationId}`,
+    createdFrom: 'ADMISSION',
+    actorId: input.actorId,
+    profile: (application.applicantProfile ?? {}) as never,
+    initialStatus: 'ACTIVE',
+    statusReason: 'Enrollment approved',
+    transaction: input.transaction,
+  });
   const allocation = await AdmissionSeatAllocation.findOne({ where: { applicationId: input.applicationId }, transaction: input.transaction });
   const issuedAssessment = await (await import('../../student-records/models/admissionManagement.js')).FeeAssessment.findOne({ where: { applicationId: input.applicationId, status: 'ISSUED' }, order: [['version', 'DESC']], transaction: input.transaction });
-  const application = gate.context.application;
   const record = await StudentAdmissionRecord.create({ studentUserId: input.student.userId, applicationId: input.applicationId, enrollmentId: input.enrollment.id, studentNumber, rollNumber, programId: gate.context.program.id, departmentId: gate.context.program.departmentId, degreeId: gate.context.program.degreeId, curriculumVersionId: curriculumVersion.id, cohortId: null, admissionSessionId: gate.context.session.id, entrySemesterId: gate.context.session.intakeSemesterId ?? null, entrySemesterNumber: application.entrySemesterNumber ?? 1, applicantType: application.applicantType, admissionCategory: application.admissionCategory, quotaCode: allocation?.quotaCode ?? null, feeAssessmentId: issuedAssessment?.id ?? null, scholarshipAwardIds: [], admissionDate: new Date().toISOString().slice(0, 10), status: 'ACTIVE' }, { transaction: input.transaction });
   await assignAcademicGrouping({ record, enrollmentId: input.enrollment.id, actorId: input.actorId, transaction: input.transaction });
-  await StudentStatus.create({ studentUserId: input.student.userId, status: 'ACTIVE', reason: 'Enrollment approved', version: 0, changedBy: input.actorId }, { transaction: input.transaction });
-  await StudentStatusHistory.create({ studentUserId: input.student.userId, previousStatus: null, newStatus: 'ACTIVE', reason: 'Enrollment approved', changedBy: input.actorId, changedAt: new Date() }, { transaction: input.transaction });
   const awards = await ScholarshipAward.findAll({ where: { applicationId: input.applicationId, status: { [Op.in]: ['PENDING_ACCEPTANCE', 'ACTIVE'] } }, transaction: input.transaction });
   for (const award of awards) await award.update({ studentUserId: input.student.userId, status: 'ACTIVE' }, { transaction: input.transaction });
   await record.update({ scholarshipAwardIds: awards.map((award) => award.id) }, { transaction: input.transaction });

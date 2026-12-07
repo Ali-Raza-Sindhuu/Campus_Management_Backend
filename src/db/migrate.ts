@@ -134,6 +134,20 @@ import { up as createApplicantApplicationWorkflow } from './migrations/367-appli
 import { up as createScholarshipsAidSchemeComplete } from './migrations/368-scholarships-aid-scheme-complete.js';
 import { up as createAdmissionInternationalClaimsAccommodations } from './migrations/369-admission-international-claims-accommodations.js';
 import { up as createAdmissionTransferCredit } from './migrations/370-admission-transfer-credit.js';
+import { up as createAdmissionApplicantApiAdditions } from './migrations/373-admission-applicant-api-additions.js';
+import { up as createSisStudentMaster } from './migrations/374-sis-student-master.js';
+import { up as createSisGuardiansEducation } from './migrations/375-sis-guardians-education.js';
+import { up as createSisDocuments } from './migrations/376-sis-documents.js';
+import { up as createSisDataCorrections } from './migrations/377-sis-data-corrections.js';
+import { up as createSisNumberRules } from './migrations/378-sis-number-rules.js';
+import { up as createSisBatchSectionsAllocation } from './migrations/379-sis-batch-sections-allocation.js';
+import { up as createSisImportJobs } from './migrations/380-sis-import-jobs.js';
+import { up as createSisEnrollmentIntegrity } from './migrations/381-sis-enrollment-integrity.js';
+import { up as createSisStatusWorkflow } from './migrations/382-sis-status-workflow.js';
+import { up as createSisTransfers } from './migrations/383-sis-transfers.js';
+import { up as createSisStanding } from './migrations/384-sis-standing.js';
+import { up as createSisGraduationClearance } from './migrations/385-sis-graduation-clearance.js';
+import { up as createSisHolds } from './migrations/386-sis-holds.js';
 import { up as createAdmissionConditionalOffersDeferralsCommittee } from './migrations/371-admission-conditional-offers-deferrals-committee.js';
 import { up as createAdmissionCommunicationsReferralsPrivacy } from './migrations/372-admission-communications-referrals-privacy.js';
 import { hrMigrations } from './hrMigrations.js';
@@ -273,6 +287,20 @@ const migrations = [
   { name: '368-scholarships-aid-scheme-complete', run: createScholarshipsAidSchemeComplete },
   { name: '369-admission-international-claims-accommodations', run: createAdmissionInternationalClaimsAccommodations },
   { name: '370-admission-transfer-credit', run: createAdmissionTransferCredit },
+  { name: '373-admission-applicant-api-additions', run: createAdmissionApplicantApiAdditions },
+  { name: '374-sis-student-master', run: createSisStudentMaster },
+  { name: '375-sis-guardians-education', run: createSisGuardiansEducation },
+  { name: '376-sis-documents', run: createSisDocuments },
+  { name: '377-sis-data-corrections', run: createSisDataCorrections },
+  { name: '378-sis-number-rules', run: createSisNumberRules },
+  { name: '379-sis-batch-sections-allocation', run: createSisBatchSectionsAllocation },
+  { name: '380-sis-import-jobs', run: createSisImportJobs },
+  { name: '381-sis-enrollment-integrity', run: createSisEnrollmentIntegrity },
+  { name: '382-sis-status-workflow', run: createSisStatusWorkflow },
+  { name: '383-sis-transfers', run: createSisTransfers },
+  { name: '384-sis-standing', run: createSisStanding },
+  { name: '385-sis-graduation-clearance', run: createSisGraduationClearance },
+  { name: '386-sis-holds', run: createSisHolds },
   { name: '371-admission-conditional-offers-deferrals-committee', run: createAdmissionConditionalOffersDeferralsCommittee },
   { name: '372-admission-communications-referrals-privacy', run: createAdmissionCommunicationsReferralsPrivacy },
 ];

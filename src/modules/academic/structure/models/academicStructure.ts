@@ -80,12 +80,12 @@ ProgrammeCohort.init({
 }, { sequelize, tableName: 'programme_cohorts', indexes: [{ fields: ['program_id', 'status'] }, { fields: ['entry_semester_id'] }] });
 
 export class ProgrammeCohortSection extends Model {
-  declare id: number; declare cohortId: number; declare sectionCode: string; declare sectionName: string; declare capacity: number; declare status: 'OPEN' | 'CLOSED' | 'CANCELLED';
+  declare id: number; declare cohortId: number; declare sectionCode: string; declare sectionName: string; declare capacity: number; declare status: 'OPEN' | 'CLOSED' | 'CANCELLED'; declare genderRestriction: 'MALE' | 'FEMALE' | 'OTHER' | null; declare programRestrictionId: number | null;
 }
 ProgrammeCohortSection.init({
   id: { type: DataTypes.INTEGER.UNSIGNED, autoIncrement: true, primaryKey: true },
   cohortId: uint('cohort_id', false), sectionCode: { type: DataTypes.STRING(20), allowNull: false, field: 'section_code' }, sectionName: { type: DataTypes.STRING(120), allowNull: false, field: 'section_name' },
-  capacity: uint('capacity', false), status: { type: DataTypes.ENUM('OPEN', 'CLOSED', 'CANCELLED'), allowNull: false, defaultValue: 'OPEN' },
+  capacity: uint('capacity', false), status: { type: DataTypes.ENUM('OPEN', 'CLOSED', 'CANCELLED'), allowNull: false, defaultValue: 'OPEN' }, genderRestriction: { type: DataTypes.ENUM('MALE', 'FEMALE', 'OTHER'), allowNull: true, field: 'gender_restriction' }, programRestrictionId: uint('program_restriction_id'),
 }, { sequelize, tableName: 'programme_cohort_sections', indexes: [{ unique: true, fields: ['cohort_id', 'section_code'] }] });
 
 export class ProgrammePathway extends Model {
