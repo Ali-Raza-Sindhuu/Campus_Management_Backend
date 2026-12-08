@@ -38,6 +38,9 @@ import {
   rehireEmployeeHandler,
   createTeacherAccountHandler,
   teacherAccountStatusHandler,
+  lookupEmployeesHandler,
+  archiveEmployeeHandler,
+  reportingLineHandler,
 } from '../controllers/employeeController.js';
 
 const router = Router();
@@ -50,10 +53,13 @@ const hrDocumentUpload = multer({
 // Employee Core CRUD
 router.get('/admin/hr/employees', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), listEmployeesHandler);
 router.post('/admin/hr/employees', requireAuth, enforcePasswordChange, requirePermission('hr.employee.create'), createEmployeeHandler);
+router.get('/admin/hr/employees/lookup', requireAuth, enforcePasswordChange, requirePermission('hr.employee.view'), lookupEmployeesHandler);
 router.get('/admin/hr/employees/:id', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), getEmployeeHandler);
 router.patch('/admin/hr/employees/:id', requireAuth, enforcePasswordChange, requirePermission('hr.employee.update'), patchEmployeeHandler);
 router.post('/admin/hr/employees/:id/status', requireAuth, enforcePasswordChange, requirePermission('hr.employee.status'), postStatusHandler);
+router.post('/admin/hr/employees/:id/archive', requireAuth, enforcePasswordChange, requirePermission('hr.employee.delete'), archiveEmployeeHandler);
 router.get('/admin/hr/employees/:id/status-history', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), getStatusHistoryHandler);
+router.get('/admin/hr/employees/:id/reporting-line', requireAuth, enforcePasswordChange, requirePermission('hr.employee.view'), reportingLineHandler);
 router.get('/admin/hr/employees/:id/change-log', requireAuth, enforcePasswordChange, requirePermission('hr.employee.read'), getChangeLogHandler);
 
 // Addresses & Contacts

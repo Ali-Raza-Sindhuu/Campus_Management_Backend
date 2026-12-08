@@ -187,6 +187,19 @@ const migrationNames = [
   '384-sis-standing',
   '385-sis-graduation-clearance',
   '386-sis-holds',
+  '387-sis-id-cards',
+  '388-sis-medical',
+  '389-sis-discipline',
+  '390-sis-guardian-portal-access',
+  '391-hr-employee-master-additions',
+  '392-hr-contracts-lifecycle',
+  '393-hr-pay-scales-tax-loans',
+  '394-hr-leave-roster-attendance-inputs',
+  '395-hr-payroll-lifecycle',
+  '396-hr-workload-supervision-visiting',
+  '397-hr-training-appraisal-additions',
+  '398-hr-separation-clearance-settlement',
+  '399-hr-self-service-dashboard',
 ];
 
 try {

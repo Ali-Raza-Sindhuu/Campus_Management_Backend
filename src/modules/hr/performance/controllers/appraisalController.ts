@@ -130,6 +130,9 @@ export async function submitSelfScoresHandler(request: Request, response: Respon
 
   const appraisal = await HrAppraisal.findByPk(id);
   if (!appraisal) throw new HrError('Appraisal not found', 404);
+  const actorEmployee = await HrEmployee.findOne({ where: { userId: request.authenticatedUser?.id ?? 0 } });
+  if (actorEmployee && Number(actorEmployee.id) === Number(appraisal.reviewerEmployeeId ?? 0)) throw new HrError('A reviewer cannot submit the self review', 403);
+  if (!['SELF_REVIEW', 'NOT_STARTED'].includes(String(appraisal.status))) throw new HrError('Self review is not the current appraisal stage', 409);
 
   await appraisal.update({
     selfScores,
@@ -153,6 +156,10 @@ export async function submitManagerReviewHandler(request: Request, response: Res
 
   const appraisal = await HrAppraisal.findByPk(id);
   if (!appraisal) throw new HrError('Appraisal not found', 404);
+  const actorEmployee = await HrEmployee.findOne({ where: { userId: request.authenticatedUser?.id ?? 0 } });
+  if (actorEmployee && Number(actorEmployee.id) === Number(appraisal.employeeId)) throw new HrError('The appraisee cannot submit the manager review', 403);
+  if (appraisal.status !== 'MANAGER_REVIEW') throw new HrError('Manager review is not the current appraisal stage', 409);
+  if (appraisal.approvedAt) throw new HrError('Approved appraisals are locked', 409);
 
   const cycle = await HrAppraisalCycle.findByPk(appraisal.cycleId as number);
   const scale = cycle ? await HrRatingScale.findByPk(cycle.ratingScaleId as number) : null;

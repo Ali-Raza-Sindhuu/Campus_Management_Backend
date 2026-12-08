@@ -51,7 +51,15 @@ export const HrAppraisal = define('HrAppraisal', 'hr_appraisals', {
   recommendation: A.en(['NONE', 'INCREMENT', 'PROMOTION', 'TENURE', 'IMPROVEMENT_PLAN', 'NO_ACTION'], false, 'NONE'),
   comments: A.json('comments'),
   acknowledgedAt: A.dt(),
+  employeeComment: A.text(), approvedBy: A.uint(), approvedAt: A.dt(), appealStatus: A.en(['NONE', 'OPEN', 'RESOLVED'], false, 'NONE'),
 });
+
+export const HrTrainingCourse = define('HrTrainingCourse', 'hr_training_courses', { id: A.id, code: A.str(60, false), title: A.str(180, false), provider: A.str(180), mandatoryEmployeeTypes: A.json('mandatoryEmployeeTypes'), validityMonths: A.uint() });
+export const HrTrainingSession = define('HrTrainingSession', 'hr_training_sessions', { id: A.id, courseId: A.uint(false), startDate: A.date(false), endDate: A.date(false), venue: A.str(180), capacity: A.uint(), cost: A.dec('cost', 14, 2), status: A.en(['PLANNED', 'COMPLETED', 'CANCELLED'], false, 'PLANNED') });
+export const HrTrainingNomination = define('HrTrainingNomination', 'hr_training_nominations', { id: A.id, sessionId: A.uint(false), employeeId: A.uint(false), status: A.en(['REQUESTED', 'APPROVED', 'REJECTED', 'COMPLETED'], false, 'REQUESTED'), nominatedBy: A.uint(), approvedBy: A.uint() });
+export const HrTrainingAttendance = define('HrTrainingAttendance', 'hr_training_attendance', { id: A.id, nominationId: A.uint(false), attended: A.bool(false), attendedAt: A.dt() });
+export const HrTrainingCertificate = define('HrTrainingCertificate', 'hr_training_certificates', { id: A.id, nominationId: A.uint(false), filePath: A.str(255), issuedOn: A.date(false), expiryDate: A.date(), status: A.en(['ACTIVE', 'EXPIRED', 'REVOKED'], false, 'ACTIVE') });
+export const HrTrainingNeed = define('HrTrainingNeed', 'hr_training_needs', { id: A.id, employeeId: A.uint(false), appraisalId: A.uint(), title: A.str(180, false), status: A.en(['OPEN', 'PLANNED', 'COMPLETED'], false, 'OPEN') });
 
 export const HrCourseEvaluationImport = define('HrCourseEvaluationImport', 'hr_course_evaluation_imports', {
   id: A.id,

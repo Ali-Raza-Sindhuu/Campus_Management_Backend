@@ -8,6 +8,7 @@ import { audit } from '../../../../services/hr/audit.js';
 import { HrError } from '../../../../services/hr/hrErrors.js';
 import { validateTemplate } from '../services/employeeNumberTemplate.js';
 import { EmployeeNumberFormat, EmployeeNumberRegistry, HrGrade, HrDesignation, HrPosition, OrgOffice } from '../models/foundation.js';
+import { HrEmployeeType } from '../models/employee.js';
 import { Op } from 'sequelize';
 
 // ---- Settings ----
@@ -256,6 +257,11 @@ export async function previewNumberFormat(request: Request, response: Response):
   const sample = renderEmployeeNumber(template, { year, category: category ?? 'FACULTY', departmentCode: departmentCode ?? null }, sequence ?? 1);
   ok(response, 'OK', { valid: true, sample, errors: [] });
 }
+
+const employeeTypeSchema = z.object({ code: z.string().trim().min(1).max(60), name: z.string().trim().min(1).max(150), category: z.string().trim().min(1).max(40), isActive: z.boolean().optional() }).strict();
+export async function listEmployeeTypes(_request: Request, response: Response): Promise<void> { const rows = await HrEmployeeType.findAll({ order: [['name', 'ASC']] }); ok(response, 'Employee types retrieved', rows.map((row) => row.toJSON())); }
+export async function createEmployeeType(request: Request, response: Response): Promise<void> { const data = parseBody(employeeTypeSchema, request.body); const row = await HrEmployeeType.create(data); await audit(request.authenticatedUser?.id ?? null, 'HR_EMPLOYEE_TYPE_CREATED', 'HrEmployeeType', row.id as number, { newValues: data }); created(response, 'Employee type created', row.toJSON()); }
+export async function patchEmployeeType(request: Request, response: Response): Promise<void> { const row = await HrEmployeeType.findByPk(paramId(request)); if (!row) throw new HrError('Employee type not found', 404); const data = parseBody(employeeTypeSchema.partial(), request.body); const old = row.toJSON(); await row.update(data); await audit(request.authenticatedUser?.id ?? null, 'HR_EMPLOYEE_TYPE_UPDATED', 'HrEmployeeType', row.id as number, { oldValues: old, newValues: row.toJSON() }); ok(response, 'Employee type updated', row.toJSON()); }
 
 // ---- Employee number registry ----
 export async function listRegistry(request: Request, response: Response): Promise<void> {

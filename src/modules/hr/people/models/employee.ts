@@ -5,6 +5,9 @@ export const HrEmployee = define('HrEmployee', 'hr_employees', {
   employeeNumber: A.str(60, false),
   userId: A.uint(),
   category: A.en(['FACULTY', 'ADMINISTRATIVE', 'TECHNICAL', 'SUPPORT', 'MANAGEMENT']),
+  employeeTypeId: A.uint(),
+  designationId: A.uint(),
+  orgUnitId: A.uint(),
   employmentType: A.en(['PERMANENT', 'TENURE_TRACK', 'CONTRACT', 'VISITING', 'ADJUNCT', 'PART_TIME', 'PROBATION', 'INTERN']),
   status: A.en(['CANDIDATE', 'ONBOARDING', 'ACTIVE', 'ON_LEAVE', 'SUSPENDED', 'NOTICE', 'SEPARATED', 'RETIRED', 'ARCHIVED']),
   firstName: A.str(80, false),
@@ -29,6 +32,12 @@ export const HrEmployee = define('HrEmployee', 'hr_employees', {
   primaryOfficeId: A.uint(),
   reportingManagerEmployeeId: A.uint(),
   joiningDate: A.date(),
+  canTeach: A.bool(false),
+  canAdvise: A.bool(false),
+  canSupervise: A.bool(false),
+  canServeOnCommittees: A.bool(false),
+  subjectAreas: A.json('subjectAreas'),
+  notes: A.text(),
   confirmationDate: A.date(),
   previousEmployeeId: A.uint(),
   createdBy: A.uint(),
@@ -88,7 +97,13 @@ export const HrDependant = define('HrDependant', 'hr_dependants', {
   cnicOrBform: A.str(40),
   isNominee: A.bool(false),
   nominationSharePercent: A.dec('nominationSharePercent', 5, 2),
+  linkedStudentUserId: A.uint(),
 });
+
+export const HrEmployeeType = define('HrEmployeeType', 'hr_employee_types', {
+  id: A.id, code: A.str(60, false), name: A.str(150, false), category: A.str(40, false), isActive: A.bool(true),
+});
+
 
 export const HrBankAccount = define('HrBankAccount', 'hr_bank_accounts', {
   id: A.id,

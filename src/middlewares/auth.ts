@@ -12,6 +12,7 @@ declare module 'express-serve-static-core' {
     authenticatedRole?: Role;
     admissionAccount?: AdmissionAccount;
     applicantAuthProfile?: ApplicantAuthProfile;
+    guardianId?: number;
   }
 }
 

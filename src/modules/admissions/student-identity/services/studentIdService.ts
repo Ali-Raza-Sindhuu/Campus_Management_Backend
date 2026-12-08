@@ -26,7 +26,7 @@ export async function resolveFormat(awardLevel: string | null, transaction?: Tra
   return specific ?? formats.find((format) => !format.appliesToAwardLevels?.length) ?? null;
 }
 
-export type NumberGenerationContext = AdmissionContext | { idContext: StudentIdContext; ownerKey: string; studentUserId: number };
+export type NumberGenerationContext = AdmissionContext | { idContext: StudentIdContext; ownerKey: string; studentUserId?: number };
 export async function generateNumber(kind: NumberKind, context: NumberGenerationContext, issuedBy: number | null, transaction: Transaction): Promise<{ studentNumber: string; formatId: number; scopeKey: string; sequence: number; reused: boolean }> {
   const identifierType = identifierForKind(kind);
   if (kind === 'ID_CARD_NUMBER' && 'ownerKey' in context) {
@@ -53,11 +53,12 @@ export async function generateNumber(kind: NumberKind, context: NumberGeneration
     value += 1;
     const studentNumber = renderStudentNumber(format.template, idContext, value);
     const reserved = await sequelize.query<{ numberValue: string }>('SELECT number_value AS numberValue FROM sis_reserved_numbers WHERE number_value=:studentNumber AND status=\'RESERVED\' LIMIT 1', { replacements: { studentNumber }, type: QueryTypes.SELECT, transaction });
-    const taken = (await StudentIdRegistry.count({ where: { studentNumber }, transaction })) + (await StudentsUser.count({ where: identifierType === 'STUDENT_ID' ? { studentNumber } : { rollNumber: studentNumber }, transaction })) + reserved.length;
+    const cardTaken = kind === 'ID_CARD_NUMBER' ? Number((await sequelize.query<{ count: number }>('SELECT COUNT(*) AS count FROM sis_id_card_number_registry WHERE number_value=:studentNumber AND status=\'ASSIGNED\'', { replacements: { studentNumber }, type: QueryTypes.SELECT, transaction }))[0]?.count ?? 0) : 0;
+    const taken = (await StudentIdRegistry.count({ where: { studentNumber }, transaction })) + (await StudentsUser.count({ where: identifierType === 'STUDENT_ID' ? { studentNumber } : { rollNumber: studentNumber }, transaction })) + cardTaken + reserved.length;
     if (taken) continue;
     await sequelize.query('UPDATE student_id_sequences SET last_value = :value, updated_at = NOW() WHERE id = :id', { replacements: { value, id: sequenceRow.id }, type: QueryTypes.UPDATE, transaction });
     if (kind === 'ID_CARD_NUMBER' && 'ownerKey' in context) await sequelize.query('INSERT INTO sis_id_card_number_registry (number_value,format_id,scope_key,sequence_value,student_user_id,owner_key,status,issued_by,issued_at,created_at,updated_at) VALUES (:numberValue,:formatId,:scopeKey,:sequenceValue,:studentUserId,:ownerKey,\'ASSIGNED\',:issuedBy,NOW(),NOW(),NOW())', { replacements: { numberValue: studentNumber, formatId: format.id, scopeKey, sequenceValue: value, studentUserId: context.studentUserId, ownerKey: context.ownerKey, issuedBy }, type: QueryTypes.INSERT, transaction });
-    else await StudentIdRegistry.create({ studentNumber, identifierType, formatId: format.id, scopeKey, sequenceValue: value, applicationId: context.application.id, programId: context.program.id, status: 'ASSIGNED', issuedBy, issuedAt: new Date() }, { transaction });
+    else { const admissionContext = context as AdmissionContext; await StudentIdRegistry.create({ studentNumber, identifierType, formatId: format.id, scopeKey, sequenceValue: value, applicationId: admissionContext.application.id, programId: admissionContext.program.id, status: 'ASSIGNED', issuedBy, issuedAt: new Date() }, { transaction }); }
     await format.increment('issuedCount', { by: 1, transaction });
     return { studentNumber, formatId: format.id, scopeKey, sequence: value, reused: false };
   }

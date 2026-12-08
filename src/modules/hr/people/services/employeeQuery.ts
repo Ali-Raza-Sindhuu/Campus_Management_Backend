@@ -10,6 +10,12 @@ export interface EmployeeFilterQuery {
   status?: string;
   departmentId?: number;
   officeId?: number;
+  orgUnitId?: number;
+  designationId?: number;
+  canTeach?: boolean;
+  canAdvise?: boolean;
+  canSupervise?: boolean;
+  canServeOnCommittees?: boolean;
   limit?: number;
   offset?: number;
 }
@@ -39,6 +45,12 @@ export async function listEmployeesScoped(
   if (filters.status) ands.push({ status: filters.status });
   if (filters.departmentId) ands.push({ primaryDepartmentId: filters.departmentId });
   if (filters.officeId) ands.push({ primaryOfficeId: filters.officeId });
+  if (filters.orgUnitId) ands.push({ orgUnitId: filters.orgUnitId });
+  if (filters.designationId) ands.push({ designationId: filters.designationId });
+  if (filters.canTeach !== undefined) ands.push({ canTeach: filters.canTeach });
+  if (filters.canAdvise !== undefined) ands.push({ canAdvise: filters.canAdvise });
+  if (filters.canSupervise !== undefined) ands.push({ canSupervise: filters.canSupervise });
+  if (filters.canServeOnCommittees !== undefined) ands.push({ canServeOnCommittees: filters.canServeOnCommittees });
 
   const where: WhereOptions = ands.length ? { [Op.and]: ands } : {};
 

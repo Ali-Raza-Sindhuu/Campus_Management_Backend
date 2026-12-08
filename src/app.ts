@@ -23,6 +23,7 @@ import { idempotency } from './middlewares/idempotency.js';
 import libraryRoutes from './routes/library/libraryRoutes.js';
 import financeRoutes from './modules/finance/index.js';
 import operationsRoutes from './routes/operationsRoutes.js';
+import guardianPortalRoutes from './modules/admissions/student-records/routes/guardianPortalRoutes.js';
 
 const app = express();
 
@@ -98,6 +99,7 @@ app.use('/api/v1', examinationRoutes);
 app.use('/api/v1', libraryRoutes);
 app.use('/api/v1', financeRoutes);
 app.use('/api/v1', operationsRoutes);
+app.use('/api/v1', guardianPortalRoutes);
 
 app.use('/api', hrRoutes);
 app.use('/api', contentRoutes);

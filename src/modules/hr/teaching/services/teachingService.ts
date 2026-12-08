@@ -12,6 +12,7 @@ import { HrRoleAssignment } from '../../appointments/models/appointments.js';
 import { calculateWorkload, type WorkloadCalculation } from './workloadEngine.js';
 import { HrError } from '../../../../services/hr/hrErrors.js';
 import { Op } from 'sequelize';
+import { canAssign } from './hr6Service.js';
 
 export async function getEmployeeWorkload(
   employeeId: number,
@@ -95,8 +96,7 @@ export async function assignSectionInstructor(input: {
     if (input.role === 'LEAD' && await SectionInstructor.findOne({ where: { sectionId: input.sectionId, isPrimary: true, status: { [Op.in]: ['PLANNED', 'CONFIRMED'] } }, transaction, lock: transaction.LOCK.UPDATE })) throw new HrError('This section already has an active lead instructor', 409);
     const comp = await HrCourseCompetency.findOne({ where: { employeeId: input.employeeId, courseId: section.course_id, status: 'APPROVED' }, transaction });
     if (!comp && !input.overrideReason) throw new HrError('Instructor lacks approved competency for this course. Override reason required.', 409);
-    const workload = await getEmployeeWorkload(input.employeeId, section.semester_id);
-    if (workload.effectiveMaxCreditHours != null && Number(workload.netCreditHours) + input.creditShare > Number(workload.effectiveMaxCreditHours)) throw new HrError('Assignment exceeds the employee weekly workload maximum', 409);
+    if (!(await canAssign(input.employeeId, section.semester_id, input.creditShare)).allowed) throw new HrError('Assignment exceeds the employee workload; approved HR overload is required', 409);
     const overlap = await sequelize.query<{ id: number }>(`SELECT ats.id FROM academic_timetable_slots ats JOIN section_instructors si ON si.id = ats.section_instructor_id WHERE si.employee_id = :employeeId AND ats.semester_id = :semesterId AND ats.status <> 'CANCELLED' AND si.status IN ('PLANNED','CONFIRMED') AND ats.day_of_week IN (SELECT day_of_week FROM academic_timetable_slots WHERE section_instructor_id = :sectionId AND status <> 'CANCELLED') AND ats.start_time < (SELECT MAX(end_time) FROM academic_timetable_slots WHERE section_instructor_id = :sectionId AND status <> 'CANCELLED') AND ats.end_time > (SELECT MIN(start_time) FROM academic_timetable_slots WHERE section_instructor_id = :sectionId AND status <> 'CANCELLED') LIMIT 1`, { replacements: { employeeId: input.employeeId, semesterId: section.semester_id, sectionId: input.sectionId }, type: QueryTypes.SELECT, transaction });
     if (overlap[0]) throw new HrError('Employee has an overlapping timetable slot', 409);
     const assignment = await SectionInstructor.create({ sectionId: input.sectionId, employeeId: input.employeeId, role: input.role, isPrimary: input.role === 'LEAD', creditShare: input.creditShare, contactHoursPerWeek: input.contactHoursPerWeek ?? null, status: 'PLANNED', startDate: input.startDate, overrideReason: input.overrideReason ?? null, overrideBy: input.overrideReason ? input.actorUserId : null, createdBy: input.actorUserId }, { transaction });

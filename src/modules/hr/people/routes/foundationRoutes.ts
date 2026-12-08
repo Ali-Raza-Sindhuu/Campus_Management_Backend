@@ -13,6 +13,7 @@ import {
   listPositions, createPosition, getPosition, patchPosition,
   listNumberFormats, createNumberFormat, patchNumberFormat, publishNumberFormat, previewNumberFormat,
   listRegistry, voidNumber,
+  listEmployeeTypes, createEmployeeType, patchEmployeeType,
 } from '../controllers/foundationController.js';
 
 const router = Router();
@@ -56,6 +57,10 @@ router.patch('/admin/hr/org/grades/:id', requireAuth, enforcePasswordChange, req
 router.get('/admin/hr/org/designations', requireAuth, enforcePasswordChange, requirePermission('hr.org.read'), listDesignations);
 router.post('/admin/hr/org/designations', requireAuth, enforcePasswordChange, requirePermission('hr.org.manage'), createDesignation);
 router.patch('/admin/hr/org/designations/:id', requireAuth, enforcePasswordChange, requirePermission('hr.org.manage'), patchDesignation);
+
+router.get('/admin/hr/employee-types', requireAuth, enforcePasswordChange, requirePermission('hr.employee.view'), listEmployeeTypes);
+router.post('/admin/hr/employee-types', requireAuth, enforcePasswordChange, requirePermission('hr.employee.create'), createEmployeeType);
+router.patch('/admin/hr/employee-types/:id', requireAuth, enforcePasswordChange, requirePermission('hr.employee.update'), patchEmployeeType);
 
 // Positions
 router.get('/admin/hr/org/positions', requireAuth, enforcePasswordChange, requirePermission('hr.org.read'), listPositions);

@@ -133,6 +133,7 @@ export const HrAttendanceImport = define('HrAttendanceImport', 'hr_attendance_im
   status: A.en(['COMPLETED', 'FAILED'], false, 'COMPLETED'),
   importedBy: A.uint(),
 });
+export const HrAttendanceImportRow = define('HrAttendanceImportRow', 'hr_attendance_import_rows', { id: A.id, importId: A.uint(false), rowNumber: A.uint(false), employeeId: A.uint(), attendanceDate: A.str(10), status: A.str(20), checkIn: A.str(10), checkOut: A.str(10), errors: A.json('errors'), resultStatus: A.en(['VALID', 'INVALID', 'IMPORTED'], false, 'VALID') });
 
 export const HrAttendanceRegularization = define('HrAttendanceRegularization', 'hr_attendance_regularizations', {
   id: A.id,

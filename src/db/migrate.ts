@@ -148,6 +148,19 @@ import { up as createSisTransfers } from './migrations/383-sis-transfers.js';
 import { up as createSisStanding } from './migrations/384-sis-standing.js';
 import { up as createSisGraduationClearance } from './migrations/385-sis-graduation-clearance.js';
 import { up as createSisHolds } from './migrations/386-sis-holds.js';
+import { up as createSisIdCards } from './migrations/387-sis-id-cards.js';
+import { up as createSisMedical } from './migrations/388-sis-medical.js';
+import { up as createSisDiscipline } from './migrations/389-sis-discipline.js';
+import { up as createSisGuardianPortalAccess } from './migrations/390-sis-guardian-portal-access.js';
+import { up as createHrEmployeeMasterAdditions } from './migrations/391-hr-employee-master-additions.js';
+import { up as createHrContractsLifecycle } from './migrations/392-hr-contracts-lifecycle.js';
+import { up as createHrPayScalesTaxLoans } from './migrations/393-hr-pay-scales-tax-loans.js';
+import { up as createHrLeaveRosterAttendanceInputs } from './migrations/394-hr-leave-roster-attendance-inputs.js';
+import { up as createHrPayrollLifecycle } from './migrations/395-hr-payroll-lifecycle.js';
+import { up as createHrWorkloadSupervisionVisiting } from './migrations/396-hr-workload-supervision-visiting.js';
+import { up as createHrTrainingAppraisalAdditions } from './migrations/397-hr-training-appraisal-additions.js';
+import { up as createHrSeparationClearanceSettlement } from './migrations/398-hr-separation-clearance-settlement.js';
+import { up as createHrSelfServiceDashboard } from './migrations/399-hr-self-service-dashboard.js';
 import { up as createAdmissionConditionalOffersDeferralsCommittee } from './migrations/371-admission-conditional-offers-deferrals-committee.js';
 import { up as createAdmissionCommunicationsReferralsPrivacy } from './migrations/372-admission-communications-referrals-privacy.js';
 import { hrMigrations } from './hrMigrations.js';
@@ -301,6 +314,19 @@ const migrations = [
   { name: '384-sis-standing', run: createSisStanding },
   { name: '385-sis-graduation-clearance', run: createSisGraduationClearance },
   { name: '386-sis-holds', run: createSisHolds },
+  { name: '387-sis-id-cards', run: createSisIdCards },
+  { name: '388-sis-medical', run: createSisMedical },
+  { name: '389-sis-discipline', run: createSisDiscipline },
+  { name: '390-sis-guardian-portal-access', run: createSisGuardianPortalAccess },
+  { name: '391-hr-employee-master-additions', run: createHrEmployeeMasterAdditions },
+  { name: '392-hr-contracts-lifecycle', run: createHrContractsLifecycle },
+  { name: '393-hr-pay-scales-tax-loans', run: createHrPayScalesTaxLoans },
+  { name: '394-hr-leave-roster-attendance-inputs', run: createHrLeaveRosterAttendanceInputs },
+  { name: '395-hr-payroll-lifecycle', run: createHrPayrollLifecycle },
+  { name: '396-hr-workload-supervision-visiting', run: createHrWorkloadSupervisionVisiting },
+  { name: '397-hr-training-appraisal-additions', run: createHrTrainingAppraisalAdditions },
+  { name: '398-hr-separation-clearance-settlement', run: createHrSeparationClearanceSettlement },
+  { name: '399-hr-self-service-dashboard', run: createHrSelfServiceDashboard },
   { name: '371-admission-conditional-offers-deferrals-committee', run: createAdmissionConditionalOffersDeferralsCommittee },
   { name: '372-admission-communications-referrals-privacy', run: createAdmissionCommunicationsReferralsPrivacy },
 ];

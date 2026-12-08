@@ -6,6 +6,39 @@ University campus management backend: identity and access, admissions, student i
 
 Admission slice progress: Tests and Interviews backend: implemented, awaiting approval.
 
+Backend progress: HR-9 employee self-service, HR dashboard and reports backend implemented, awaiting approval.
+
+## Module relation register
+
+| Provider module | What it provides (function, endpoint or event) | Consumer module | How it is used | Status | Date |
+|---|---|---|---|---|---|
+| SIS/HR number rules | Existing HR `generateEmployeeNumber` transaction service; SIS has no employee-number kind | HR | Employee creation allocates a locked, unique employee number through the existing HR contract | pending | 2026-12-08 |
+| Academic | `departments`, `programme_cohorts.default_advisor_employee_id`, `section_instructors`, `cohort_advisors` | HR | Department ownership and active teaching/advisor references block unsafe flag changes, archive, and department changes | verified | 2026-12-08 |
+| Admission | `hr_employees` lookup and employee-dependent concession verification paths | Admission | Employee records remain the source for staff/employee identity and linked dependants | pending | 2026-12-08 |
+| SIS | Student users and linked student identifiers | HR | Employee dependants may reference `users.id` for ward-concession verification | verified | 2026-12-08 |
+| Academic | `section_instructors`, `cohort_advisors`, `thesis_supervisions` | HR-2 | Transfer blocker checks return exact active assignment rows; approved transfers update the HR employee link and append history | pending | 2026-12-08 |
+| HR employee master | `HrEmployee`, `changeEmployeeStatus` | HR-2 | Contract confirmation, promotion and transfer application update the existing employee record inside lifecycle transactions | pending | 2026-12-08 |
+| HR document/templates | Existing `HrLetter` and `HrContractTemplate` | HR-2 | Contract letter endpoint uses existing letters and emits a minimal placeholder PDF when no published Admin Document Template is available | pending | 2026-12-08 |
+| HR number rules | Existing HR employee-number generator; no SIS employee-number kind found | HR-2 | Existing contract/letter numbering is preserved; generated fallback contract letter numbers are recorded as compatibility behavior | pending | 2026-12-08 |
+| HR payroll | Existing payroll runs, payslips, `HrCompensation`, `HrSalaryComponent`, `HrLoan` and statutory rule services | HR-3 | Salary preview, tax preview, assignments and loan schedules extend the existing payroll data contract; payroll run integration remains through the existing models | pending | 2026-12-08 |
+| Attendance ownership boundary | Existing HR attendance inputs and `attendanceSummaryProvider` | HR-4/payroll/Attendance | HR-4 supplies `attendanceSummaryProvider.getSummary(employee, period)` from imported/manual HR inputs; a future Attendance module can replace the provider without changing payroll | pending | 2026-12-08 |
+| Academic | Existing leave date lookup | HR-4/Academic | `getLeaveOnDate(employee, date)` exposes approved leave for timetable and substitute-teacher consumers | pending | 2026-12-08 |
+| Finance | Finance journal service not found in the audited backend | HR-5 | Approved payroll posting is recorded idempotently as a pending Finance relation payload until the Finance journal contract is available | pending | 2026-12-08 |
+| Academic teaching | Existing `SectionInstructor`, timetable slots and Academic section assignment call HR `assignSectionInstructor` | HR-6 | HR workload/canAssign now gates section assignment; no Academic file required because the existing Academic call site already delegates to HR | pending | 2026-12-08 |
+| SIS/Academic | Student users and term/section records | HR-6 | Thesis supervision stores student ownership, primary-supervisor rules, milestones and history; workload includes active supervision | pending | 2026-12-08 |
+| HR-3/HR-4 | Salary assignments, tax slabs, loan installments and attendance/leave provider | HR-5 | Payroll lifecycle consumes the existing HR-3/HR-4 data and leaves loan installments pending until payroll approval | pending | 2026-12-08 |
+| Finance/HR payroll | `hr_employee_compensations` active payroll references | HR | Archive guard reports active payroll references instead of deleting employee data | pending | 2026-12-08 |
+| HR employee master | `HrEmployee` and `createEmployee` contract | HR-7 recruitment | Candidate conversion reuses the HR-1 employee creation service inside the existing hiring transaction; no duplicate employee table | verified | 2026-12-08 |
+| Recruitment | Existing candidate, interview, offer, onboarding-task and `hireCandidate` routes/services | HR-7 | Recruitment and onboarding endpoints are reused; conversion is locked/idempotent by candidate hired state and creates the employee through HR-1 | verified | 2026-12-08 |
+| Quality Assurance | Optional course-evaluation score provider (`HrCourseEvaluationScore` when available) | HR-7 appraisal | Appraisal forms retain optional teaching-evaluation input capability; no QA table is duplicated | pending | 2026-12-08 |
+| HR-7 training | `HrTrainingNeed` linked to `HrAppraisal` | HR-7 appraisal/training | Appraisal outcomes can create training needs and training compliance reports consume completed nominations | verified | 2026-12-08 |
+| HR contracts/payroll/leave | `hr_contracts`, compensation, loans, leave requests and `changeEmployeeStatus` | HR-8 | Notice calculation, settlement inputs, loan recovery, leave cancellation and account deactivation reuse existing HR services/tables | verified | 2026-12-08 |
+| Academic/Admission/SIS | Section instructors, cohort advisors, thesis supervision and interview panels | HR-8 | Impact preview creates handover items; completion blocks until each item is reassigned or explicitly closed | pending | 2026-12-08 |
+| SIS clearance | Student clearance template/instance engine | HR-8 | Audited as student-user-specific; staff clearance uses the additive HR clearance engine with the same item/status pattern | verified | 2026-12-08 |
+| Library/Finance/Operations | Existing student clearance hooks and HR loan data | HR-8 | Clearance template supports office-owned automatic checks; loan balance is calculated, while library/asset adapters remain pending until staff contracts exist | pending | 2026-12-08 |
+| HR employee/payroll/leave/appraisal/training/teaching | Existing employee, leave, approved payroll, appraisal, training, workload, supervision and notification services | HR-9 self-service | `/me` routes resolve the employee only from the authenticated user and filter every query by that employee id | verified | 2026-12-08 |
+| HR reports data | Existing HR tables and payroll/workload services | HR-9 dashboard/reports | Dashboard queries run in parallel; reports return `{ rows, totals, filtersApplied }` and export CSV with a row limit | verified | 2026-12-08 |
+
 ## Stack
 
 - Node.js, TypeScript 6.0.3, Express 5.3.0, Sequelize 6.37.8, MySQL 8.4, bcryptjs 3.0.3, Zod 4.6.7.

@@ -31,6 +31,22 @@ export interface CreateEmployeeInput {
   primaryOfficeId?: number | null;
   reportingManagerEmployeeId?: number | null;
   joiningDate?: string | null;
+  employeeTypeId?: number | null;
+  designationId?: number | null;
+  orgUnitId?: number | null;
+  canTeach?: boolean;
+  canAdvise?: boolean;
+  canSupervise?: boolean;
+  canServeOnCommittees?: boolean;
+  subjectAreas?: string[] | null;
+  notes?: string | null;
+}
+
+export async function assertReportingManagerChain(employeeId: number | null | undefined, managerId: number | null | undefined, transaction?: Transaction): Promise<void> {
+  if (!managerId) return;
+  if (employeeId && employeeId === managerId) throw new HrError('An employee cannot report to themselves', 422);
+  const seen = new Set<number>(); let current = managerId;
+  while (current) { if (seen.has(current)) throw new HrError('Reporting line cycle detected', 409); seen.add(current); const [row] = await sequelize.query<{ id: number; reporting_manager_employee_id: number | null }>('SELECT id,reporting_manager_employee_id FROM hr_employees WHERE id=:id', { replacements: { id: current }, type: QueryTypes.SELECT, transaction }); if (!row) throw new HrError('Reporting manager not found', 404); if (employeeId && Number(row.id) === employeeId) throw new HrError('Reporting line cycle detected', 409); current = row.reporting_manager_employee_id ? Number(row.reporting_manager_employee_id) : 0; }
 }
 
 export async function createEmployee(
@@ -40,6 +56,8 @@ export async function createEmployee(
 ): Promise<{ employee: any; warnings: string[] }> {
   const warnings: string[] = [];
   const normalizedCnic = input.cnic ? normalizeCnic(input.cnic) : null;
+
+  await assertReportingManagerChain(null, input.reportingManagerEmployeeId, transaction);
 
   if (input.cnic && !normalizedCnic) {
     throw new HrError('Invalid CNIC format. Expected 13 digits.', 400);
@@ -119,6 +137,15 @@ export async function createEmployee(
         primaryOfficeId: input.primaryOfficeId ?? null,
         reportingManagerEmployeeId: input.reportingManagerEmployeeId ?? null,
         joiningDate: input.joiningDate ?? null,
+        employeeTypeId: input.employeeTypeId ?? null,
+        designationId: input.designationId ?? null,
+        orgUnitId: input.orgUnitId ?? input.primaryOfficeId ?? null,
+        canTeach: input.canTeach ?? false,
+        canAdvise: input.canAdvise ?? false,
+        canSupervise: input.canSupervise ?? false,
+        canServeOnCommittees: input.canServeOnCommittees ?? false,
+        subjectAreas: input.subjectAreas ?? null,
+        notes: input.notes ?? null,
         createdBy: actorUserId,
         updatedBy: actorUserId,
       },

@@ -1,0 +1,9 @@
+import { DataTypes, QueryTypes, type QueryInterface } from 'sequelize';
+import { actor, createTable, enumOf, fk, idColumn, json, str, text, timestamps } from '../hrMigrationHelpers.js';
+const permissions = ['hr.dashboard.view', 'hr.report.view', 'hr.report.export', 'hr.self.profile', 'hr.self.leave', 'hr.self.payroll', 'hr.self.appraisal', 'hr.self.training', 'hr.self.workload', 'hr.self.notification'];
+export async function up(queryInterface: QueryInterface): Promise<void> {
+  await createTable(queryInterface, 'hr_self_service_requests', { id: idColumn, employee_id: fk('hr_employees', false, 'CASCADE'), request_type: str(60, false), requested_values: json(false), status: enumOf(['PENDING', 'APPROVED', 'REJECTED'], false, 'PENDING'), requested_by: actor(), decided_by: actor(), decided_at: { type: DataTypes.DATE, allowNull: true }, reason: text(), ...timestamps });
+  await queryInterface.sequelize.query('INSERT IGNORE INTO system_permissions (code,name,description,created_at,updated_at) VALUES ' + permissions.map((code) => `(:${code.replaceAll('.', '_')},:${code.replaceAll('.', '_')},:${code.replaceAll('.', '_')}_description,NOW(),NOW())`).join(','), { replacements: Object.fromEntries(permissions.flatMap((code) => { const key = code.replaceAll('.', '_'); return [[key, code], [`${key}_description`, `HR self-service/dashboard/report permission ${code}`]]; })), type: QueryTypes.INSERT });
+  await queryInterface.sequelize.query("INSERT IGNORE INTO role_permissions (role_id,permission_id,created_at,updated_at) SELECT r.id,p.id,NOW(),NOW() FROM roles r CROSS JOIN system_permissions p WHERE r.name IN ('ADMIN','SUPER_ADMIN') AND p.code IN (:permissions)", { replacements: { permissions }, type: QueryTypes.INSERT });
+}
+export async function down(queryInterface: QueryInterface): Promise<void> { void queryInterface; }

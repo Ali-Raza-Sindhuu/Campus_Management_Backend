@@ -25,6 +25,8 @@ import {
 import { addDays, todayIso } from '../services/dates.js';
 import { Op, QueryTypes } from 'sequelize';
 import { hrSequelize as sequelize } from '../../../../db/hrConnection.js';
+import { getPermissionsForRole } from '../../../../services/hr/permissionService.js';
+import { assertReportingManagerChain } from '../services/employeeService.js';
 
 const hrDocumentStorageDirectory = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '../../../storage/private/hr-documents');
 
@@ -55,6 +57,12 @@ export async function listEmployeesHandler(request: Request, response: Response)
       status: optionalQueryString(q.status),
       departmentId: optionalQueryId(q.departmentId),
       officeId: optionalQueryId(q.officeId),
+      orgUnitId: optionalQueryId(q.orgUnitId),
+      designationId: optionalQueryId(q.designationId),
+      canTeach: q.canTeach === undefined ? undefined : queryBool(q.canTeach),
+      canAdvise: q.canAdvise === undefined ? undefined : queryBool(q.canAdvise),
+      canSupervise: q.canSupervise === undefined ? undefined : queryBool(q.canSupervise),
+      canServeOnCommittees: q.canServeOnCommittees === undefined ? undefined : queryBool(q.canServeOnCommittees),
       limit: page.limit,
       offset: page.offset,
     },
@@ -87,6 +95,15 @@ const createEmployeeSchema = z.object({
   primaryOfficeId: z.number().int().positive().nullable().optional(),
   reportingManagerEmployeeId: z.number().int().positive().nullable().optional(),
   joiningDate: z.string().date().nullable().optional(),
+  employeeTypeId: z.number().int().positive().nullable().optional(),
+  designationId: z.number().int().positive().nullable().optional(),
+  orgUnitId: z.number().int().positive().nullable().optional(),
+  canTeach: z.boolean().optional(),
+  canAdvise: z.boolean().optional(),
+  canSupervise: z.boolean().optional(),
+  canServeOnCommittees: z.boolean().optional(),
+  subjectAreas: z.array(z.string().trim().min(1).max(150)).max(100).nullable().optional(),
+  notes: z.string().max(5000).nullable().optional(),
 }).strict();
 
 export async function createEmployeeHandler(request: Request, response: Response): Promise<void> {
@@ -116,6 +133,8 @@ export async function getEmployeeHandler(request: Request, response: Response): 
   delete json.cnicActiveKey;
 
   if (reveal) {
+    const permissions = await getPermissionsForRole(request.authenticatedRole?.name ?? '');
+    if (!permissions.has('hr.employee.view_sensitive')) throw new HrError('Sensitive employee permission is required', 403);
     await logSensitiveAccess(request, {
       resourceType: 'HrEmployee',
       resourceId: employee.id as number,
@@ -127,7 +146,37 @@ export async function getEmployeeHandler(request: Request, response: Response): 
     if (json.passportNumber) json.passportNumber = maskPassport(json.passportNumber);
   }
 
+  const [[qualifications], [experiences], [documents], [dependants], [assignments]] = await Promise.all([
+    sequelize.query<{ count: number }>('SELECT COUNT(*) AS count FROM hr_qualifications WHERE employee_id=:id', { replacements: { id }, type: QueryTypes.SELECT }).catch(() => [{ count: 0 }]),
+    sequelize.query<{ count: number }>('SELECT COUNT(*) AS count FROM hr_experiences WHERE employee_id=:id', { replacements: { id }, type: QueryTypes.SELECT }).catch(() => [{ count: 0 }]),
+    sequelize.query<{ count: number }>('SELECT COUNT(*) AS count FROM hr_employee_documents WHERE employee_id=:id', { replacements: { id }, type: QueryTypes.SELECT }).catch(() => [{ count: 0 }]),
+    sequelize.query<{ count: number }>('SELECT COUNT(*) AS count FROM hr_dependants WHERE employee_id=:id', { replacements: { id }, type: QueryTypes.SELECT }).catch(() => [{ count: 0 }]),
+    sequelize.query<{ count: number }>('SELECT COUNT(*) AS count FROM section_instructors WHERE employee_id=:id AND status IN (\'PLANNED\',\'CONFIRMED\')', { replacements: { id }, type: QueryTypes.SELECT }).catch(() => [{ count: 0 }]),
+  ]);
+  json.summary = { qualificationCount: Number(qualifications?.count ?? 0), experienceCount: Number(experiences?.count ?? 0), documentCount: Number(documents?.count ?? 0), dependantCount: Number(dependants?.count ?? 0), activeTeachingAssignmentCount: Number(assignments?.count ?? 0) };
+
   ok(response, 'OK', json);
+}
+
+export async function reportingLineHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request); const rows: Record<string, unknown>[] = []; const seen = new Set<number>(); let current: number | null = id;
+  while (current) { if (seen.has(current)) throw new HrError('Reporting line cycle detected', 409); seen.add(current); const queryRows: Array<Record<string, unknown>> = await sequelize.query<Record<string, unknown>>('SELECT id,employee_number employeeNumber,full_name fullName,status,reporting_manager_employee_id reportingManagerEmployeeId FROM hr_employees WHERE id=:id', { replacements: { id: current }, type: QueryTypes.SELECT }); const row: Record<string, unknown> | undefined = queryRows[0]; if (!row) throw new HrError('Employee not found', 404); rows.push(row); current = row.reportingManagerEmployeeId ? Number(row.reportingManagerEmployeeId) : null; }
+  ok(response, 'Reporting line retrieved', rows);
+}
+
+export async function lookupEmployeesHandler(request: Request, response: Response): Promise<void> {
+  const q = request.query as Record<string, unknown>; const page = pageParams(q);
+  const result = await listEmployeesScoped({ search: optionalQueryString(q.search), departmentId: optionalQueryId(q.departmentId), orgUnitId: optionalQueryId(q.orgUnitId), designationId: optionalQueryId(q.designationId), canTeach: q.canTeach === undefined ? undefined : queryBool(q.canTeach), canAdvise: q.canAdvise === undefined ? undefined : queryBool(q.canAdvise), canSupervise: q.canSupervise === undefined ? undefined : queryBool(q.canSupervise), limit: page.limit, offset: page.offset }, request.hrScope!, false);
+  paged(response, 'Employee lookup retrieved', result.rows.map((row) => ({ id: row.id, employeeNumber: row.employeeNumber, name: row.fullName, status: row.status, category: row.category, designationId: row.designationId ?? null, departmentId: row.primaryDepartmentId ?? null, canTeach: row.canTeach, canAdvise: row.canAdvise, canSupervise: row.canSupervise })), result.count, page);
+}
+
+export async function archiveEmployeeHandler(request: Request, response: Response): Promise<void> {
+  const id = paramId(request); const employee = await HrEmployee.findByPk(id); if (!employee) throw new HrError('Employee not found', 404);
+  const references: Array<{ resource: string; count: number }> = [];
+  for (const [resource, sql] of [['sectionInstructors', "SELECT COUNT(*) n FROM section_instructors WHERE employee_id=:id AND status IN ('PLANNED','CONFIRMED')"], ['advisorAssignments', "SELECT COUNT(*) n FROM cohort_advisors WHERE employee_id=:id AND status='ACTIVE'"], ['supervisions', "SELECT COUNT(*) n FROM thesis_supervisions WHERE employee_id=:id AND status='ACTIVE'"], ['payroll', "SELECT COUNT(*) n FROM hr_employee_compensations WHERE employee_id=:id AND status='ACTIVE'"]] as const) { const [row] = await sequelize.query<{ n: number }>(sql, { replacements: { id }, type: QueryTypes.SELECT }).catch(() => [{ n: 0 }]); if (Number(row?.n ?? 0)) references.push({ resource, count: Number(row.n) }); }
+  if (references.length) throw new HrError('Employee cannot be archived while referenced by active records', 409, references);
+  const result = await changeEmployeeStatus(id, 'ARCHIVED', new Date().toISOString().slice(0, 10), String(request.body?.reason ?? 'Archived by HR'), request.authenticatedUser?.id ?? null);
+  ok(response, 'Employee archived', result);
 }
 
 export async function patchEmployeeHandler(request: Request, response: Response): Promise<void> {
@@ -146,6 +195,13 @@ export async function patchEmployeeHandler(request: Request, response: Response)
   }
 
   const data = parseBody(createEmployeeSchema.partial(), request.body);
+  await assertReportingManagerChain(id, data.reportingManagerEmployeeId, undefined);
+  if (data.primaryDepartmentId !== undefined && data.primaryDepartmentId !== employee.primaryDepartmentId) {
+    const [row] = await sequelize.query<{ n: number }>("SELECT COUNT(*) AS n FROM section_instructors WHERE employee_id=:id AND status IN ('PLANNED','CONFIRMED')", { replacements: { id }, type: QueryTypes.SELECT });
+    if (Number(row?.n ?? 0) > 0) throw new HrError('Department transfer requires the HR-2 transfer flow', 409, [{ field: 'primaryDepartmentId', message: 'Active teaching assignments exist', count: Number(row.n) }]);
+  }
+  if (data.canTeach === false) { const [row] = await sequelize.query<{ n: number }>("SELECT COUNT(*) AS n FROM section_instructors WHERE employee_id=:id AND status IN ('PLANNED','CONFIRMED')", { replacements: { id }, type: QueryTypes.SELECT }); if (Number(row?.n ?? 0) > 0) throw new HrError('Teaching flag cannot be disabled while active assignments exist', 409, [{ field: 'canTeach', message: 'Active section instructor assignments exist', count: Number(row.n) }]); }
+  if (data.canAdvise === false) { const [row] = await sequelize.query<{ n: number }>("SELECT COUNT(*) AS n FROM cohort_advisors WHERE employee_id=:id AND status='ACTIVE'", { replacements: { id }, type: QueryTypes.SELECT }); if (Number(row?.n ?? 0) > 0) throw new HrError('Advising flag cannot be disabled while active advisees exist', 409, [{ field: 'canAdvise', message: 'Active advisor assignments exist', count: Number(row.n) }]); }
   const oldJson = employee.toJSON() as Record<string, any>;
 
   // Log changes
@@ -170,7 +226,10 @@ export async function patchEmployeeHandler(request: Request, response: Response)
   }
 
   await employee.update({ ...data, updatedBy: request.authenticatedUser?.id ?? null });
-  await audit(request.authenticatedUser?.id ?? null, 'HR_EMPLOYEE_UPDATED', 'HrEmployee', employee.id as number, data);
+  const sensitiveFields = new Set(['cnic', 'passportNumber']);
+  const oldValues = Object.fromEntries(Object.keys(data).map((key) => [key, sensitiveFields.has(key) ? '[REDACTED]' : oldJson[key] ?? null]));
+  const newValues = Object.fromEntries(Object.keys(data).map((key) => [key, sensitiveFields.has(key) ? '[REDACTED]' : (data as Record<string, unknown>)[key] ?? null]));
+  await audit(request.authenticatedUser?.id ?? null, 'HR_EMPLOYEE_UPDATED', 'HrEmployee', employee.id as number, { oldValues, newValues });
 
   const updatedJson = employee.toJSON() as Record<string, any>;
   delete updatedJson.cnicActiveKey;
@@ -299,6 +358,7 @@ export async function createDependantHandler(request: Request, response: Respons
       cnicOrBform: z.string().max(40).optional(),
       isNominee: z.boolean().optional(),
       nominationSharePercent: z.number().min(0).max(100).optional(),
+      linkedStudentUserId: z.number().int().positive().nullable().optional(),
     }).strict(),
     request.body
   );
@@ -322,6 +382,8 @@ export async function listBankAccountsHandler(request: Request, response: Respon
   const rows = await HrBankAccount.findAll({ where: { employeeId: id } });
 
   if (reveal) {
+    const permissions = await getPermissionsForRole(request.authenticatedRole?.name ?? '');
+    if (!permissions.has('hr.employee.view_sensitive')) throw new HrError('Sensitive employee permission is required', 403);
     await logSensitiveAccess(request, {
       resourceType: 'HrBankAccount',
       resourceId: id,

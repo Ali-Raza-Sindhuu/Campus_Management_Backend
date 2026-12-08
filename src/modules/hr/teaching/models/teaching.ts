@@ -47,6 +47,7 @@ export const HrWorkloadRule = define('HrWorkloadRule', 'hr_workload_rules', {
   status: A.en(['DRAFT', 'PUBLISHED', 'ARCHIVED'], false, 'PUBLISHED'),
   enforcementMode: A.en(['ADVISORY', 'STRICT'], false, 'ADVISORY'),
   sourceNote: A.text(),
+  designationId: A.uint(), termId: A.uint(), minContactHours: A.uint(), maxContactHours: A.uint(), supervisionRules: A.json('supervisionRules'), administrativeReductions: A.json('administrativeReductions'),
 });
 
 export const HrOverloadRequest = define('HrOverloadRequest', 'hr_overload_requests', {
@@ -58,6 +59,7 @@ export const HrOverloadRequest = define('HrOverloadRequest', 'hr_overload_reques
   status: A.en(['REQUESTED', 'APPROVED', 'REJECTED', 'CANCELLED'], false, 'REQUESTED'),
   decidedBy: A.uint(),
   decidedAt: A.date(),
+  requestedBy: A.uint(), approverUserId: A.uint(), extraContactHours: A.uint(),
 });
 
 export const ThesisSupervision = define('ThesisSupervision', 'thesis_supervisions', {
@@ -70,9 +72,14 @@ export const ThesisSupervision = define('ThesisSupervision', 'thesis_supervision
   thesisTitle: A.str(255, false),
   startDate: A.date(false),
   endDate: A.date(),
-  status: A.en(['ACTIVE', 'COMPLETED', 'WITHDRAWN', 'REASSIGNED'], false, 'ACTIVE'),
+  status: A.en(['PROPOSED', 'ACTIVE', 'DEFENDED', 'COMPLETED', 'DISCONTINUED', 'REASSIGNED'], false, 'PROPOSED'),
   creditHoursPerSemester: A.dec('creditHoursPerSemester', 4, 2, true, 1.5),
+  isPrimary: A.bool(false), committee: A.json('committee'), handoverReason: A.text(),
 });
+
+export const HrSupervisionMilestone = define('HrSupervisionMilestone', 'hr_supervision_milestones', { id: A.id, supervisionId: A.uint(false), name: A.str(150, false), dueDate: A.date(false), completedDate: A.date(), status: A.en(['PENDING', 'IN_PROGRESS', 'COMPLETED', 'MISSED'], false, 'PENDING'), notes: A.text() });
+export const HrSupervisionHistory = define('HrSupervisionHistory', 'hr_supervision_history', { id: A.id, supervisionId: A.uint(false), fromEmployeeId: A.uint(), toEmployeeId: A.uint(), reason: A.text(false), actorUserId: A.uint(), createdAt: A.dt(false) }, { updatedAt: false });
+export const HrVisitingRemunerationRate = define('HrVisitingRemunerationRate', 'hr_visiting_remuneration_rates', { id: A.id, code: A.str(60, false), rateType: A.en(['PER_CREDIT_HOUR', 'PER_LECTURE']), amount: A.dec('amount', 14, 2, false), effectiveFrom: A.date(false), effectiveUntil: A.date(), status: A.en(['DRAFT', 'ACTIVE', 'ARCHIVED'], false, 'ACTIVE') });
 
 export const CohortAdvisor = define('CohortAdvisor', 'cohort_advisors', {
   id: A.id,

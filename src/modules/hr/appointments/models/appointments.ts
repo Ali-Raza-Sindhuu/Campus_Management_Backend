@@ -32,7 +32,11 @@ export const HrContract = define('HrContract', 'hr_contracts', {
   startDate: A.date(false),
   endDate: A.date(false),
   renewalOfContractId: A.uint(),
-  status: A.en(['DRAFT', 'ACTIVE', 'EXPIRED', 'TERMINATED'], false, 'DRAFT'),
+  status: A.en(['DRAFT', 'ACTIVE', 'EXPIRED', 'TERMINATED', 'RENEWED'], false, 'DRAFT'),
+  contractType: A.en(['PERMANENT', 'FIXED_TERM', 'VISITING', 'PROBATION'], false, 'FIXED_TERM'),
+  idempotencyKey: A.str(190),
+  versionNumber: A.uint(false, 1),
+  previousVersionId: A.uint(),
   terms: A.json('terms'),
   signedAt: A.dt(),
   letterId: A.uint(),
@@ -58,6 +62,7 @@ export const HrProbation = define('HrProbation', 'hr_probations', {
   decidedBy: A.uint(),
   decidedAt: A.dt(),
   notes: A.text(),
+  recommendedBy: A.uint(), recommendation: A.text(), approvedBy: A.uint(), effectiveDate: A.date(),
 });
 
 export const HrRankHistory = define('HrRankHistory', 'hr_rank_history', {
@@ -83,6 +88,7 @@ export const HrPromotion = define('HrPromotion', 'hr_promotions', {
   committeeNotes: A.text(),
   decidedBy: A.uint(),
   decidedAt: A.dt(),
+  fromDesignationId: A.uint(), toDesignationId: A.uint(), fromPayScale: A.str(80), toPayScale: A.str(80), reason: A.text(), approvalChain: A.json('approvalChain'), requestId: A.str(190), appliedAt: A.dt(),
 });
 
 export const HrTransfer = define('HrTransfer', 'hr_transfers', {
@@ -98,7 +104,11 @@ export const HrTransfer = define('HrTransfer', 'hr_transfers', {
   status: A.en(['REQUESTED', 'APPROVED', 'EFFECTIVE', 'REJECTED'], false, 'REQUESTED'),
   reason: A.text(),
   approvedBy: A.uint(),
+  toOrgUnitId: A.uint(), handoverPlan: A.text(), approvalChain: A.json('approvalChain'), requestId: A.str(190), appliedAt: A.dt(),
 });
+
+export const HrContractExpiryAlert = define('HrContractExpiryAlert', 'hr_contract_expiry_alerts', { id: A.id, contractId: A.uint(false), alertDate: A.date(false), status: A.en(['OPEN', 'ACKNOWLEDGED'], false, 'OPEN'), acknowledgedBy: A.uint(), acknowledgedAt: A.dt() });
+export const HrEmploymentHistory = define('HrEmploymentHistory', 'hr_employment_history', { id: A.id, employeeId: A.uint(false), eventType: A.str(60, false), fromValue: A.json('fromValue'), toValue: A.json('toValue'), effectiveDate: A.date(false), actorUserId: A.uint(), requestId: A.str(190) });
 
 export const HrRoleAssignment = define('HrRoleAssignment', 'hr_role_assignments', {
   id: A.id,

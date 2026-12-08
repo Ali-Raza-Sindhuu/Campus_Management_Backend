@@ -1,4 +1,4 @@
-import { type Transaction } from 'sequelize';
+import { QueryTypes, type Transaction } from 'sequelize';
 import { hrSequelize as sequelize } from '../../../../db/hrConnection.js';
 import {
   HrPayrollRun,
@@ -6,7 +6,9 @@ import {
   HrPayrollRunEmployee,
   HrPayrollRunLine,
   HrCompensation,
-  HrLoan,
+  HrLoanInstallment,
+  HrSalaryComponent,
+  HrTaxSlab,
   HrPayslip,
 } from '../models/payroll.js';
 import { HrEmployee } from '../../people/models/employee.js';
@@ -66,6 +68,9 @@ export async function calculatePayrollRun(
     let totalNet = 0;
     const runWarnings: string[] = [];
 
+    const configuredComponents = await HrSalaryComponent.findAll({ where: { status: 'ACTIVE' }, transaction: t });
+    const taxSlabs = (await HrTaxSlab.findAll({ where: { taxYear: String(new Date(String(period.periodStart)).getUTCFullYear()) }, order: [['lowerBound', 'ASC']], transaction: t })).map((slab) => ({ min: Number(slab.lowerBound), max: slab.upperBound == null ? null : Number(slab.upperBound), rate: Number(slab.rate) / 100, fixedAmount: Number(slab.fixedAmount) }));
+
     for (const emp of activeEmployees) {
       const comp = await HrCompensation.findOne({
         where: { employeeId: emp.id, status: 'APPROVED' },
@@ -75,14 +80,12 @@ export async function calculatePayrollRun(
 
       const basicSalary = comp ? Number(comp.basicAmount) : 0;
 
-      // Active loan recovery check
-      const loan = await HrLoan.findOne({
-        where: { employeeId: emp.id, status: 'ACTIVE' },
-        transaction: t,
-      });
-      const loanDeduction = loan ? Math.min(Number(loan.balance), 5000) : 0;
+      const components = configuredComponents.map((component) => ({ code: String(component.code), name: String(component.name), type: component.componentType as 'EARNING' | 'DEDUCTION' | 'EMPLOYER_CONTRIBUTION', calcType: component.calcType as 'FIXED' | 'PERCENT_OF_COMPONENT' | 'HOURLY' | 'PER_CREDIT_HOUR', percent: component.percent == null ? undefined : Number(component.percent), amount: component.calcType === 'FIXED' ? Number((comp?.componentOverrides as Record<string, unknown> | null)?.[String(component.code)] ?? 0) : undefined, isTaxable: Boolean(component.isTaxable) })).filter((component) => component.code !== 'INCOME_TAX');
+      const [installment] = await sequelize.query<{ id: number; amount: number; loan_id: number; balance: number }>('SELECT i.id,i.amount,i.loan_id,l.balance FROM hr_loan_installments i JOIN hr_loans l ON l.id=i.loan_id WHERE i.status=\'PENDING\' AND i.due_period=:periodCode AND l.employee_id=:employeeId AND l.status=\'ACTIVE\' LIMIT 1 FOR UPDATE', { replacements: { periodCode: period.code, employeeId: emp.id }, type: QueryTypes.SELECT, transaction: t });
+      const loanDeduction = installment ? Math.min(Number(installment.amount), Number(installment.balance)) : 0;
 
-      const calc = calculateEmployeeSalary(basicSalary, 30, 30, [], [], loanDeduction);
+      const calc = calculateEmployeeSalary(basicSalary, 30, 30, components, taxSlabs, loanDeduction);
+      if (installment && loanDeduction > 0) await HrLoanInstallment.update({ payrollRunId: run.id }, { where: { id: installment.id }, transaction: t });
 
       const runEmp = await HrPayrollRunEmployee.create(
         {
