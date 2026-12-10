@@ -161,6 +161,7 @@ import { up as createHrWorkloadSupervisionVisiting } from './migrations/396-hr-w
 import { up as createHrTrainingAppraisalAdditions } from './migrations/397-hr-training-appraisal-additions.js';
 import { up as createHrSeparationClearanceSettlement } from './migrations/398-hr-separation-clearance-settlement.js';
 import { up as createHrSelfServiceDashboard } from './migrations/399-hr-self-service-dashboard.js';
+import { up as addAdminProfileUsername } from './migrations/400-admin-profile-username.js';
 import { up as createAdmissionConditionalOffersDeferralsCommittee } from './migrations/371-admission-conditional-offers-deferrals-committee.js';
 import { up as createAdmissionCommunicationsReferralsPrivacy } from './migrations/372-admission-communications-referrals-privacy.js';
 import { hrMigrations } from './hrMigrations.js';
@@ -327,6 +328,7 @@ const migrations = [
   { name: '397-hr-training-appraisal-additions', run: createHrTrainingAppraisalAdditions },
   { name: '398-hr-separation-clearance-settlement', run: createHrSeparationClearanceSettlement },
   { name: '399-hr-self-service-dashboard', run: createHrSelfServiceDashboard },
+  { name: '400-admin-profile-username', run: addAdminProfileUsername },
   { name: '371-admission-conditional-offers-deferrals-committee', run: createAdmissionConditionalOffersDeferralsCommittee },
   { name: '372-admission-communications-referrals-privacy', run: createAdmissionCommunicationsReferralsPrivacy },
 ];

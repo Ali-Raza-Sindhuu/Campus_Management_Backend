@@ -37,6 +37,7 @@ export const config = {
   admin: {
     name: process.env.ADMIN_NAME ?? '',
     email: process.env.ADMIN_EMAIL ?? '',
+    username: process.env.ADMIN_USERNAME ?? '',
     password: adminPassword,
   },
   uploads: {
@@ -77,11 +78,14 @@ export function validateStartupConfig(): void {
   if (!Number.isInteger(config.uploads.maxFileSize) || config.uploads.maxFileSize < 1) {
     throw new Error('MAX_FILE_SIZE must be a positive integer.');
   }
-  if (!config.admin.name.trim() || !config.admin.email.trim() || !isValidPassword(config.admin.password)) {
-    throw new Error(`Set ADMIN_NAME, ADMIN_EMAIL, and a valid ADMIN_PASSWORD. ${passwordPolicyMessage}`);
+  if (!config.admin.name.trim() || !config.admin.email.trim() || !config.admin.username.trim() || !isValidPassword(config.admin.password)) {
+    throw new Error(`Set ADMIN_NAME, ADMIN_EMAIL, ADMIN_USERNAME, and a valid ADMIN_PASSWORD. ${passwordPolicyMessage}`);
   }
   if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(config.admin.email)) {
     throw new Error('ADMIN_EMAIL must be a valid email address.');
+  }
+  if (!/^[A-Za-z0-9._-]{3,64}$/.test(config.admin.username.trim())) {
+    throw new Error('ADMIN_USERNAME must be 3-64 characters and contain only letters, numbers, dots, underscores, or hyphens.');
   }
   if (config.nodeEnv === 'production' && !config.database.password) {
     throw new Error('DB_PASSWORD is required in production.');

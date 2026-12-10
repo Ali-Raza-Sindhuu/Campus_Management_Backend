@@ -34,7 +34,7 @@ server.listen(config.port, () => {
       return runMigrations();
     }
     return undefined;
-  }).then(() => initializeAdmin(config.admin.name, config.admin.email, config.admin.password)).then(async () => {
+  }).then(() => initializeAdmin(config.admin.name, config.admin.email, config.admin.password, config.admin.username)).then(async () => {
     try {
       await connectHrDatabase();
       console.log('HRMS database initialized and ready.');

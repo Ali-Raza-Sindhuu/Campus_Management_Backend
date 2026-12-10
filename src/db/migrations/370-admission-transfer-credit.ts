@@ -1,6 +1,25 @@
 import { DataTypes, type QueryInterface } from 'sequelize';
 import { addColumns, createTable, dropColumns, dropTables, fk, idColumn, json, str, text, uint } from '../migrationHelpers.js';
 
+async function addForeignKeyIfMissing(
+  queryInterface: QueryInterface,
+  table: string,
+  column: string,
+  constraintName: string,
+): Promise<void> {
+  const foreignKeys = await queryInterface.getForeignKeyReferencesForTable(table) as unknown as Array<{ columnName: string }>;
+  if (foreignKeys.some((foreignKey) => foreignKey.columnName === column)) return;
+
+  await queryInterface.addConstraint(table, {
+    fields: [column],
+    type: 'foreign key',
+    name: constraintName,
+    references: { table: 'users', field: 'id' },
+    onDelete: 'SET NULL',
+    onUpdate: 'CASCADE',
+  });
+}
+
 export async function up(queryInterface: QueryInterface): Promise<void> {
   const { sequelize } = queryInterface;
 
@@ -46,13 +65,27 @@ export async function up(queryInterface: QueryInterface): Promise<void> {
       defaultValue: 'PRELIMINARY',
     },
     evaluated_by: fk('users', true, 'SET NULL'),
-    reevaluation_requested_by: fk('users', true, 'SET NULL'),
+    // Add these two user references explicitly below so MySQL does not derive
+    // identifiers longer than its 64-character limit.
+    reevaluation_requested_by: uint(true),
     reevaluation_requested_at: { type: DataTypes.DATE, allowNull: true },
     reevaluation_reason: text(true),
-    reevaluation_decided_by: fk('users', true, 'SET NULL'),
+    reevaluation_decided_by: uint(true),
     reevaluation_decided_at: { type: DataTypes.DATE, allowNull: true },
     reevaluation_decision_note: text(true),
   });
+  await addForeignKeyIfMissing(
+    queryInterface,
+    'admission_credit_transfer_lines',
+    'reevaluation_requested_by',
+    'fk_transfer_line_reeval_requested_by',
+  );
+  await addForeignKeyIfMissing(
+    queryInterface,
+    'admission_credit_transfer_lines',
+    'reevaluation_decided_by',
+    'fk_transfer_line_reeval_decided_by',
+  );
   await sequelize.query(
     `UPDATE admission_credit_transfer_lines
         SET mapping_type=CASE WHEN mapped_course_id IS NULL THEN 'ELECTIVE_CREDIT' ELSE 'ACADEMIC_COURSE' END`,
