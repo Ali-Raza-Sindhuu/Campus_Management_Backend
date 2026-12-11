@@ -4,6 +4,13 @@ import { sequelize } from '../../../../db/connection.js';
 import { requireAuth } from '../../../../middlewares/auth.js';
 import { requirePermission } from '../../../../middlewares/hrPermissions.js';
 import {
+  adminSessionPrograms,
+  adminSessions,
+  createSession,
+  updateSession,
+  updateSessionProgram,
+} from '../../../academic/structure/controllers/academicController.js';
+import {
   AdmissionSetupError,
   cloneCycle,
   createCycle,
@@ -31,6 +38,7 @@ import {
 
 const router = Router();
 router.use('/admin/admissions', requireAuth);
+router.use('/admin/admission-sessions', requireAuth);
 
 const idSchema = z.coerce.number().int().positive();
 const dateTime = z.string().datetime({ offset: true });
@@ -185,6 +193,12 @@ router.get('/admin/admissions/lookups', requirePermission('admission.cycle.view'
   try { response.json({ success: true, message: 'Admission setup lookups retrieved.', data: await cycleLookupData() }); }
   catch (error) { forwardError(response, next, error); }
 });
+
+router.get('/admin/admission-sessions', requirePermission('admission.cycle.view'), adminSessions);
+router.post('/admin/admission-sessions', requirePermission('admission.cycle.create'), createSession);
+router.patch('/admin/admission-sessions/:id', requirePermission('admission.cycle.update'), updateSession);
+router.get('/admin/admission-sessions/:sessionId/programs', requirePermission('admission.cycle.view'), adminSessionPrograms);
+router.patch('/admin/admission-sessions/:sessionId/programs/:id', requirePermission('admission.cycle.update'), updateSessionProgram);
 
 router.get('/admin/admissions/offerings/:offeringId/quotas', retiredQuotaResponse);
 router.put('/admin/admissions/offerings/:offeringId/quotas', retiredQuotaResponse);

@@ -7,10 +7,6 @@ import { isValidPassword, passwordPolicyMessage } from '../../../../lib/password
 
 const sessionLifetimeMs = 8 * 60 * 60 * 1000;
 const sessionId = (token: string) => createHash('sha256').update(token).digest('hex');
-function normalizeAdminUsername(value: string, userId: number): string {
-  const cleaned = value.trim().replace(/[^A-Za-z0-9._-]/g, '-').slice(0, 64);
-  return cleaned.length >= 3 ? cleaned : `admin-${userId}`;
-}
 
 export async function createSession(userId: number, transaction?: Transaction): Promise<string> {
   const token = randomBytes(32).toString('hex');
@@ -52,29 +48,62 @@ export async function seedSuperAdmin(name: string, email: string, password: stri
   if (!name.trim() || !email.trim() || !/^[A-Za-z0-9._-]{3,64}$/.test(configuredUsername) || !isValidPassword(password)) {
     throw new Error(`ADMIN_NAME, ADMIN_EMAIL, ADMIN_USERNAME, and a valid ADMIN_PASSWORD are required to seed the administrator. ${passwordPolicyMessage}`);
   }
-  const [role] = await Role.findOrCreate({ where: { name: 'SUPER_ADMIN' } });
-  const [user] = await User.findOrCreate({
-    where: { email: email.trim().toLowerCase() },
-    defaults: { name: name.trim(), email: email.trim().toLowerCase(), phone: null, passwordHash: await hash(password, 12), roleId: role.id, isActive: true },
-  });
-  let administrationAccount = await AdministrationUser.findOne({ where: { userId: user.id } });
-  if (!administrationAccount) {
-    const usernameOwner = await AdministrationUser.findOne({ where: { username: configuredUsername } });
-    if (usernameOwner) throw new Error('ADMIN_USERNAME is already assigned to another administrator.');
-    administrationAccount = await AdministrationUser.create({ userId: user.id, username: configuredUsername, accountStatus: 'ACTIVE' });
-  } else {
-    const previousBootstrapUsername = normalizeAdminUsername(
-      administrationAccount.staffNumber || user.email?.split('@')[0] || '',
-      user.id,
-    ).toLowerCase();
-    if (administrationAccount.username.toLowerCase() === previousBootstrapUsername
-      && administrationAccount.username !== configuredUsername) {
-      const usernameOwner = await AdministrationUser.findOne({ where: { username: configuredUsername } });
-      if (usernameOwner && usernameOwner.userId !== user.id) {
-        throw new Error('ADMIN_USERNAME is already assigned to another administrator.');
-      }
-      await administrationAccount.update({ username: configuredUsername });
+  const normalizedEmail = email.trim().toLowerCase();
+  const passwordHash = await hash(password, 12);
+  const transaction = await sequelize.transaction();
+  try {
+    const [role] = await Role.findOrCreate({
+      where: { name: 'SUPER_ADMIN' },
+      transaction,
+    });
+    const [user, created] = await User.findOrCreate({
+      where: { email: normalizedEmail },
+      defaults: {
+        name: name.trim(),
+        email: normalizedEmail,
+        phone: null,
+        passwordHash,
+        roleId: role.id,
+        isActive: true,
+      },
+      transaction,
+    });
+    if (!created) {
+      await user.update({
+        name: name.trim(),
+        passwordHash,
+        roleId: role.id,
+        isActive: true,
+      }, { transaction });
     }
+
+    let administrationAccount = await AdministrationUser.findOne({
+      where: { userId: user.id },
+      transaction,
+    });
+    const usernameOwner = await AdministrationUser.findOne({
+      where: { username: configuredUsername },
+      transaction,
+    });
+    if (usernameOwner && usernameOwner.userId !== user.id) {
+      throw new Error('ADMIN_USERNAME is already assigned to another administrator.');
+    }
+    if (!administrationAccount) {
+      administrationAccount = await AdministrationUser.create({
+        userId: user.id,
+        username: configuredUsername,
+        accountStatus: 'ACTIVE',
+      }, { transaction });
+    } else {
+      await administrationAccount.update({
+        username: configuredUsername,
+        accountStatus: 'ACTIVE',
+      }, { transaction });
+    }
+    await transaction.commit();
+  } catch (error) {
+    await transaction.rollback();
+    throw error;
   }
 }
 export async function registerStudent(input: { name: string; email: string; phone: string; password: string }): Promise<User> {

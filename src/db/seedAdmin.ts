@@ -6,7 +6,7 @@ import '../models/index.js';
 try {
   await connectDatabase();
   await initializeAdmin(config.admin.name, config.admin.email, config.admin.password, config.admin.username);
-  console.log('Initial administrator is present. Existing credentials were not changed.');
+  console.log('Initial administrator is present with the configured credentials.');
 } catch (error) {
   console.error('Could not create or verify the initial administrator.', error);
   process.exitCode = 1;

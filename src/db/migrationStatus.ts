@@ -200,6 +200,7 @@ const migrationNames = [
   '397-hr-training-appraisal-additions',
   '398-hr-separation-clearance-settlement',
   '399-hr-self-service-dashboard',
+  '401-admission-sidebar-permissions',
 ];
 
 try {
