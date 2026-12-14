@@ -1,39 +1,26 @@
 {
   "name": "campus-management-backend",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
-  "description": "Backend API for Campus Management System",
+  "description": "Northbridge University campus management API (plain JavaScript, ES modules)",
   "type": "module",
-  "main": "dist/server.js",
-  "scripts": {
-    "dev": "tsx src/db/startDevelopment.ts",
-    "build": "tsc",
-    "start": "node dist/server.js",
-    "migrate": "tsx src/db/runMigrations.ts",
-    "migrate:status": "tsx src/db/migrationStatus.ts",
-    "seed:admin": "tsx src/db/seedAdmin.ts",
-    "admin:update": "tsx src/db/updateAdmin.ts",
-    "type-check": "tsc --noEmit",
-    "test": "node --import tsx --test tests/*.test.ts src/modules/**/*.test.ts",
-    "lint": "eslint .",
-    "format": "prettier --write .",
-    "format:check": "prettier --check ."
+  "main": "src/server.js",
+  "engines": {
+    "node": ">=22"
   },
-  "devDependencies": {
-    "@types/cookie-parser": "^1.4.10",
-    "@types/cors": "^2.8.19",
-    "@types/express": "^5.0.6",
-    "@types/multer": "^2.3.0",
-    "@types/node": "^26.6.6",
-    "@types/pdfkit": "^0.17.7",
-    "@types/sanitize-html": "^2.16.2",
-    "eslint-config-prettier": "^10.1.8",
-    "tsx": "^4.23.15",
-    "typescript": "^6.0.3",
-    "typescript-eslint": "^8.72.1"
+  "scripts": {
+    "dev": "node --watch src/server.js",
+    "start": "node src/server.js",
+    "db:create": "node src/db/cli.js create",
+    "migrate": "node src/db/cli.js migrate",
+    "migrate:status": "node src/db/cli.js status",
+    "db:fresh": "node src/db/cli.js fresh",
+    "seed": "node src/db/cli.js seed",
+    "setup": "node src/db/cli.js create && node src/db/cli.js migrate && node src/db/cli.js seed",
+    "check": "node scripts/check-syntax.js",
+    "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\""
   },
   "dependencies": {
-    "bcryptjs": "^3.0.3",
     "cookie-parser": "^1.4.7",
     "cors": "^2.8.6",
     "dotenv": "^18.0.9",
@@ -42,9 +29,6 @@
     "helmet": "^8.3.0",
     "multer": "^2.5.0",
     "mysql2": "^3.24.6",
-    "nodemailer": "^10.5.0",
-    "pdfkit": "^0.21.0",
-    "sanitize-html": "^2.18.2",
     "sequelize": "^6.37.8",
     "zod": "^4.6.7"
   }

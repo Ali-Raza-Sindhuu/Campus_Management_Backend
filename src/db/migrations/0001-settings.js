@@ -1,0 +1,52 @@
+/** M02 Settings — docs/02-DATA_MODEL.md */
+export const up = [
+  `CREATE TABLE institution_profile (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    name VARCHAR(190) NOT NULL,
+    short_name VARCHAR(40) NOT NULL,
+    motto VARCHAR(190) NULL,
+    tagline VARCHAR(255) NULL,
+    about TEXT NULL,
+    vision TEXT NULL,
+    mission TEXT NULL,
+    address VARCHAR(255) NULL,
+    city VARCHAR(80) NULL,
+    phone VARCHAR(40) NULL,
+    email VARCHAR(190) NULL,
+    admissions_email VARCHAR(190) NULL,
+    website VARCHAR(190) NULL,
+    hec_code VARCHAR(40) NULL,
+    established_year SMALLINT UNSIGNED NULL,
+    latitude DECIMAL(10,7) NULL,
+    longitude DECIMAL(10,7) NULL,
+    social_links JSON NULL,
+    timezone VARCHAR(40) NOT NULL DEFAULT 'Asia/Karachi',
+    currency CHAR(3) NOT NULL DEFAULT 'PKR',
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE settings (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    \`key\` VARCHAR(120) NOT NULL UNIQUE,
+    value JSON NOT NULL,
+    module VARCHAR(40) NOT NULL,
+    description VARCHAR(255) NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+  `CREATE TABLE files (
+    id BIGINT UNSIGNED AUTO_INCREMENT PRIMARY KEY,
+    public_id CHAR(36) NOT NULL UNIQUE,
+    disk VARCHAR(20) NOT NULL DEFAULT 'private',
+    path VARCHAR(255) NOT NULL,
+    original_name VARCHAR(255) NOT NULL,
+    mime VARCHAR(120) NOT NULL,
+    size_bytes INT UNSIGNED NOT NULL,
+    sha256 CHAR(64) NOT NULL,
+    owner_type VARCHAR(60) NULL,
+    owner_id BIGINT UNSIGNED NULL,
+    created_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3),
+    updated_at DATETIME(3) NOT NULL DEFAULT CURRENT_TIMESTAMP(3) ON UPDATE CURRENT_TIMESTAMP(3),
+    INDEX idx_files_owner (owner_type, owner_id)
+  ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci`,
+];

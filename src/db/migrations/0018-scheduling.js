@@ -1,0 +1,33 @@
+import { table } from '../sql.js';
+
+/** A-225/A-226 class sections, bell schedule, and timetable slots. */
+export const up = [
+  table('class_sections', `course_offering_id BIGINT UNSIGNED NOT NULL,
+    code VARCHAR(10) NOT NULL,
+    batch_section_id BIGINT UNSIGNED NULL,
+    max_seats SMALLINT UNSIGNED NOT NULL,
+    enrolled_count SMALLINT UNSIGNED NOT NULL DEFAULT 0,
+    instructor_employee_id BIGINT UNSIGNED NULL,
+    co_instructor_employee_id BIGINT UNSIGNED NULL,
+    grading_scheme_id BIGINT UNSIGNED NULL,
+    delivery VARCHAR(20) NOT NULL DEFAULT 'onsite',
+    status VARCHAR(30) NOT NULL DEFAULT 'planned',
+    version INT UNSIGNED NOT NULL DEFAULT 1,
+    UNIQUE KEY uq_class_section (course_offering_id, code),
+    CONSTRAINT fk_class_sections_offering FOREIGN KEY (course_offering_id) REFERENCES course_offerings(id),
+    CONSTRAINT fk_class_sections_batch_section FOREIGN KEY (batch_section_id) REFERENCES batch_sections(id),
+    CONSTRAINT fk_class_sections_grading FOREIGN KEY (grading_scheme_id) REFERENCES grading_schemes(id)`),
+  table('teaching_periods', `code VARCHAR(10) NOT NULL UNIQUE,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    sort_order SMALLINT UNSIGNED NOT NULL DEFAULT 0`),
+  table('timetable_slots', `class_section_id BIGINT UNSIGNED NOT NULL,
+    day_of_week TINYINT UNSIGNED NOT NULL,
+    start_time TIME NOT NULL,
+    end_time TIME NOT NULL,
+    room_id BIGINT UNSIGNED NOT NULL,
+    slot_type VARCHAR(20) NOT NULL DEFAULT 'lecture',
+    INDEX idx_timetable_room_time (room_id, day_of_week, start_time, end_time),
+    CONSTRAINT fk_timetable_section FOREIGN KEY (class_section_id) REFERENCES class_sections(id) ON DELETE CASCADE,
+    CONSTRAINT fk_timetable_room FOREIGN KEY (room_id) REFERENCES rooms(id)`),
+];

@@ -1,0 +1,35 @@
+import { PERMISSIONS, matches } from './permissions.catalog.js';
+
+/** Default system roles — docs/03 §6.2. `grant` patterns minus `except` patterns, resolved against the catalogue. */
+const ROLES = [
+  { code: 'SUPER_ADMIN', name: 'Super Admin', description: 'Full access to every module. Always audited.', grant: ['*'] },
+  { code: 'IT_ADMIN', name: 'IT Admin', description: 'Users, roles, settings and communication.', grant: ['access.*', 'settings.*', 'comms.*', 'dashboard.*'] },
+  { code: 'REGISTRAR', name: 'Registrar', description: 'Student records, registration and transcripts.', grant: ['students.*', 'academic.*.view', 'registration.*', 'exams.transcripts.*', 'dashboard.*'] },
+  { code: 'ACADEMIC_COORDINATOR', name: 'Academic Coordinator', description: 'Catalogue and academic operations.', grant: ['academic.*', 'registration.windows.*', 'dashboard.*'] },
+  { code: 'DEAN', name: 'Dean', description: 'Faculty-wide view and approvals.', grant: ['*.view', 'academic.curricula.approve', 'exams.section-results.approve'] },
+  { code: 'HOD', name: 'Head of Department', description: 'Department view and approvals.', grant: ['academic.*.view', 'students.students.view', 'academic.class-sections.update', 'exams.section-results.approve', 'exams.grade-changes.approve', 'registration.add-drop.approve', 'hr.leave-requests.approve', 'dashboard.*'] },
+  { code: 'ADMISSIONS_OFFICER', name: 'Admissions Officer', description: 'Runs admission cycles day to day.', grant: ['admissions.*', 'dashboard.*'], except: ['admissions.merit-runs.publish', 'admissions.offers.issue'] },
+  { code: 'ADMISSIONS_MANAGER', name: 'Admissions Manager', description: 'Full admissions control.', grant: ['admissions.*', 'dashboard.*'] },
+  { code: 'EXAM_CONTROLLER', name: 'Controller of Examinations', description: 'Exams, results and transcripts.', grant: ['exams.*', 'dashboard.*'] },
+  { code: 'FINANCE_OFFICER', name: 'Finance Officer', description: 'Invoices, challans and payments.', grant: ['finance.invoices.*', 'finance.payments.create|view', 'finance.challans.*', 'dashboard.*'] },
+  { code: 'FINANCE_MANAGER', name: 'Finance Manager', description: 'Full finance control including approvals.', grant: ['finance.*', 'dashboard.*'] },
+  { code: 'ACCOUNTANT', name: 'Accountant', description: 'Journals, accounts and reports.', grant: ['finance.journals.*', 'finance.accounts.view', 'finance.reports.*', 'dashboard.*'] },
+  { code: 'HR_OFFICER', name: 'HR Officer', description: 'HR operations except payroll approval.', grant: ['hr.*', 'dashboard.*'], except: ['hr.payroll-runs.approve'] },
+  { code: 'HR_MANAGER', name: 'HR Manager', description: 'Full HR control including submitting approved payroll to Finance.', grant: ['hr.*', 'dashboard.*'] },
+  { code: 'PAYROLL_OFFICER', name: 'Payroll Officer', description: 'Prepares payroll runs and pay setup.', grant: ['hr.payroll-runs.view|create|calculate', 'hr.salary-structures.*', 'hr.setup.view|create', 'hr.loans.view|create', 'dashboard.*'] },
+  { code: 'FACILITIES_MANAGER', name: 'Facilities Manager', description: 'Buildings, rooms, bookings and maintenance.', grant: ['campus.*', 'dashboard.*'] },
+  { code: 'LIBRARIAN', name: 'Librarian', description: 'Library catalogue and circulation.', grant: ['library.*', 'dashboard.*'] },
+  { code: 'HOSTEL_WARDEN', name: 'Hostel Warden', description: 'Hostel allocations and incidents.', grant: ['hostel.*', 'dashboard.*'] },
+  { code: 'TRANSPORT_MANAGER', name: 'Transport Manager', description: 'Routes, vehicles and subscriptions.', grant: ['transport.*', 'dashboard.*'] },
+  { code: 'CONTENT_EDITOR', name: 'Content Editor', description: 'Public website content.', grant: ['content.*', 'dashboard.*'] },
+  { code: 'STUDENT_AFFAIRS', name: 'Student Affairs', description: 'Discipline, student requests and tickets.', grant: ['students.discipline-cases.*', 'students.requests.*', 'comms.tickets.*', 'dashboard.*'] },
+  { code: 'AUDITOR', name: 'Auditor', description: 'Read-only access to everything.', grant: ['*.view', '*.export'] },
+];
+
+export const SUPER_ADMIN = 'SUPER_ADMIN';
+
+export const SYSTEM_ROLES = ROLES.map((role) => ({
+  ...role,
+  permissions: PERMISSIONS.map((permission) => permission.code)
+    .filter((code) => role.grant.some((pattern) => matches(pattern, code)) && !(role.except ?? []).some((pattern) => matches(pattern, code))),
+}));

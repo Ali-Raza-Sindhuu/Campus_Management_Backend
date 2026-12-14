@@ -1,0 +1,85 @@
+import { randomUUID } from 'node:crypto';
+import path from 'node:path';
+import express from 'express';
+import cookieParser from 'cookie-parser';
+import cors from 'cors';
+import helmet from 'helmet';
+import { config } from './config/env.js';
+import { isDatabaseReady } from './db/connection.js';
+import { errorHandler, notFoundHandler } from './shared/errors/errorHandler.js';
+import { publicReadLimiter } from './shared/http/rateLimits.js';
+import { logger } from './shared/lib/logger.js';
+import * as settings from './modules/settings/index.js';
+import * as academic from './modules/academic/index.js';
+import * as campus from './modules/campus/index.js';
+import * as content from './modules/content/index.js';
+import * as admissions from './modules/admissions/index.js';
+import * as students from './modules/students/index.js';
+import * as registration from './modules/registration/index.js';
+import * as exams from './modules/exams/index.js';
+import * as finance from './modules/finance/index.js';
+import * as hr from './modules/hr/index.js';
+import * as library from './modules/library/index.js';
+import * as identity from './modules/identity/index.js';
+import * as reports from './modules/reports/index.js';
+
+export const app = express();
+
+app.disable('x-powered-by');
+app.set('trust proxy', 'loopback');
+app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
+app.use(cors({ origin: config.frontendOrigins, credentials: true }));
+app.use(express.json({ limit: '1mb' }));
+app.use(cookieParser());
+app.use((request, _response, next) => {
+  request.id = randomUUID();
+  next();
+});
+app.use((request, response, next) => {
+  const startedAt = Date.now();
+  response.on('finish', () => logger.info(`${request.method} ${request.originalUrl} ${response.statusCode} ${Date.now() - startedAt}ms`));
+  next();
+});
+app.use('/media', express.static(path.resolve(config.storage.publicDirectory), {
+  dotfiles: 'deny',
+  index: false,
+  immutable: true,
+  maxAge: '1y',
+}));
+
+app.get('/api/v1/health', (_request, response) => {
+  response.json({ success: true, data: { status: 'healthy', environment: config.nodeEnv, timestamp: new Date().toISOString() } });
+});
+app.get('/api/v1/health/ready', (_request, response) => {
+  const ready = isDatabaseReady();
+  response.status(ready ? 200 : 503).json({ success: ready, data: { status: ready ? 'ready' : 'not_ready' } });
+});
+
+// Public namespace — docs/03-API_AND_ACCESS_CONTROL.md §5.3
+const publicApi = express.Router();
+publicApi.use(publicReadLimiter);
+for (const module of [settings, academic, campus, content, admissions, finance, hr, library]) publicApi.use(module.publicRouter);
+app.use('/api/v1/public', publicApi);
+
+// Member authentication — docs/03 §1 and docs/01 §3
+app.use('/api/v1/auth', identity.authRouter);
+
+// Admin namespace — every route needs a session in the admin portal; permissions are checked per route.
+const adminApi = express.Router();
+adminApi.use(identity.requireSession(), identity.requirePortal('admin'));
+adminApi.use(reports.adminRouter);
+adminApi.use(academic.adminRouter);
+adminApi.use(admissions.adminRouter);
+adminApi.use(students.adminRouter);
+adminApi.use(registration.adminRouter);
+adminApi.use(exams.adminRouter);
+adminApi.use(finance.adminRouter);
+adminApi.use(hr.adminRouter);
+adminApi.use(campus.adminRouter);
+app.use('/api/v1/admin', adminApi);
+
+app.use('/api/v1/student', students.studentRouter, finance.studentRouter, registration.studentRouter, exams.studentRouter);
+app.use('/api/v1/teacher', hr.teacherRouter);
+
+app.use(notFoundHandler);
+app.use(errorHandler);

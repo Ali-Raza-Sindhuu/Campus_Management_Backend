@@ -1,2 +1,0 @@
-import { A, define } from '../../people/models/define.js';
-export const HrSelfServiceRequest = define('HrSelfServiceRequest', 'hr_self_service_requests', { id: A.id, employeeId: A.uint(false), requestType: A.str(60, false), requestedValues: A.json('requestedValues', false), status: A.en(['PENDING', 'APPROVED', 'REJECTED'], false, 'PENDING'), requestedBy: A.uint(), decidedBy: A.uint(), decidedAt: A.dt(), reason: A.text() });
