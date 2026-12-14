@@ -1,7 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
-import { insertRow, json, select, selectOne } from '../../shared/db/query.js';
+import { insertRow, json, select, selectOne, toApi } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/index.js';
 
@@ -11,14 +11,17 @@ const registrationNo=(termCode,applicationId)=>`NBU-${String(termCode).replace(/
 
 /** Called by Admissions inside its enrollment transaction; safe to retry by handoff id. */
 export async function provisionEnrollment(handoffId,transaction) {
-  const handoff=await selectOne(`SELECT h.*,a.email AS applicant_email,a.phone AS applicant_phone,a.password_hash AS applicant_password,c.code AS term_code
-    FROM admission_enrollment_handoffs h JOIN applicant_accounts a ON a.id=h.applicant_account_id JOIN terms c ON c.id=h.admission_term_id WHERE h.id=:handoffId`,{handoffId});
+  const [handoffRow]=await sequelize.query(`SELECT h.*,a.email AS applicant_email,a.phone AS applicant_phone,a.password_hash AS applicant_password,c.code AS term_code
+    FROM admission_enrollment_handoffs h JOIN applicant_accounts a ON a.id=h.applicant_account_id JOIN terms c ON c.id=h.admission_term_id WHERE h.id=:handoffId`,{replacements:{handoffId},type:QueryTypes.SELECT,transaction});
+  const handoff=handoffRow?.[0]?toApi(handoffRow[0]):null;
   if(!handoff)throw notFound('Enrollment handoff not found');
   if(handoff.provisionedStudentId)return Number(handoff.provisionedStudentId);
-  const exists=await selectOne('SELECT id FROM students WHERE application_id=:applicationId',{applicationId:handoff.applicationId});
+  const [existsRows]=await sequelize.query('SELECT id FROM students WHERE application_id=:applicationId',{replacements:{applicationId:handoff.applicationId},type:QueryTypes.SELECT,transaction});
+  const exists=existsRows??null;
   if(exists)return Number(exists.id);
   const regNo=registrationNo(handoff.termCode,handoff.applicationId);
-  const conflictingUser=await selectOne('SELECT id FROM users WHERE email=:email OR username=:username',{email:handoff.applicantEmail,username:regNo});
+  const [conflictingUsers]=await sequelize.query('SELECT id FROM users WHERE email=:email OR username=:username',{replacements:{email:handoff.applicantEmail,username:regNo},type:QueryTypes.SELECT,transaction});
+  const conflictingUser=conflictingUsers??null;
   if(conflictingUser)throw fail(409,'IDENTITY_CONFLICT','The applicant email or registration number already belongs to another member account.');
   const account=await sequelize.query(`INSERT INTO users (public_id,username,email,personal_email,phone,full_name,password_hash,must_change_password,status)
     VALUES (:publicId,:username,:email,:personalEmail,:phone,:fullName,:passwordHash,0,'active')`,{replacements:{publicId:publicId(),username:regNo,email:handoff.applicantEmail,personalEmail:handoff.applicantEmail,phone:handoff.applicantPhone,fullName:handoff.fullName,passwordHash:handoff.applicantPassword},type:QueryTypes.INSERT,transaction});
