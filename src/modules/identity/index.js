@@ -4,7 +4,9 @@ import { z } from 'zod';
 import { config } from '../../config/env.js';
 import { handle, ok } from '../../shared/http/response.js';
 import * as auth from './auth.service.js';
-import { requireSession } from './guards.js';
+import { AppError } from '../../shared/errors/AppError.js';
+import { requirePermission as needs, requireSession } from './guards.js';
+import * as security from './security.service.js';
 
 export { bootstrapIdentity } from './bootstrap.js';
 export { accessOf, can, requirePermission, requirePortal, requireSession } from './guards.js';
@@ -67,4 +69,25 @@ authRouter.get('/sessions', requireSession(), handle(async (request, response) =
 authRouter.delete('/sessions/:id', requireSession(), handle(async (request, response) => {
   await auth.revokeSession(request.auth, z.coerce.number().int().positive().parse(request.params.id), context(request));
   ok(response, null, 'Session signed out');
+}));
+
+/* ---------- Security center (A-960) — `/api/v1/admin/security/*`, docs/03 §7 ---------- */
+
+const idParam = (request) => {
+  const id = Number(request.params.id);
+  if (!Number.isInteger(id) || id <= 0) throw new AppError(422, 'VALIDATION_FAILED', 'Invalid id.');
+  return id;
+};
+
+export const securityRouter = Router();
+securityRouter.get('/security/overview', needs('access.audit-logs.view'), handle(async (_request, response) => {
+  ok(response, await security.getSecurityOverview());
+}));
+securityRouter.delete('/security/sessions/:id', needs('access.sessions.delete'), handle(async (request, response) => {
+  await security.revokeSession(idParam(request), request.auth, context(request));
+  ok(response, null, 'Session ended');
+}));
+securityRouter.post('/security/users/:id/unlock', needs('access.users.manage'), handle(async (request, response) => {
+  await security.unlockAccount(idParam(request), request.auth, context(request));
+  ok(response, null, 'Account unlocked');
 }));

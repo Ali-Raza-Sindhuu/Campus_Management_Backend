@@ -22,9 +22,31 @@ export async function admissionsLookups() {
   return { terms, programs, quotas, ruleSets, formulas: formulas.map((row) => ({ ...row, weights: json(row.weights, {}), tieBreakers: json(row.tieBreakers, []) })), documentTypes, rooms, staff };
 }
 
-export async function admissionsDashboard(cycleId) {
+/**
+ * Dashboard period filter (docs/13 A-301). `days` = the last 30 days grouped by day, `weeks` = the last 12 weeks
+ * grouped by the week's Monday, `months` = the last 12 months grouped by the first of the month. The window filters
+ * the funnel and the programme breakdown as well as the trend, so all three charts describe the same stretch of time.
+ */
+const PERIODS = {
+  days: { interval: 'INTERVAL 29 DAY', bucket: 'DATE(%s)' },
+  weeks: { interval: 'INTERVAL 11 WEEK', bucket: 'DATE(DATE_SUB(%s, INTERVAL WEEKDAY(%s) DAY))' },
+  months: { interval: 'INTERVAL 11 MONTH', bucket: "DATE(DATE_FORMAT(%s,'%Y-%m-01'))" },
+};
+const periodSql = (period) => {
+  const chosen = PERIODS[period] ?? PERIODS.days;
+  const since = period === 'days'
+    ? `DATE_SUB(CURDATE(), ${chosen.interval})`
+    : period === 'weeks'
+      ? `DATE_SUB(DATE_SUB(CURDATE(), INTERVAL WEEKDAY(CURDATE()) DAY), ${chosen.interval})`
+      : `DATE_SUB(DATE_FORMAT(CURDATE(),'%Y-%m-01'), ${chosen.interval})`;
+  const at = 'COALESCE(a.submitted_at, a.created_at)';
+  return { since, at, bucket: chosen.bucket.replaceAll('%s', at), window: `AND ${at} >= ${since}` };
+};
+
+export async function admissionsDashboard(cycleId, period = 'days') {
+  const { bucket, window } = periodSql(period);
   const cycle = cycleId ? await selectOne('SELECT id, code, name, status, opens_at, closes_at FROM admission_cycles WHERE id=:id', { id: cycleId }) : await selectOne('SELECT id, code, name, status, opens_at, closes_at FROM admission_cycles ORDER BY opens_at DESC LIMIT 1');
-  if (!cycle) return { cycle: null, kpis: { applications: 0, submitted: 0, feePaid: 0, eligible: 0, offers: 0, enrolled: 0, seatsFilledPercent: 0 }, funnel: [], byProgram: [], dailySubmissions: [], scrutinyQueue: [] };
+  if (!cycle) return { cycle: null, period, kpis: { applications: 0, submitted: 0, feePaid: 0, eligible: 0, offers: 0, enrolled: 0, seatsFilledPercent: 0 }, funnel: [], byProgram: [], dailySubmissions: [], scrutinyQueue: [] };
   const [kpis, funnel, byProgram, dailySubmissions, scrutinyQueue] = await Promise.all([
     selectOne(`SELECT COUNT(*) AS applications,
       SUM(a.status <> 'draft') AS submitted,
@@ -33,15 +55,15 @@ export async function admissionsDashboard(cycleId) {
       (SELECT COUNT(*) FROM admission_offers o JOIN admission_applications oa ON oa.id=o.application_id WHERE oa.cycle_id=:id AND o.status IN ('issued','accepted','fee_paid','enrolled')) AS offers,
       (SELECT COUNT(*) FROM admission_offers o JOIN admission_applications oa ON oa.id=o.application_id WHERE oa.cycle_id=:id AND o.status='enrolled') AS enrolled
       FROM admission_applications a WHERE a.cycle_id=:id`, { id: cycle.id }, ['applications','submitted','feePaid','eligible','offers','enrolled']),
-    select(`SELECT status, COUNT(*) AS total FROM admission_applications WHERE cycle_id=:id GROUP BY status ORDER BY FIELD(status,'draft','submitted','under_scrutiny','eligible','ineligible','offered','enrolled')`, { id: cycle.id }, ['total']),
+    select(`SELECT a.status, COUNT(*) AS total FROM admission_applications a WHERE a.cycle_id=:id ${window} GROUP BY a.status ORDER BY FIELD(a.status,'draft','submitted','under_scrutiny','eligible','ineligible','test_scheduled','test_taken','in_merit','offered','offer_accepted','offer_declined','enrolled')`, { id: cycle.id }, ['total']),
     select(`SELECT p.code, p.name, COUNT(DISTINCT a.id) AS applications, SUM(o.status='enrolled') AS enrolled, SUM(cp.total_seats) AS seats
-      FROM admission_cycle_programs cp JOIN programs p ON p.id=cp.program_id LEFT JOIN admission_application_preferences ap ON ap.cycle_program_id=cp.id LEFT JOIN admission_applications a ON a.id=ap.application_id AND a.cycle_id=:id LEFT JOIN admission_offers o ON o.application_id=a.id AND o.cycle_program_id=cp.id
-      WHERE cp.cycle_id=:id GROUP BY cp.id,p.code,p.name ORDER BY p.name`, { id: cycle.id }, ['applications','enrolled','seats']),
-    select(`SELECT DATE(submitted_at) AS date, COUNT(*) AS submissions FROM admission_applications WHERE cycle_id=:id AND submitted_at >= DATE_SUB(CURDATE(), INTERVAL 29 DAY) GROUP BY DATE(submitted_at) ORDER BY date`, { id: cycle.id }, ['submissions']),
+      FROM admission_cycle_programs cp JOIN programs p ON p.id=cp.program_id LEFT JOIN admission_application_preferences ap ON ap.cycle_program_id=cp.id LEFT JOIN admission_applications a ON a.id=ap.application_id AND a.cycle_id=:id ${window} LEFT JOIN admission_offers o ON o.application_id=a.id AND o.cycle_program_id=cp.id
+      WHERE cp.cycle_id=:id GROUP BY cp.id,p.code,p.name ORDER BY applications DESC, p.code`, { id: cycle.id }, ['applications','enrolled','seats']),
+    select(`SELECT ${bucket} AS date, COUNT(*) AS submissions FROM admission_applications a WHERE a.cycle_id=:id ${window} GROUP BY ${bucket} ORDER BY date`, { id: cycle.id }, ['submissions']),
     select(`SELECT a.id, a.application_no, JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.name')) AS applicant_name, a.status, a.submitted_at FROM admission_applications a WHERE a.cycle_id=:id AND a.status IN ('submitted','under_scrutiny') ORDER BY a.submitted_at LIMIT 8`, { id: cycle.id }),
   ]);
   const seats = byProgram.reduce((sum, item) => sum + Number(item.seats ?? 0), 0);
-  return { cycle, kpis: { ...kpis, seatsFilledPercent: seats ? Math.round((kpis.enrolled / seats) * 100) : 0 }, funnel, byProgram, dailySubmissions, scrutinyQueue };
+  return { cycle, period, kpis: { ...kpis, seatsFilledPercent: seats ? Math.round((kpis.enrolled / seats) * 100) : 0 }, funnel, byProgram, dailySubmissions, scrutinyQueue };
 }
 
 export async function listCycles({ search, filters, orderBy, limit, offset }) {

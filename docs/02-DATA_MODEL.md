@@ -118,7 +118,7 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 | `admission_seat_quotas` | id, cycle_program_id FK, quota_type_id FK, seats |
 | `eligibility_rule_sets` / `eligibility_rules` | rule set: id, name; rule: id, rule_set_id, qualification_level (`matric`,`intermediate`,`bachelor`), min_percent, required_subjects JSON, min_test_score |
 | `merit_formulas` | id, name, weights JSON (`{matric:10, inter:40, test:50, interview:0}`), tie_breakers JSON |
-| `admission_applications` [v] | id, public_id, application_no U, applicant_account_id FK, cycle_id FK, personal JSON snapshot (name, cnic, dob, gender, father name, domicile, address), is_international, status, submitted_at, decision_at |
+| `admission_applications` [v] | id, public_id, application_no U, applicant_account_id FK, cycle_id FK, personal JSON snapshot (name, cnic, dob, gender, father name, domicile, address), is_international, **channel** (`online` \| `walk_in`, migration 0038), **recorded_by** FK users (walk-in officer), fee_status, fee_reference, status, submitted_at, decision_at |
 | `admission_application_preferences` | id, application_id FK, cycle_program_id FK, preference_order, quota_type_id FK, status |
 | `admission_application_qualifications` | id, application_id FK, level, board_university, institution, passing_year, roll_no, total_marks, obtained_marks, percent, subjects JSON |
 | `admission_document_types` | id, code U (`CNIC`,`MATRIC_DMC`,`INTER_DMC`,`PHOTO`,`DOMICILE`), name, is_mandatory, accepted_mime |

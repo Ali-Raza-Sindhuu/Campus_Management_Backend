@@ -117,6 +117,17 @@ export async function updateOffer(id,action,{expiresAt,reason},actor) {
     if(!['issued','accepted'].includes(offer.status))throw conflict('This offer can no longer be revoked.');
     await sequelize.query("UPDATE admission_offers SET status='revoked',version=version+1 WHERE id=:id",{replacements:{id},type:QueryTypes.BULKUPDATE});
     await sequelize.query("UPDATE admission_seat_ledger SET movement='release' WHERE offer_id=:id AND movement='hold'",{replacements:{id},type:QueryTypes.BULKUPDATE});
+  }else if(action==='accept'||action==='decline'){
+    if(offer.status!=='issued')throw conflict('Only an offer that is still open can be accepted or declined.');
+    if(action==='accept'){
+      if(offer.expiresAt&&new Date(offer.expiresAt)<new Date())throw conflict('This offer has expired. Extend the expiry before recording an acceptance.');
+      await sequelize.query("UPDATE admission_offers SET status='accepted',version=version+1 WHERE id=:id",{replacements:{id},type:QueryTypes.BULKUPDATE});
+      await sequelize.query("UPDATE admission_applications SET status='offer_accepted',version=version+1 WHERE id=:applicationId",{replacements:{applicationId:offer.applicationId},type:QueryTypes.BULKUPDATE});
+    }else{
+      await sequelize.query("UPDATE admission_offers SET status='declined',version=version+1 WHERE id=:id",{replacements:{id},type:QueryTypes.BULKUPDATE});
+      await sequelize.query("UPDATE admission_applications SET status='offer_declined',version=version+1 WHERE id=:applicationId",{replacements:{applicationId:offer.applicationId},type:QueryTypes.BULKUPDATE});
+      await sequelize.query("UPDATE admission_seat_ledger SET movement='release' WHERE offer_id=:id AND movement='hold'",{replacements:{id},type:QueryTypes.BULKUPDATE});
+    }
   }else if(action==='confirm-enrollment'){
     if(!['accepted','fee_paid'].includes(offer.status)||offer.feeStatus!=='paid')throw conflict('Confirm enrollment after the applicant accepts and Finance marks the admission fee paid.');
     const documents=await selectOne(`SELECT COUNT(*) AS total FROM admission_application_documents d JOIN admission_document_types t ON t.id=d.document_type_id WHERE d.application_id=:applicationId AND t.is_mandatory=1 AND d.status<>'verified'`,{applicationId:offer.applicationId},['total']);

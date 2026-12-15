@@ -1,6 +1,6 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
-import { insertRow, select, selectOne } from '../../shared/db/query.js';
+import { insertRow, select, selectOne, toApi } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/index.js';
 
@@ -35,7 +35,11 @@ async function activeWindow(termId, type, profile, transaction) {
 }
 
 export async function listWindows({ termId } = {}) {
-  return select(`SELECT w.id,w.term_id,w.window_type,w.opens_at,w.closes_at,w.applies_to,w.status,t.code AS term_code
+  // `status` is the stored state; `current_status` is what the window is right now, so a window
+  // whose dates have arrived no longer reads "scheduled".
+  return select(`SELECT w.id,w.term_id,w.window_type,w.opens_at,w.closes_at,w.applies_to,w.status,t.code AS term_code,
+      CASE WHEN w.status = 'closed' OR NOW() > w.closes_at THEN 'closed'
+           WHEN NOW() < w.opens_at THEN 'scheduled' ELSE 'open' END AS current_status
     FROM registration_windows w JOIN terms t ON t.id=w.term_id ${termId ? 'WHERE w.term_id=:termId' : ''}
     ORDER BY w.opens_at DESC`, { termId });
 }
@@ -91,7 +95,8 @@ export async function registerSections(userId, termId, sectionIds) {
     for (const sectionId of [...new Set(sectionIds)]) {
       const sections = await sequelize.query(`SELECT s.id,s.max_seats,s.enrolled_count,s.batch_section_id,o.term_id,o.offered_for_batch_id,o.status AS offering_status,s.status
         FROM class_sections s JOIN course_offerings o ON o.id=s.course_offering_id WHERE s.id=:sectionId FOR UPDATE`, { replacements: { sectionId }, type: QueryTypes.SELECT, transaction });
-      const section = sections[0];
+      // Raw queries return snake_case columns; map before reading camelCase fields.
+      const section = sections[0] ? toApi(sections[0]) : null;
       if (!section || Number(section.termId) !== Number(termId) || section.offeringStatus !== 'open' || section.status !== 'active' || (section.offeredForBatchId && Number(section.offeredForBatchId) !== Number(profile.batchId)) || (section.batchSectionId && Number(section.batchSectionId) !== Number(profile.batchSectionId))) throw invalid('sectionIds', 'One or more sections are not available to this student for the selected term.');
       const [exists] = await sequelize.query('SELECT id,status FROM student_enrollments WHERE student_id=:studentId AND class_section_id=:sectionId FOR UPDATE', { replacements: { studentId: profile.id, sectionId }, type: QueryTypes.SELECT, transaction });
       if (exists?.status === 'registered') continue;
@@ -156,8 +161,10 @@ export async function reviewAddDrop(id, decision, note, actor) {
       await sequelize.query('UPDATE class_sections SET enrolled_count=GREATEST(0,enrolled_count-1) WHERE id=:dropId', { replacements: { dropId }, type: QueryTypes.BULKUPDATE, transaction });
     }
     if (addId) {
-      const [target] = await sequelize.query(`SELECT s.id,s.status,o.status AS offering_status,o.term_id,s.batch_section_id,o.offered_for_batch_id,st.batch_id,st.batch_section_id AS student_batch_section_id
+      const [targetRow] = await sequelize.query(`SELECT s.id,s.status,o.status AS offering_status,o.term_id,s.batch_section_id,o.offered_for_batch_id,st.batch_id,st.batch_section_id AS student_batch_section_id
         FROM class_sections s JOIN course_offerings o ON o.id=s.course_offering_id JOIN students st ON st.id=:studentId WHERE s.id=:addId`, { replacements: { studentId: request.studentId, addId }, type: QueryTypes.SELECT, transaction });
+      // Raw queries return snake_case columns; map before reading camelCase fields.
+      const target = targetRow ? toApi(targetRow) : null;
       if (!target || Number(target.termId) !== Number(request.termId) || target.status !== 'active' || target.offeringStatus !== 'open' || (target.offeredForBatchId && Number(target.offeredForBatchId) !== Number(target.batchId)) || (target.batchSectionId && Number(target.batchSectionId) !== Number(target.studentBatchSectionId))) throw fail(409, 'VALIDATION_FAILED', 'The target section is no longer available to this student.');
       const seat = await sequelize.query('UPDATE class_sections SET enrolled_count=enrolled_count+1 WHERE id=:addId AND enrolled_count<max_seats', { replacements: { addId }, type: QueryTypes.BULKUPDATE, transaction });
       if (!seat) throw fail(409, 'CAPACITY_EXCEEDED', 'The target class section has no seats left.');

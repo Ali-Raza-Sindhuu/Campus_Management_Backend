@@ -1,6 +1,7 @@
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
-import { json, select, selectOne } from '../../shared/db/query.js';
+import { insertRow, json, select, selectOne } from '../../shared/db/query.js';
+import { hashPassword, newToken, publicId } from '../identity/crypto.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/index.js';
 
@@ -12,6 +13,7 @@ export async function listApplications({ search, filters, orderBy, limit, offset
   if(search) clauses.push('(a.application_no LIKE :search OR JSON_UNQUOTE(JSON_EXTRACT(a.personal,\'$.fullName\')) LIKE :search OR JSON_UNQUOTE(JSON_EXTRACT(a.personal,\'$.name\')) LIKE :search)');
   if(filters.cycleId) clauses.push('a.cycle_id=:cycleId');
   if(filters.status) clauses.push('a.status=:status');
+  if(filters.channel) clauses.push('a.channel=:channel');
   if(filters.program) clauses.push('first_program.code=:program');
   if(filters.quotaId) clauses.push('first_pref.quota_type_id=:quotaId');
   if(filters.feeStatus) clauses.push('a.fee_status=:feeStatus');
@@ -22,7 +24,7 @@ export async function listApplications({ search, filters, orderBy, limit, offset
   const base=`FROM admission_applications a JOIN admission_cycles c ON c.id=a.cycle_id
     LEFT JOIN admission_application_preferences first_pref ON first_pref.application_id=a.id AND first_pref.preference_order=1
     LEFT JOIN admission_cycle_programs first_cp ON first_cp.id=first_pref.cycle_program_id LEFT JOIN programs first_program ON first_program.id=first_cp.program_id`;
-  const rows=await select(`SELECT a.id,a.public_id,a.application_no,a.cycle_id,a.status,a.fee_status,a.is_international,a.submitted_at,a.version,c.code AS cycle_code,
+  const rows=await select(`SELECT a.id,a.public_id,a.application_no,a.cycle_id,a.channel,a.status,a.fee_status,a.is_international,a.submitted_at,a.version,c.code AS cycle_code,
       COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.fullName')),JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.name')),'Applicant') AS applicant_name,
       JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.cnic')) AS cnic,
       first_program.code AS first_program_code,first_program.name AS first_program_name,first_pref.quota_type_id,qt.name AS quota_name,
@@ -34,7 +36,7 @@ export async function listApplications({ search, filters, orderBy, limit, offset
 }
 
 export async function getApplication(id) {
-  const application=await selectOne(`SELECT a.id,a.public_id,a.application_no,a.applicant_account_id,a.cycle_id,a.personal,a.guardian,a.is_international,a.fee_status,a.fee_reference,a.status,a.submitted_at,a.decision_at,a.version,c.code AS cycle_code,c.name AS cycle_name,c.status AS cycle_status,c.closes_at
+  const application=await selectOne(`SELECT a.id,a.public_id,a.application_no,a.applicant_account_id,a.cycle_id,a.channel,(SELECT full_name FROM users WHERE id=a.recorded_by) AS recorded_by_name,a.personal,a.guardian,a.is_international,a.fee_status,a.fee_reference,a.status,a.submitted_at,a.decision_at,a.version,c.code AS cycle_code,c.name AS cycle_name,c.status AS cycle_status,c.closes_at
     FROM admission_applications a JOIN admission_cycles c ON c.id=a.cycle_id WHERE a.id=:id`,{id},['isInternational']);
   if(!application) throw notFound('Application not found');
   application.personal=json(application.personal,{});application.guardian=json(application.guardian,{});
@@ -82,4 +84,96 @@ export async function verifyApplicationDocument(applicationId,documentId,{status
   if(!affected) throw new AppError(409,'VERSION_CONFLICT','This document changed elsewhere. Reload and try again.');
   await audit({userId:actor.userId,action:`document_${status}`,entityType:'admission_application_document',entityId:documentId,before:{status:document.status},after:{status,remarks,isPublicRemark},context:actor.context});
   return getApplication(applicationId);
+}
+
+/* ---------- Intake (A-304/A-305, P-04 /apply) — one service for ONLINE and WALK-IN applications ---------- */
+
+/** Next application number for a cycle: APP-<cycle code>-00001. Runs inside the creating transaction. */
+async function nextApplicationNo(cycleId, cycleCode, transaction) {
+  const [{ total }] = await sequelize.query('SELECT COUNT(*) AS total FROM admission_applications WHERE cycle_id=:cycleId FOR UPDATE', { replacements: { cycleId }, type: QueryTypes.SELECT, transaction });
+  return `APP-${cycleCode}-${String(Number(total) + 1).padStart(5, '0')}`;
+}
+
+/** What the application form needs: the open cycle, its open programmes (with ids), quota types and required documents. */
+export async function applyOptions() {
+  const cycle = await selectOne(`SELECT id, code, name, opens_at, closes_at, test_date, merit_list_date, application_fee FROM admission_cycles
+    WHERE status='open' AND NOW() BETWEEN opens_at AND closes_at ORDER BY closes_at LIMIT 1`, {}, ['applicationFee']);
+  if (!cycle) return { cycle: null, programs: [], quotas: [], documents: [] };
+  const programs = await select(`SELECT acp.id AS cycle_program_id, p.code, p.name, dl.name AS level_name, d.name AS department_name, acp.total_seats, acp.requires_test, acp.requires_interview
+    FROM admission_cycle_programs acp JOIN programs p ON p.id=acp.program_id JOIN degree_levels dl ON dl.id=p.degree_level_id JOIN departments d ON d.id=p.department_id
+    WHERE acp.cycle_id=:cycleId AND acp.status='open' ORDER BY dl.sort_order, p.name`, { cycleId: cycle.id }, ['totalSeats']);
+  const quotas = await select("SELECT id, code, name FROM quota_types WHERE status='active' ORDER BY id");
+  const documents = await select("SELECT id, code, name, is_mandatory FROM admission_document_types WHERE status='active' ORDER BY is_mandatory DESC, name", {}, ['isMandatory']);
+  return { cycle, programs, quotas, documents };
+}
+
+/**
+ * Creates a SUBMITTED application in one transaction: applicant account, personal/guardian data, ranked preferences,
+ * qualifications (percent computed), one pending row per active document type and the first public timeline event.
+ * `channel` is 'online' (the applicant, with their own password) or 'walk_in' (staff at the admissions office).
+ */
+export async function createApplication(input, { channel, actor = null, password = null }) {
+  const cycle = await selectOne('SELECT id, code, status FROM admission_cycles WHERE id=:id', { id: input.cycleId });
+  if (!cycle) throw notFound('Admission cycle not found');
+  if (cycle.status !== 'open') throw invalidState('Applications can only be submitted while the admission cycle is open.');
+  const open = new Set((await select("SELECT id FROM admission_cycle_programs WHERE cycle_id=:cycleId AND status='open'", { cycleId: cycle.id })).map((row) => row.id));
+  if (input.preferences.some((preference) => !open.has(preference.cycleProgramId))) throw invalidState('Every preference must be an open programme of this cycle.');
+  if (new Set(input.preferences.map((preference) => preference.cycleProgramId)).size !== input.preferences.length) throw new AppError(422, 'VALIDATION_FAILED', 'Choose each programme only once.', [{ path: 'preferences', message: 'Choose each programme only once' }]);
+  const duplicate = await selectOne("SELECT application_no FROM admission_applications WHERE cycle_id=:cycleId AND JSON_UNQUOTE(JSON_EXTRACT(personal,'$.cnic'))=:cnic", { cycleId: cycle.id, cnic: input.personal.cnic });
+  if (duplicate) throw new AppError(409, 'DUPLICATE_APPLICATION', `An application (${duplicate.applicationNo}) already exists for this CNIC in this admission cycle.`);
+
+  const email = input.personal.email.toLowerCase();
+  const id = await sequelize.transaction(async (transaction) => {
+    const [existing] = await sequelize.query('SELECT id FROM applicant_accounts WHERE email=:email', { replacements: { email }, type: QueryTypes.SELECT, transaction });
+    if (existing && channel === 'online') throw new AppError(409, 'EMAIL_IN_USE', 'This email is already registered with an application. Use another email or contact the admissions office.', [{ path: 'personal.email', message: 'Email already registered' }]);
+    const accountId = existing?.id ?? await insertRow('applicant_accounts', {
+      publicId: publicId(), email, phone: input.personal.phone, passwordHash: await hashPassword(password ?? newToken()),
+      emailVerifiedAt: null, fullName: input.personal.fullName, status: 'active',
+    }, transaction);
+    const applicationId = await insertRow('admission_applications', {
+      publicId: publicId(), applicationNo: await nextApplicationNo(cycle.id, cycle.code, transaction), applicantAccountId: accountId,
+      cycleId: cycle.id, channel, recordedBy: channel === 'walk_in' ? actor.userId : null, personal: input.personal, guardian: input.guardian,
+      isInternational: input.isInternational ? 1 : 0, feeStatus: input.feeStatus ?? 'unpaid', feeReference: input.feeReference || null,
+      status: 'submitted', submittedAt: new Date(),
+    }, transaction);
+    for (const [index, preference] of input.preferences.entries()) {
+      await insertRow('admission_application_preferences', { applicationId, cycleProgramId: preference.cycleProgramId, preferenceOrder: index + 1, quotaTypeId: preference.quotaTypeId }, transaction);
+    }
+    for (const qualification of input.qualifications) {
+      await insertRow('admission_application_qualifications', {
+        applicationId, level: qualification.level, boardUniversity: qualification.boardUniversity, institution: qualification.institution,
+        passingYear: qualification.passingYear, rollNo: qualification.rollNo || null, totalMarks: qualification.totalMarks,
+        obtainedMarks: qualification.obtainedMarks, percent: Math.round((qualification.obtainedMarks / qualification.totalMarks) * 10000) / 100,
+      }, transaction);
+    }
+    const documentTypes = await sequelize.query("SELECT id FROM admission_document_types WHERE status='active'", { type: QueryTypes.SELECT, transaction });
+    for (const type of documentTypes) await insertRow('admission_application_documents', { applicationId, documentTypeId: type.id, status: 'pending' }, transaction);
+    const note = channel === 'walk_in'
+      ? `Application entered at the admissions office${input.feeStatus === 'paid' ? '; processing fee received at the counter' : ''}.${input.note ? ` ${input.note}` : ''}`
+      : 'Application submitted online.';
+    await insertRow('admission_application_events', {
+      applicationId, fromStatus: null, toStatus: 'submitted', actorUserId: actor?.userId ?? null, actorApplicantId: channel === 'online' ? accountId : null, isPublic: 1, note,
+    }, transaction);
+    return applicationId;
+  });
+  await audit({ userId: actor?.userId ?? null, realm: channel === 'online' ? 'applicant' : 'member', action: 'create', entityType: 'admission_application', entityId: id, after: { channel, cycleId: cycle.id }, context: actor?.context ?? {} });
+  return id;
+}
+
+export const createWalkInApplication = async (input, actor) => getApplication(await createApplication(input, { channel: 'walk_in', actor }));
+
+/** Public tracking (P-04): application no + CNIC → status and the PUBLIC timeline only (never reviewer names or internal notes). */
+export async function trackApplication({ applicationNo, cnic }) {
+  const application = await selectOne(`SELECT a.id, a.application_no, a.channel, a.status, a.fee_status, a.submitted_at, c.name AS cycle_name, c.test_date, c.merit_list_date
+    FROM admission_applications a JOIN admission_cycles c ON c.id=a.cycle_id
+    WHERE a.application_no=:applicationNo AND JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.cnic'))=:cnic`, { applicationNo, cnic });
+  if (!application) throw notFound('No application matches this application number and CNIC.');
+  const { id, ...rest } = application;
+  rest.preferences = await select(`SELECT ap.preference_order, p.code AS program_code, p.name AS program_name, qt.name AS quota_name FROM admission_application_preferences ap
+    JOIN admission_cycle_programs cp ON cp.id=ap.cycle_program_id JOIN programs p ON p.id=cp.program_id JOIN quota_types qt ON qt.id=ap.quota_type_id
+    WHERE ap.application_id=:id ORDER BY ap.preference_order`, { id });
+  rest.events = (await select('SELECT to_status, note, is_public, created_at FROM admission_application_events WHERE application_id=:id ORDER BY created_at, id', { id }, ['isPublic']))
+    .filter((event) => event.toStatus || event.isPublic)
+    .map(({ isPublic, note, ...event }) => ({ ...event, note: isPublic ? note : null }));
+  return rest;
 }

@@ -31,6 +31,13 @@ app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
 app.use(cors({ origin: config.frontendOrigins, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
 app.use(cookieParser());
+// CSRF defence in depth (docs/03 §7): cookie sessions are SameSite=Lax, and state-changing requests that carry
+// a browser Origin header must come from an allowed frontend origin.
+app.use((request, response, next) => {
+  const origin = request.get('origin');
+  if (['GET', 'HEAD', 'OPTIONS'].includes(request.method) || !origin || config.frontendOrigins.includes(origin)) return next();
+  response.status(403).json({ success: false, code: 'ORIGIN_NOT_ALLOWED', message: 'This request came from a site that is not allowed.', errors: [] });
+});
 app.use((request, _response, next) => {
   request.id = randomUUID();
   next();
@@ -76,6 +83,7 @@ adminApi.use(exams.adminRouter);
 adminApi.use(finance.adminRouter);
 adminApi.use(hr.adminRouter);
 adminApi.use(campus.adminRouter);
+adminApi.use(identity.securityRouter);
 app.use('/api/v1/admin', adminApi);
 
 app.use('/api/v1/student', students.studentRouter, finance.studentRouter, registration.studentRouter, exams.studentRouter);

@@ -10,26 +10,38 @@ const publicId=()=>randomUUID().replaceAll('-','').slice(0,26).toUpperCase();
 const registrationNo=(termCode,applicationId)=>`NBU-${String(termCode).replace(/[^A-Za-z0-9]/g,'').slice(-6).toUpperCase()}-${String(applicationId).padStart(6,'0')}`;
 
 /** Called by Admissions inside its enrollment transaction; safe to retry by handoff id. */
+/** `students.address` / `guardians.address` are JSON columns; an application may hold the address as plain text. */
+const addressJson=(value)=>{
+  if(value===null||value===undefined||value==='')return null;
+  if(typeof value==='object')return value;
+  return {current:String(value)};
+};
+
 export async function provisionEnrollment(handoffId,transaction) {
-  const [handoffRow]=await sequelize.query(`SELECT h.*,a.email AS applicant_email,a.phone AS applicant_phone,a.password_hash AS applicant_password,c.code AS term_code
+  // QueryTypes.SELECT resolves to the rows array itself — never destructure it as [rows, meta].
+  const handoffRows=await sequelize.query(`SELECT h.*,a.email AS applicant_email,a.phone AS applicant_phone,a.password_hash AS applicant_password,c.code AS term_code
     FROM admission_enrollment_handoffs h JOIN applicant_accounts a ON a.id=h.applicant_account_id JOIN terms c ON c.id=h.admission_term_id WHERE h.id=:handoffId`,{replacements:{handoffId},type:QueryTypes.SELECT,transaction});
-  const handoff=handoffRow?.[0]?toApi(handoffRow[0]):null;
+  const handoff=handoffRows[0]?toApi(handoffRows[0]):null;
   if(!handoff)throw notFound('Enrollment handoff not found');
   if(handoff.provisionedStudentId)return Number(handoff.provisionedStudentId);
-  const [existsRows]=await sequelize.query('SELECT id FROM students WHERE application_id=:applicationId',{replacements:{applicationId:handoff.applicationId},type:QueryTypes.SELECT,transaction});
-  const exists=existsRows??null;
+  const existsRows=await sequelize.query('SELECT id FROM students WHERE application_id=:applicationId',{replacements:{applicationId:handoff.applicationId},type:QueryTypes.SELECT,transaction});
+  const exists=existsRows[0]??null;
   if(exists)return Number(exists.id);
   const regNo=registrationNo(handoff.termCode,handoff.applicationId);
-  const [conflictingUsers]=await sequelize.query('SELECT id FROM users WHERE email=:email OR username=:username',{replacements:{email:handoff.applicantEmail,username:regNo},type:QueryTypes.SELECT,transaction});
-  const conflictingUser=conflictingUsers??null;
+  // docs/01 §6.1: enrolment allocates batch *and* section. Fill the section with the most free seats.
+  const sectionRows=handoff.batchId?await sequelize.query(`SELECT bs.id,bs.capacity,(SELECT COUNT(*) FROM students st WHERE st.batch_section_id=bs.id) AS taken
+    FROM batch_sections bs WHERE bs.batch_id=:batchId ORDER BY (bs.capacity-(SELECT COUNT(*) FROM students st WHERE st.batch_section_id=bs.id)) DESC,bs.code ASC LIMIT 1`,{replacements:{batchId:handoff.batchId},type:QueryTypes.SELECT,transaction}):[];
+  const section=sectionRows[0]&&Number(sectionRows[0].capacity)>Number(sectionRows[0].taken)?sectionRows[0]:null;
+  const conflictingUsers=await sequelize.query('SELECT id FROM users WHERE email=:email OR username=:username',{replacements:{email:handoff.applicantEmail,username:regNo},type:QueryTypes.SELECT,transaction});
+  const conflictingUser=conflictingUsers[0]??null;
   if(conflictingUser)throw fail(409,'IDENTITY_CONFLICT','The applicant email or registration number already belongs to another member account.');
   const account=await sequelize.query(`INSERT INTO users (public_id,username,email,personal_email,phone,full_name,password_hash,must_change_password,status)
     VALUES (:publicId,:username,:email,:personalEmail,:phone,:fullName,:passwordHash,0,'active')`,{replacements:{publicId:publicId(),username:regNo,email:handoff.applicantEmail,personalEmail:handoff.applicantEmail,phone:handoff.applicantPhone,fullName:handoff.fullName,passwordHash:handoff.applicantPassword},type:QueryTypes.INSERT,transaction});
   const userId=account[0];
   const snapshot=json(handoff.personalSnapshot,{});
-  const studentId=await insertRow('students',{publicId:publicId(),userId,registrationNo:regNo,rollNo:regNo,applicationId:handoff.applicationId,programId:handoff.programId,batchId:handoff.batchId,admissionTermId:handoff.admissionTermId,fullName:handoff.fullName,fatherName:handoff.fatherName,dob:snapshot.dateOfBirth??snapshot.dob??null,gender:snapshot.gender??null,nationality:snapshot.nationality??'Pakistani',domicile:snapshot.domicile??null,phone:handoff.applicantPhone,personalEmail:handoff.applicantEmail,address:snapshot.address??null,status:'active'},transaction);
+  const studentId=await insertRow('students',{publicId:publicId(),userId,registrationNo:regNo,rollNo:regNo,applicationId:handoff.applicationId,programId:handoff.programId,batchId:handoff.batchId,batchSectionId:section?.id??null,admissionTermId:handoff.admissionTermId,fullName:handoff.fullName,fatherName:handoff.fatherName,dob:snapshot.dateOfBirth??snapshot.dob??null,gender:snapshot.gender??null,nationality:snapshot.nationality??'Pakistani',domicile:snapshot.domicile??null,phone:handoff.applicantPhone,personalEmail:handoff.applicantEmail,address:addressJson(snapshot.address),status:'active'},transaction);
   const guardian=snapshot.guardian??{};const guardianName=guardian.fullName??guardian.name??handoff.fatherName;
-  if(guardianName){const guardianId=await insertRow('guardians',{publicId:publicId(),fullName:guardianName,relation:guardian.relation??'parent',phone:guardian.phone??null,email:guardian.email??null,occupation:guardian.occupation??null,address:guardian.address??null},transaction);await sequelize.query('INSERT INTO student_guardians (student_id,guardian_id,is_primary,is_emergency_contact) VALUES (:studentId,:guardianId,1,1)',{replacements:{studentId,guardianId},type:QueryTypes.INSERT,transaction});}
+  if(guardianName){const guardianId=await insertRow('guardians',{publicId:publicId(),fullName:guardianName,relation:guardian.relation??'parent',phone:guardian.phone??null,email:guardian.email??null,occupation:guardian.occupation??null,address:addressJson(guardian.address??snapshot.address)},transaction);await sequelize.query('INSERT INTO student_guardians (student_id,guardian_id,is_primary,is_emergency_contact) VALUES (:studentId,:guardianId,1,1)',{replacements:{studentId,guardianId},type:QueryTypes.INSERT,transaction});}
   await insertRow('student_status_history',{studentId,fromStatus:null,toStatus:'active',reason:'Enrolled through Admissions',effectiveOn:new Date().toISOString().slice(0,10)},transaction);
   await sequelize.query("UPDATE admission_enrollment_handoffs SET status='provisioned',provisioned_student_id=:studentId WHERE id=:handoffId",{replacements:{studentId,handoffId},type:QueryTypes.BULKUPDATE,transaction});
   return Number(studentId);

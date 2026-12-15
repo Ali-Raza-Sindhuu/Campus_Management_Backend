@@ -25,11 +25,48 @@ const leadSchema = z.object({
 
 });
 
+/** One application form for both channels — docs/12 P-04 and docs/13 A-305. */
+const applicationBody = z.object({
+  cycleId: z.coerce.number().int().positive(),
+  personal: z.object({
+    fullName: z.string().trim().min(3).max(150), cnic: z.string().trim().regex(/^\d{5}-\d{7}-\d$/, 'Use the format 00000-0000000-0'),
+    dateOfBirth: z.iso.date(), gender: z.enum(['male','female','other']), email: z.email().max(190), phone: z.string().trim().min(10).max(40),
+    address: z.string().trim().min(5).max(300), city: z.string().trim().min(2).max(80),
+  }),
+  guardian: z.object({ name: z.string().trim().min(3).max(150), relation: z.string().trim().min(2).max(40), phone: z.string().trim().min(10).max(40), occupation: z.string().trim().max(80).optional().default('') }),
+  isInternational: z.boolean().optional().default(false),
+  preferences: z.array(z.object({ cycleProgramId: z.coerce.number().int().positive(), quotaTypeId: z.coerce.number().int().positive() })).min(1).max(3),
+  qualifications: z.array(z.object({
+    level: z.string().trim().min(2).max(30), boardUniversity: z.string().trim().min(2).max(150), institution: z.string().trim().min(2).max(190),
+    passingYear: z.coerce.number().int().min(1980).max(2100), rollNo: z.string().trim().max(50).optional().default(''),
+    totalMarks: z.coerce.number().positive(), obtainedMarks: z.coerce.number().nonnegative(),
+  }).refine((row) => row.obtainedMarks <= row.totalMarks, { message: 'Obtained marks cannot exceed total marks', path: ['obtainedMarks'] })).min(1).max(4),
+  feeStatus: z.enum(['paid','unpaid']).default('unpaid'), feeReference: z.string().trim().max(80).optional().default(''),
+  note: z.string().trim().max(500).optional().default(''),
+});
+const onlineApplicationBody = applicationBody.omit({ feeStatus: true, feeReference: true, note: true }).extend({
+  password: z.string().min(10, 'Use at least 10 characters').max(200)
+    .regex(/[A-Z]/, 'Add an upper-case letter').regex(/[a-z]/, 'Add a lower-case letter').regex(/[0-9]/, 'Add a digit'),
+  consent: z.literal(true, { error: 'Please confirm the declaration' }),
+});
+const trackQuery = z.object({
+  applicationNo: z.string().trim().min(5).max(30).transform((value) => value.toUpperCase()),
+  cnic: z.string().trim().regex(/^\d{5}-\d{7}-\d$/, 'Use the format 00000-0000000-0'),
+});
+
 export const publicRouter = Router();
 
 publicRouter.get('/admissions/open-cycles', handle(async (_request, response) => ok(response, await listOpenCycles())));
 publicRouter.get('/admissions/eligibility', handle(async (_request, response) => ok(response, await getEligibilityOverview())));
 
+publicRouter.get('/admissions/apply-options', handle(async (_request, response) => ok(response, await applications.applyOptions())));
+publicRouter.post('/admissions/applications', publicFormLimiter, honeypot, handle(async (request, response) => {
+  const { password, consent: _consent, ...input } = onlineApplicationBody.parse(request.body);
+  const id = await applications.createApplication(input, { channel: 'online', password, actor: { userId: null, context: auditContext(request) } });
+  const { applicationNo } = await selectOne('SELECT application_no FROM admission_applications WHERE id=:id', { id });
+  created(response, { applicationNo }, 'Your application has been submitted.');
+}));
+publicRouter.get('/admissions/applications/track', publicFormLimiter, handle(async (request, response) => ok(response, await applications.trackApplication(trackQuery.parse(request.query)))));
 publicRouter.post('/admissions/leads', publicFormLimiter, honeypot, handle(async (request, response) => {
   const lead = leadSchema.parse(request.body);
   const program = lead.programCode ? await selectOne('SELECT id FROM programs WHERE code = :code', { code: lead.programCode }) : null;
@@ -63,8 +100,8 @@ const cycleProgramsBody = z.object({ programs: z.array(z.object({
 
 adminRouter.get('/admissions/lookups', requirePermission('admissions.cycles.view'), handle(async (_request, response) => ok(response, await admin.admissionsLookups())));
 adminRouter.get('/admissions/dashboard', requirePermission('admissions.cycles.view'), handle(async (request, response) => {
-  const query = z.object({ cycleId: idParam.optional() }).parse(request.query);
-  ok(response, await admin.admissionsDashboard(query.cycleId));
+  const query = z.object({ cycleId: idParam.optional(), period: z.enum(['days', 'weeks', 'months']).optional() }).parse(request.query);
+  ok(response, await admin.admissionsDashboard(query.cycleId, query.period ?? 'days'));
 }));
 adminRouter.get('/admissions/cycles', requirePermission('admissions.cycles.view'), handle(async (request, response) => {
   const query = parseListQuery(request.query, { sorts: { code: 'c.code', name: 'c.name', opens: 'c.opens_at', closes: 'c.closes_at', status: 'c.status' }, defaultSort: 'opens', filters: { status: cycleStatus } });
@@ -123,7 +160,7 @@ const applicationStatus = z.enum(['draft','submitted','under_scrutiny','correcti
 const applicationListQuery = (request) => parseListQuery(request.query, { sorts: { application: 'a.application_no', applicant: 'applicant_name', submitted: 'a.submitted_at', status: 'a.status', program: 'first_program.name' }, defaultSort: '-submitted', filters: {
   cycleId: idParam, status: applicationStatus, program: z.string().trim().max(20), quotaId: idParam,
   feeStatus: z.enum(['unpaid','pending','paid','waived']), international: z.enum(['true','false']).transform((value) => value === 'true'),
-  from: z.iso.date(), to: z.iso.date(),
+  from: z.iso.date(), to: z.iso.date(), channel: z.enum(['online','walk_in']),
 } });
 adminRouter.get('/admissions/applications', requirePermission('admissions.applications.view'), handle(async (request, response) => {
   const query=applicationListQuery(request);
@@ -133,6 +170,9 @@ adminRouter.get('/admissions/scrutiny', requirePermission('admissions.scrutiny.v
   const query=applicationListQuery(request);
   query.filters.status='under_scrutiny';
   paginated(response,await applications.listApplications(query),query);
+}));
+adminRouter.post('/admissions/applications/walk-in', requirePermission('admissions.applications.create'), handle(async (request, response) => {
+  created(response, await applications.createWalkInApplication(applicationBody.parse(request.body), actorOf(request)), 'Walk-in application recorded');
 }));
 adminRouter.get('/admissions/applications/:id', requirePermission('admissions.applications.view'), handle(async (request, response) => ok(response,await applications.getApplication(idParam.parse(request.params.id)))));
 for(const [action,permission] of [['start-scrutiny','admissions.scrutiny.update'],['request-correction','admissions.applications.update'],['mark-eligible','admissions.applications.approve'],['mark-ineligible','admissions.applications.approve']]) adminRouter.post(`/admissions/applications/:id/${action}`,requirePermission(permission),handle(async(request,response)=>{
@@ -185,9 +225,12 @@ adminRouter.post('/admissions/offers/issue',requirePermission('admissions.offers
   const body=z.object({meritRunId:idParam,expiresAt:z.iso.datetime()}).parse(request.body);created(response,await decisions.issueOffers(body,actorOf(request)),'Offers issued');
 }));
 adminRouter.get('/admissions/cycle-programs/:id/seat-ledger',requirePermission('admissions.offers.view'),handle(async(request,response)=>ok(response,await decisions.seatLedger(idParam.parse(request.params.id)))));
-for(const action of ['revoke','extend','confirm-enrollment'])adminRouter.post(`/admissions/offers/:id/${action}`,requirePermission(action==='confirm-enrollment'?'admissions.offers.update':'admissions.offers.update'),handle(async(request,response)=>{
+// 'accept'/'decline' record a response taken at the admissions counter (walk-in applicants, docs/03 §5.3);
+// online applicants do the same from the applicant portal.
+const OFFER_MESSAGES={'confirm-enrollment':'Enrollment confirmed',accept:'Acceptance recorded',decline:'Decline recorded',revoke:'Offer revoked',extend:'Offer extended'};
+for(const action of ['revoke','extend','confirm-enrollment','accept','decline'])adminRouter.post(`/admissions/offers/:id/${action}`,requirePermission('admissions.offers.update'),handle(async(request,response)=>{
   const body=action==='extend'?z.object({expiresAt:z.iso.datetime(),reason:z.string().trim().max(500).optional()}):z.object({reason:z.string().trim().max(500).optional()});
-  ok(response,await decisions.updateOffer(idParam.parse(request.params.id),action,body.parse(request.body),actorOf(request)),action==='confirm-enrollment'?'Enrollment confirmed':`Offer ${action}d`);
+  ok(response,await decisions.updateOffer(idParam.parse(request.params.id),action,body.parse(request.body),actorOf(request)),OFFER_MESSAGES[action]);
 }));
 
 adminRouter.get('/admissions/grievances',requirePermission('admissions.grievances.view'),handle(async(request,response)=>{

@@ -7,7 +7,9 @@ import { audit } from '../identity/index.js';
 const fail=(status,code,message,errors=[])=>new AppError(status,code,message,errors);
 const invalid=(path,message)=>fail(422,'VALIDATION_FAILED','Please correct the highlighted fields',[{path,message}]);
 const percent=(value)=>Math.round(Number(value)*100)/100;
-const karachiDateTime=(value)=>new Intl.DateTimeFormat('sv-SE',{timeZone:'Asia/Karachi',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',second:'2-digit',hourCycle:'h23'}).format(new Date(value));
+// docs/02: DATETIME columns hold UTC. Store the instant, never a local wall-clock reading,
+// otherwise the saved time shifts by the Karachi offset when it is read back.
+const utcDateTime=(value)=>new Date(value).toISOString().slice(0,19).replace('T',' ');
 const addMinutes=(localDateTime,minutes)=>{const wall=new Date(`${String(localDateTime).replace(' ','T')}Z`);wall.setUTCMinutes(wall.getUTCMinutes()+Number(minutes));return wall.toISOString().slice(0,19).replace('T',' ');};
 const wallDay=(localDateTime)=>{const day=new Date(`${String(localDateTime).slice(0,10)}T00:00:00Z`).getUTCDay();return day||7;};
 
@@ -131,12 +133,13 @@ export async function studentTranscript(userId){
 }
 
 export async function listSectionResults(termId){
- return select(`SELECT sr.id AS section_result_id,sr.class_section_id,sr.status,sr.submitted_by,sr.return_note,sr.version,s.code AS section_code,c.code AS course_code,c.title AS course_title,
+ // s.id, not sr.class_section_id: the section_results row does not exist until grades are started.
+ return select(`SELECT sr.id AS section_result_id,s.id AS class_section_id,sr.status,sr.submitted_by,sr.return_note,sr.version,s.code AS section_code,c.code AS course_code,c.title AS course_title,
    o.term_id,COUNT(DISTINCT e.id) AS enrollment_count,COUNT(DISTINCT r.id) AS published_count
    FROM class_sections s JOIN course_offerings o ON o.id=s.course_offering_id JOIN courses c ON c.id=o.course_id
    LEFT JOIN section_results sr ON sr.class_section_id=s.id LEFT JOIN student_enrollments e ON e.class_section_id=s.id AND e.status IN ('registered','completed')
    LEFT JOIN student_course_results r ON r.student_enrollment_id=e.id WHERE o.term_id=:termId
-   GROUP BY sr.id,sr.class_section_id,sr.status,sr.submitted_by,sr.return_note,sr.version,s.code,c.code,c.title,o.term_id ORDER BY c.code,s.code`,{termId});
+   GROUP BY sr.id,s.id,sr.status,sr.submitted_by,sr.return_note,sr.version,s.code,c.code,c.title,o.term_id ORDER BY c.code,s.code`,{termId});
 }
 
 export async function submitSectionResults(sectionId,actor){
@@ -165,18 +168,23 @@ async function computeSectionResults(sectionId,transaction){
  for(const enrollment of roster){
   let total=0;
   for(const component of components){const [mark]=await sequelize.query('SELECT obtained_marks,is_absent FROM assessment_marks WHERE component_id=:componentId AND student_enrollment_id=:enrollmentId',{replacements:{componentId:component.id,enrollmentId:enrollment.id},type:QueryTypes.SELECT,transaction});if(!mark)throw invalid('marks','A component mark is missing.');total+=mark.is_absent?0:(Number(mark.obtained_marks)/Number(component.total_marks))*Number(component.weight_percent);}
-  total=percent(total);const band=bands.find(item=>total>=Number(item.min_percent)&&total<=Number(item.max_percent));if(!band)throw fail(409,'VALIDATION_FAILED',`No grading band covers ${total}%.`);
+  total=percent(total);// Bands come back highest floor first, so the first band at or below the aggregate is the right
+  // one. Matching the floor alone keeps fractional aggregates (79.5%) from falling between bands.
+  const band=bands.find(item=>total>=Number(item.min_percent));if(!band)throw fail(409,'VALIDATION_FAILED',`No grading band covers ${total}%.`);
   const quality=percent(Number(band.grade_point)*Number(section.credit_hours));
   await sequelize.query(`INSERT INTO student_course_results (student_enrollment_id,total_percent,letter_grade,grade_point,quality_points,credit_hours,is_passed,result_status)
-    VALUES (:enrollmentId,:total,:letter,:gradePoint,:quality,:creditHours,:passed,'published') ON DUPLICATE KEY UPDATE total_percent=VALUES(total_percent),letter_grade=VALUES(letter_grade),grade_point=VALUES(grade_point),quality_points=VALUES(quality_points),credit_hours=VALUES(credit_hours),is_passed=VALUES(is_passed),result_status='published'`,{replacements:{enrollmentId:enrollment.id,total,letter:band.letter,gradePoint:band.gradePoint,quality,creditHours:section.credit_hours,passed:Number(band.is_passing)},type:QueryTypes.INSERT,transaction});
+    VALUES (:enrollmentId,:total,:letter,:gradePoint,:quality,:creditHours,:passed,'published') ON DUPLICATE KEY UPDATE total_percent=VALUES(total_percent),letter_grade=VALUES(letter_grade),grade_point=VALUES(grade_point),quality_points=VALUES(quality_points),credit_hours=VALUES(credit_hours),is_passed=VALUES(is_passed),result_status='published'`,{replacements:{enrollmentId:enrollment.id,total,letter:band.letter,gradePoint:band.grade_point,quality,creditHours:section.credit_hours,passed:Number(band.is_passing)},type:QueryTypes.INSERT,transaction});
   await sequelize.query("UPDATE student_enrollments SET status='completed' WHERE id=:id AND status='registered'",{replacements:{id:enrollment.id},type:QueryTypes.BULKUPDATE,transaction});
  }
  const studentIds=[...new Set(roster.map(item=>String(item.student_id)))];
  for(const studentId of studentIds){
   const byTerm=await sequelize.query(`SELECT COALESCE(SUM(r.credit_hours),0) attempted,COALESCE(SUM(IF(r.is_passed=1,r.credit_hours,0)),0) earned,
-    COALESCE(SUM(r.quality_points),0) quality FROM student_course_results r JOIN student_enrollments e ON e.id=r.student_enrollment_id WHERE e.student_id=:studentId AND e.term_id=:termId`,{replacements:{studentId,termId:section.term_id},type:QueryTypes.SELECT});
-  const all=await sequelize.query(`SELECT COALESCE(SUM(r.credit_hours),0) attempted,COALESCE(SUM(IF(r.is_passed=1,r.credit_hours,0)),0) earned,COALESCE(SUM(r.quality_points),0) quality FROM student_course_results r JOIN student_enrollments e ON e.id=r.student_enrollment_id WHERE e.student_id=:studentId`,{replacements:{studentId},type:QueryTypes.SELECT});
-  const current=byTerm[0],cumulative=all[0],sgpa=current.attempted?percent(current.quality/current.attempted):0,cgpa=cumulative.attempted?percent(cumulative.quality/cumulative.attempted):0;
+    COALESCE(SUM(r.quality_points),0) quality FROM student_course_results r JOIN student_enrollments e ON e.id=r.student_enrollment_id WHERE e.student_id=:studentId AND e.term_id=:termId`,{replacements:{studentId,termId:section.term_id},type:QueryTypes.SELECT,transaction});
+  const all=await sequelize.query(`SELECT COALESCE(SUM(r.credit_hours),0) attempted,COALESCE(SUM(IF(r.is_passed=1,r.credit_hours,0)),0) earned,COALESCE(SUM(r.quality_points),0) quality FROM student_course_results r JOIN student_enrollments e ON e.id=r.student_enrollment_id WHERE e.student_id=:studentId`,{replacements:{studentId},type:QueryTypes.SELECT,transaction});
+  // SUM() returns a decimal string, and '0.00' is truthy — coerce before testing and dividing.
+  const current=byTerm[0],cumulative=all[0];
+  const gpa=(row)=>{const attempted=Number(row.attempted);return attempted?percent(Number(row.quality)/attempted):0;};
+  const sgpa=gpa(current),cgpa=gpa(cumulative);
   await sequelize.query(`INSERT INTO term_results (student_id,term_id,attempted_credits,earned_credits,sgpa,cgpa) VALUES (:studentId,:termId,:attempted,:earned,:sgpa,:cgpa)
     ON DUPLICATE KEY UPDATE attempted_credits=VALUES(attempted_credits),earned_credits=VALUES(earned_credits),sgpa=VALUES(sgpa),cgpa=VALUES(cgpa)`,{replacements:{studentId,termId:section.term_id,attempted:current.attempted,earned:current.earned,sgpa,cgpa},type:QueryTypes.INSERT,transaction});
   await sequelize.query('UPDATE students SET cgpa=:cgpa,earned_credits=:earned,version=version+1 WHERE id=:studentId',{replacements:{cgpa,earned:cumulative.earned,studentId},type:QueryTypes.BULKUPDATE,transaction});
@@ -213,10 +221,10 @@ export async function createExamSession(input,actor){
  const starts=new Date(input.startsAt);const ends=new Date(starts.getTime()+input.durationMin*60000);
  const conflict=await selectOne(`SELECT other.id,other.exam_type FROM student_enrollments mine JOIN exam_sessions other ON other.class_section_id=mine.class_section_id AND other.term_id=mine.term_id AND other.status<>'cancelled'
    JOIN student_enrollments theirs ON theirs.class_section_id=:sectionId AND theirs.student_id=mine.student_id AND theirs.term_id=:termId
-   WHERE mine.term_id=:termId AND mine.status IN ('registered','completed') AND other.starts_at<:endsAt AND DATE_ADD(other.starts_at,INTERVAL other.duration_min MINUTE)>:startsAt LIMIT 1`,{sectionId:input.classSectionId,termId:input.termId,startsAt:starts.toISOString().slice(0,19).replace('T',' '),endsAt:ends.toISOString().slice(0,19).replace('T',' ')});
+   WHERE mine.term_id=:termId AND mine.status IN ('registered','completed') AND other.starts_at < :endsAt AND DATE_ADD(other.starts_at,INTERVAL other.duration_min MINUTE) > :startsAt LIMIT 1`,{sectionId:input.classSectionId,termId:input.termId,startsAt:starts.toISOString().slice(0,19).replace('T',' '),endsAt:ends.toISOString().slice(0,19).replace('T',' ')});
  if(conflict)throw fail(409,'SCHEDULE_CONFLICT','This exam conflicts with another exam for at least one student.');
- const startsAt=karachiDateTime(input.startsAt);const endsAt=addMinutes(startsAt,input.durationMin);
- const finalClash=await selectOne(`SELECT id FROM exam_sessions WHERE term_id=:termId AND status<>'cancelled' AND starts_at<:endsAt AND DATE_ADD(starts_at,INTERVAL duration_min MINUTE)>:startsAt AND class_section_id<>:sectionId LIMIT 1`,{termId:input.termId,startsAt,endsAt,sectionId:input.classSectionId});
+ const startsAt=utcDateTime(input.startsAt);const endsAt=addMinutes(startsAt,input.durationMin);
+ const finalClash=await selectOne(`SELECT id FROM exam_sessions WHERE term_id=:termId AND status<>'cancelled' AND starts_at < :endsAt AND DATE_ADD(starts_at,INTERVAL duration_min MINUTE) > :startsAt AND class_section_id <> :sectionId LIMIT 1`,{termId:input.termId,startsAt,endsAt,sectionId:input.classSectionId});
  if(finalClash){const shared=await selectOne(`SELECT 1 FROM student_enrollments a JOIN student_enrollments b ON b.student_id=a.student_id AND b.term_id=a.term_id JOIN exam_sessions x ON x.class_section_id=a.class_section_id AND x.term_id=a.term_id WHERE x.id=:examId AND b.class_section_id=:sectionId LIMIT 1`,{examId:finalClash.id,sectionId:input.classSectionId});if(shared)throw fail(409,'SCHEDULE_CONFLICT','This exam conflicts with another scheduled exam.');}
  const id=await insertRow('exam_sessions',{...input,startsAt,status:'scheduled'});
  await audit({userId:actor.userId,action:'create',entityType:'exam_session',entityId:id,after:input,context:actor.context});
@@ -236,10 +244,10 @@ export async function allocateExamRoom(sessionId,input,actor){
  const room=await selectOne('SELECT id,code,exam_capacity FROM rooms WHERE id=:id AND status=\'active\' AND deleted_at IS NULL',{id:input.roomId});if(!room)throw invalid('roomId','Choose an active exam room.');
  const roster=await selectOne("SELECT COUNT(*) AS total FROM student_enrollments WHERE class_section_id=:sectionId AND term_id=:termId AND status IN ('registered','completed')",{sectionId:session.classSectionId,termId:session.termId});
  const seats=Number(input.seatsAllocated??roster.total);if(seats>Number(room.examCapacity))throw invalid('seatsAllocated',`Room ${room.code} holds only ${room.examCapacity} exam seats.`);
- const startsAt=String(session.startsAt).replace('T',' ').slice(0,19);const endsAt=addMinutes(startsAt,session.durationMin);
- const bookingClash=await selectOne(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at<:endsAt AND ends_at>:startsAt LIMIT 1`,{roomId:room.id,startsAt,endsAt});
+ const startsAt=utcDateTime(session.startsAt);const endsAt=addMinutes(startsAt,session.durationMin);
+ const bookingClash=await selectOne(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at < :endsAt AND ends_at > :startsAt LIMIT 1`,{roomId:room.id,startsAt,endsAt});
  if(bookingClash)throw fail(409,'SCHEDULE_CONFLICT','The exam room is booked during this session.');
- const slotClash=await selectOne(`SELECT ts.id FROM timetable_slots ts JOIN class_sections cs ON cs.id=ts.class_section_id JOIN course_offerings o ON o.id=cs.course_offering_id WHERE ts.room_id=:roomId AND o.term_id=:termId AND ts.day_of_week=:dayOfWeek AND ts.start_time<:endTime AND ts.end_time>:startTime LIMIT 1`,{roomId:room.id,termId:session.termId,dayOfWeek:wallDay(startsAt),startTime:startsAt.slice(11),endTime:endsAt.slice(11)});
+ const slotClash=await selectOne(`SELECT ts.id FROM timetable_slots ts JOIN class_sections cs ON cs.id=ts.class_section_id JOIN course_offerings o ON o.id=cs.course_offering_id WHERE ts.room_id=:roomId AND o.term_id=:termId AND ts.day_of_week=:dayOfWeek AND ts.start_time < :endTime AND ts.end_time > :startTime LIMIT 1`,{roomId:room.id,termId:session.termId,dayOfWeek:wallDay(startsAt),startTime:startsAt.slice(11),endTime:endsAt.slice(11)});
  if(slotClash)throw fail(409,'SCHEDULE_CONFLICT','The room is assigned to a class during that exam time.');
  const allocation=await sequelize.transaction(async(transaction)=>{
   const bookingId=await insertRow('room_bookings',{roomId:room.id,startsAt,endsAt,bookingType:'exam',sourceType:'exam_session',sourceId:session.id,title:`${session.examType} examination`,bookedBy:actor.userId,status:'confirmed'},transaction);
@@ -292,7 +300,7 @@ async function refreshStudentGpa(studentId,transaction){
  const all=await sequelize.query(`SELECT COALESCE(SUM(r.credit_hours),0) attempted,COALESCE(SUM(IF(r.is_passed=1,r.credit_hours,0)),0) earned,COALESCE(SUM(r.quality_points),0) quality FROM student_course_results r JOIN student_enrollments e ON e.id=r.student_enrollment_id WHERE e.student_id=:studentId`,{replacements:{studentId},type:QueryTypes.SELECT,transaction});
  for(const {term_id:termId} of terms){const [row]=await sequelize.query(`SELECT COALESCE(SUM(r.credit_hours),0) attempted,COALESCE(SUM(IF(r.is_passed=1,r.credit_hours,0)),0) earned,COALESCE(SUM(r.quality_points),0) quality FROM student_course_results r JOIN student_enrollments e ON e.id=r.student_enrollment_id WHERE e.student_id=:studentId AND e.term_id=:termId`,{replacements:{studentId,termId},type:QueryTypes.SELECT,transaction});const sgpa=row.attempted?percent(row.quality/row.attempted):0;const cgpa=all[0].attempted?percent(all[0].quality/all[0].attempted):0;
   await sequelize.query(`INSERT INTO term_results (student_id,term_id,attempted_credits,earned_credits,sgpa,cgpa) VALUES (:studentId,:termId,:attempted,:earned,:sgpa,:cgpa) ON DUPLICATE KEY UPDATE attempted_credits=VALUES(attempted_credits),earned_credits=VALUES(earned_credits),sgpa=VALUES(sgpa),cgpa=VALUES(cgpa)`,{replacements:{studentId,termId,attempted:row.attempted,earned:row.earned,sgpa,cgpa},type:QueryTypes.INSERT,transaction});}
- await sequelize.query('UPDATE students SET cgpa=:cgpa,earned_credits=:earned,version=version+1 WHERE id=:studentId',{replacements:{studentId,cgpa:all[0].attempted?percent(all[0].quality/all[0].attempted):0,earned:all[0].earned},type:QueryTypes.BULKUPDATE,transaction});
+ await sequelize.query('UPDATE students SET cgpa=:cgpa,earned_credits=:earned,version=version+1 WHERE id=:studentId',{replacements:{studentId,cgpa:Number(all[0].attempted)?percent(Number(all[0].quality)/Number(all[0].attempted)):0,earned:all[0].earned},type:QueryTypes.BULKUPDATE,transaction});
 }
 export async function reviewGradeChange(id,decision,note,version,actor){
  const request=await selectOne(`SELECT g.*,r.student_enrollment_id,r.letter_grade FROM grade_change_requests g JOIN student_course_results r ON r.id=g.student_course_result_id WHERE g.id=:id`,{id});if(!request)throw notFound('Grade change request not found');

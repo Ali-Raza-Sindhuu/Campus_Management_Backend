@@ -10,6 +10,7 @@ import { memoryImageUpload, storePublicFacultyImage } from '../../shared/files/s
 import * as structure from './structure.service.js';
 import * as programs from './programs.service.js';
 import * as courses from './courses.service.js';
+import * as degreeLevels from './degree-levels.service.js';
 import * as curricula from './curricula.service.js';
 import * as policies from './policies.service.js';
 import * as operations from './operations.service.js';
@@ -209,6 +210,23 @@ const programModes = z.enum(['morning', 'evening', 'weekend']);
 const programStatuses = z.enum(['draft', 'active', 'suspended', 'discontinued']);
 
 adminRouter.get('/lookups/departments', handle(async (_request, response) => ok(response, await programs.departmentLookup())));
+// Degree levels (docs/03 `academic/degree-levels`) — part of programme structure, so guarded by academic.programs.*.
+const degreeLevelBody = z.object({
+  code: z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9-]+$/, 'Letters, digits and hyphens only').transform((value) => value.toUpperCase()),
+  name: z.string().trim().min(3).max(120),
+  hecLevel: z.coerce.number().int().min(10).max(22).nullable().optional(),
+  minYears: z.coerce.number().int().min(1).max(10),
+  maxYears: z.coerce.number().int().min(1).max(12),
+  minCreditHours: z.coerce.number().int().min(1).max(400),
+  sortOrder: z.coerce.number().int().min(0).max(999).optional(),
+});
+adminRouter.get('/academic/degree-levels', requirePermission('academic.programs.view'), handle(async (_request, response) => ok(response, await degreeLevels.listDegreeLevels())));
+adminRouter.post('/academic/degree-levels', requirePermission('academic.programs.create'), handle(async (request, response) => created(response, await degreeLevels.createDegreeLevel(degreeLevelBody.parse(request.body), actorOf(request)), 'Degree level created')));
+adminRouter.patch('/academic/degree-levels/:id', requirePermission('academic.programs.update'), handle(async (request, response) => ok(response, await degreeLevels.updateDegreeLevel(idParam.parse(request.params.id), degreeLevelBody.partial().parse(request.body), actorOf(request)), 'Degree level updated')));
+adminRouter.delete('/academic/degree-levels/:id', requirePermission('academic.programs.delete'), handle(async (request, response) => {
+  await degreeLevels.deleteDegreeLevel(idParam.parse(request.params.id), actorOf(request));
+  ok(response, null, 'Degree level deleted');
+}));
 adminRouter.get('/lookups/degree-levels', handle(async (_request, response) => ok(response, await programs.degreeLevelLookup())));
 
 adminRouter.get('/academic/programs', requirePermission('academic.programs.view'), handle(async (request, response) => {
@@ -274,6 +292,10 @@ adminRouter.get('/lookups/program-plos', handle(async (request, response) => {
 adminRouter.get('/academic/courses', requirePermission('academic.courses.view'), handle(async (request, response) => {
   const query = parseListQuery(request.query, { sorts: courses.COURSE_SORTS, defaultSort: 'title', filters: { status: courseStatuses, department: structureCode, type: courseFilterType } });
   paginated(response, await courses.listCourses(query), query);
+}));
+adminRouter.get('/academic/courses/prerequisite-map', requirePermission('academic.courses.view'), handle(async (request, response) => {
+  const query = z.object({ department: optionalCode, search: z.string().trim().max(80).optional() }).parse(request.query);
+  ok(response, await courses.prerequisiteMap(query));
 }));
 adminRouter.get('/academic/courses/:id', requirePermission('academic.courses.view'), handle(async (request, response) => {
   ok(response, await courses.getCourse(idParam.parse(request.params.id)));

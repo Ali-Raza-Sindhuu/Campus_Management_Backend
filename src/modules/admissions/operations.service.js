@@ -22,6 +22,9 @@ export async function getTestSession(id) {
   return session;
 }
 
+/** DATETIME values are stored in UTC (docs/02); always bind them as 'YYYY-MM-DD HH:MM:SS' UTC strings. */
+const utc=(value)=>new Date(value).toISOString().slice(0,19).replace('T',' ');
+
 export async function createTestSession(input,actor) {
   const cycle=await selectOne('SELECT id,code FROM admission_cycles WHERE id=:id',{id:input.cycleId});
   if(!cycle)throw invalid('cycleId','Choose an admission cycle.');
@@ -29,10 +32,10 @@ export async function createTestSession(input,actor) {
   const rooms=await select('SELECT id,code,exam_capacity FROM rooms WHERE id IN (:ids) AND status=\'active\' AND is_bookable=1',{ids:input.rooms.map((room)=>room.roomId)},['examCapacity']);
   if(rooms.length!==input.rooms.length)throw invalid('rooms','One or more rooms are unavailable.');
   for(const item of input.rooms){const room=rooms.find((candidate)=>candidate.id===item.roomId);if(item.seatCapacity>room.examCapacity)throw invalid('rooms',`${room.code} has an exam capacity of ${room.examCapacity}.`);}
-  const end=new Date(new Date(input.startsAt).getTime()+input.durationMin*60_000);
+  const end=utc(new Date(input.startsAt).getTime()+input.durationMin*60_000);input={...input,startsAt:utc(input.startsAt)};
   const transaction=await sequelize.transaction();
   try{
-    for(const room of rooms){const occupied=await selectOne(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at<:endsAt AND ends_at>:startsAt LIMIT 1`,{roomId:room.id,startsAt:input.startsAt,endsAt:end},[],transaction);if(occupied)throw conflict(`Room ${room.code} is already booked for this time.`);}
+    for(const room of rooms){const occupied=await selectOne(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at < :endsAt AND ends_at > :startsAt LIMIT 1`,{roomId:room.id,startsAt:input.startsAt,endsAt:end},[],transaction);if(occupied)throw conflict(`Room ${room.code} is already booked for this time.`);}
     const capacity=input.rooms.reduce((sum,room)=>sum+room.seatCapacity,0);
     const [id]=await sequelize.query('INSERT INTO admission_test_sessions (cycle_id,test_name,starts_at,duration_min,capacity,status) VALUES (:cycleId,:testName,:startsAt,:durationMin,:capacity,\'scheduled\')',{replacements:{...input,capacity},type:QueryTypes.INSERT,transaction});
     for(const room of input.rooms){await sequelize.query('INSERT INTO admission_test_session_rooms (session_id,room_id,seat_capacity) VALUES (:id,:roomId,:seatCapacity)',{replacements:{id,...room},type:QueryTypes.INSERT,transaction});await sequelize.query('INSERT INTO room_bookings (room_id,starts_at,ends_at,booking_type,source_type,source_id,title,booked_by,status) VALUES (:roomId,:startsAt,:endsAt,\'admission_test\',\'admission_test_session\',:id,:title,:userId,\'confirmed\')',{replacements:{roomId:room.roomId,startsAt:input.startsAt,endsAt:end,id,title:input.testName,userId:actor.userId},type:QueryTypes.INSERT,transaction});}
@@ -122,20 +125,20 @@ export async function createInterviews(input,actor) {
     for(const applicationId of input.applicationIds){
       const eligible=await selectOne(`SELECT id FROM admission_applications WHERE id=:applicationId AND cycle_id=:cycleId AND status='eligible'`,{applicationId,cycleId:input.cycleId});
       if(!eligible)throw invalid('applicationIds','All selected applicants must be eligible in this cycle.');
-      const endsAt=new Date(new Date(input.scheduledAt).getTime()+input.durationMin*60_000);
+      const endsAt=utc(new Date(input.scheduledAt).getTime()+input.durationMin*60_000);
       if(input.roomId){
-        const clash=await selectOne(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at<:endsAt AND ends_at>:startsAt LIMIT 1`,{roomId:input.roomId,startsAt:input.scheduledAt,endsAt});
+        const clash=await selectOne(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at < :endsAt AND ends_at > :startsAt LIMIT 1`,{roomId:input.roomId,startsAt:utc(input.scheduledAt),endsAt});
         if(clash)throw conflict('The selected room is already booked for that time.');
       }
       const slotStart=new Date(new Date(input.scheduledAt).getTime()+input.durationMin*60_000*input.applicationIds.indexOf(applicationId));
       const slotEnd=new Date(slotStart.getTime()+input.durationMin*60_000);
       if(input.roomId){
-        const [clash]=await sequelize.query(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at<:endsAt AND ends_at>:startsAt LIMIT 1`,{replacements:{roomId:input.roomId,startsAt:slotStart,endsAt:slotEnd},type:QueryTypes.SELECT,transaction});
+        const [clash]=await sequelize.query(`SELECT id FROM room_bookings WHERE room_id=:roomId AND status='confirmed' AND starts_at < :endsAt AND ends_at > :startsAt LIMIT 1`,{replacements:{roomId:input.roomId,startsAt:utc(slotStart),endsAt:utc(slotEnd)},type:QueryTypes.SELECT,transaction});
         if(clash)throw conflict('The selected room is already booked for one of the interview slots.');
       }
       const [interviewId]=await sequelize.query(`INSERT INTO admission_interviews (application_id,cycle_program_id,scheduled_at,duration_min,room_id,online_link,panel,status)
-        VALUES (:applicationId,:cycleProgramId,:scheduledAt,:durationMin,:roomId,:onlineLink,:panel,'scheduled')`,{replacements:{applicationId,cycleProgramId:cp.id,scheduledAt:slotStart,durationMin:input.durationMin,roomId:input.roomId??null,onlineLink:input.onlineLink??null,panel:JSON.stringify(input.panel)},type:QueryTypes.INSERT,transaction});
-      if(input.roomId)await sequelize.query(`INSERT INTO room_bookings (room_id,starts_at,ends_at,booking_type,source_type,source_id,title,booked_by,status) VALUES (:roomId,:startsAt,:endsAt,'admission_test','admission_interview',:interviewId,:title,:userId,'confirmed')`,{replacements:{roomId:input.roomId,startsAt:slotStart,endsAt:slotEnd,interviewId,title:`Admission interview · ${cp.code}`,userId:actor.userId},type:QueryTypes.INSERT,transaction});
+        VALUES (:applicationId,:cycleProgramId,:scheduledAt,:durationMin,:roomId,:onlineLink,:panel,'scheduled')`,{replacements:{applicationId,cycleProgramId:cp.id,scheduledAt:utc(slotStart),durationMin:input.durationMin,roomId:input.roomId??null,onlineLink:input.onlineLink??null,panel:JSON.stringify(input.panel)},type:QueryTypes.INSERT,transaction});
+      if(input.roomId)await sequelize.query(`INSERT INTO room_bookings (room_id,starts_at,ends_at,booking_type,source_type,source_id,title,booked_by,status) VALUES (:roomId,:startsAt,:endsAt,'admission_test','admission_interview',:interviewId,:title,:userId,'confirmed')`,{replacements:{roomId:input.roomId,startsAt:utc(slotStart),endsAt:utc(slotEnd),interviewId,title:`Admission interview · ${cp.code}`,userId:actor.userId},type:QueryTypes.INSERT,transaction});
     }
     await transaction.commit();
   }catch(error){await transaction.rollback();throw error;}

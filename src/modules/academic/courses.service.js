@@ -76,13 +76,15 @@ export async function listCourses({ search, filters, orderBy, limit, offset }) {
 export async function getCourse(id) {
   const course = await baseCourse(id);
   const [clos, prerequisites, equivalents] = await Promise.all([
-    select(`SELECT clo.id, clo.code, clo.statement, clo.bloom_level,
-      COALESCE((SELECT JSON_ARRAYAGG(JSON_OBJECT('id', plo.id, 'code', plo.code, 'statement', plo.statement, 'programCode', p.code)) FROM clo_plo_mappings m JOIN program_learning_outcomes plo ON plo.id = m.plo_id JOIN programs p ON p.id = plo.program_id WHERE m.clo_id = clo.id), JSON_ARRAY()) AS mapped_plos
-      FROM course_learning_outcomes clo WHERE clo.course_id = :id ORDER BY clo.id`, { id }),
+    select('SELECT clo.id, clo.code, clo.statement, clo.bloom_level FROM course_learning_outcomes clo WHERE clo.course_id = :id ORDER BY clo.id', { id }),
     select('SELECT cp.prerequisite_course_id AS course_id, c.code, c.title, cp.min_grade, cp.rule_group FROM course_prerequisites cp JOIN courses c ON c.id = cp.prerequisite_course_id WHERE cp.course_id = :id ORDER BY cp.rule_group, c.code', { id }),
     select('SELECT ce.equivalent_course_id AS id, c.code, c.title FROM course_equivalencies ce JOIN courses c ON c.id = ce.equivalent_course_id WHERE ce.course_id = :id ORDER BY c.code', { id }),
   ]);
-  for (const clo of clos) { try { clo.mappedPlos = typeof clo.mappedPlos === 'string' ? JSON.parse(clo.mappedPlos) : (clo.mappedPlos ?? []); } catch { clo.mappedPlos = []; } }
+  // CLO → PLO mappings in one query (no JSON_ARRAYAGG: the supported MariaDB 10.4 lacks it).
+  const mappings = clos.length ? await select(`SELECT m.clo_id, plo.id, plo.code, plo.statement, p.code AS program_code
+    FROM clo_plo_mappings m JOIN program_learning_outcomes plo ON plo.id = m.plo_id JOIN programs p ON p.id = plo.program_id
+    WHERE m.clo_id IN (:ids) ORDER BY p.code, plo.code`, { ids: clos.map((clo) => clo.id) }) : [];
+  for (const clo of clos) clo.mappedPlos = mappings.filter((row) => row.cloId === clo.id).map(({ cloId, ...plo }) => plo);
   return { ...course, clos, prerequisites, equivalents };
 }
 export async function createCourse(input, actor) {
@@ -128,3 +130,27 @@ export const ploLookup = (search) => select(`SELECT plo.id, CONCAT(p.code, ' · 
   FROM program_learning_outcomes plo JOIN programs p ON p.id = plo.program_id
   WHERE (:search IS NULL OR p.code LIKE :term OR plo.code LIKE :term OR plo.statement LIKE :term)
   ORDER BY p.code, plo.sort_order LIMIT 50`, { search: search || null, term: `%${search || ''}%` });
+
+/**
+ * Prerequisite map for one department (or one programme's courses): every course as a node and every
+ * `course_prerequisites` row as an edge prerequisite → course. Prerequisites owned by other departments
+ * (e.g. MATH-111 for CS-213) are included and flagged `external`, so chains are never cut off.
+ */
+export async function prerequisiteMap({ department, search }) {
+  const own = await select(`SELECT c.id, c.code, c.title, c.course_type, c.status, (c.credit_hours_theory + c.credit_hours_lab) AS credit_hours, d.code AS department_code
+    FROM courses c JOIN departments d ON d.id = c.department_id
+    WHERE c.deleted_at IS NULL AND (:department IS NULL OR d.code = :department)
+      AND (:search IS NULL OR c.code LIKE :pattern OR c.title LIKE :pattern)
+    ORDER BY c.code LIMIT 400`, { department: department ?? null, search: search ?? null, pattern: `%${search ?? ''}%` }, ['creditHours']);
+  if (!own.length) return { nodes: [], edges: [] };
+  const ids = own.map((course) => course.id);
+  const edges = await select(`SELECT cp.prerequisite_course_id AS from_id, cp.course_id AS to_id, cp.min_grade, cp.rule_group
+    FROM course_prerequisites cp WHERE cp.course_id IN (:ids) OR cp.prerequisite_course_id IN (:ids)`, { ids });
+  const known = new Set(ids);
+  const missing = [...new Set(edges.flatMap((edge) => [edge.fromId, edge.toId]).filter((id) => !known.has(id)))];
+  const external = missing.length ? await select(`SELECT c.id, c.code, c.title, c.course_type, c.status, (c.credit_hours_theory + c.credit_hours_lab) AS credit_hours, d.code AS department_code
+    FROM courses c JOIN departments d ON d.id = c.department_id WHERE c.id IN (:missing) AND c.deleted_at IS NULL`, { missing }, ['creditHours']) : [];
+  const nodes = [...own.map((course) => ({ ...course, external: false })), ...external.map((course) => ({ ...course, external: true }))];
+  const present = new Set(nodes.map((node) => node.id));
+  return { nodes, edges: edges.filter((edge) => present.has(edge.fromId) && present.has(edge.toId)) };
+}
