@@ -18,6 +18,27 @@ export async function run(sequelize) {
     }
   }
 
+  // Default grading scheme (common HEC 4.00 table) and academic policies — docs/13 §4.1 rules G1–G6, P1–P4.
+  if (await isEmpty(sequelize, 'grading_schemes')) {
+    const schemeId = await insert(sequelize, 'grading_schemes', { code: 'UG-HEC', name: 'HEC 4.00 scale (undergraduate)', isDefault: true });
+    const bands = [['A', 85, 100, 4.0], ['A-', 80, 84, 3.66], ['B+', 75, 79, 3.33], ['B', 71, 74, 3.0], ['B-', 68, 70, 2.66], ['C+', 64, 67, 2.33],
+      ['C', 61, 63, 2.0], ['C-', 58, 60, 1.66], ['D+', 54, 57, 1.3], ['D', 50, 53, 1.0], ['F', 0, 49, 0]];
+    for (const [letter, minPercent, maxPercent, gradePoint] of bands) {
+      await insert(sequelize, 'grading_scheme_bands', { gradingSchemeId: schemeId, letter, minPercent, maxPercent, gradePoint, isPassing: letter !== 'F' });
+    }
+  }
+  if (await isEmpty(sequelize, 'academic_policies')) {
+    const policies = [['PROBATION_CGPA', 2.0], ['DISMISSAL_CGPA', 1.5], ['MAX_CREDITS_PER_TERM', 21], ['MIN_CREDITS_PER_TERM', 12],
+      ['MIN_ATTENDANCE_PERCENT', 75], ['REPEAT_RULES', { maxAttempts: 3, repeatBelowGrade: 'C', gradeCounted: 'best' }]];
+    for (const [code, value] of policies) await insert(sequelize, 'academic_policies', { code, value, effectiveFrom: '2025-09-01' });
+  }
+
+  // Bell schedule (docs/13 §5.1 S15): six 80-minute periods, 10-minute breaks; a 3-hour lab takes two periods.
+  if (await isEmpty(sequelize, 'teaching_periods')) {
+    const periods = [['P1', '08:00', '09:20'], ['P2', '09:30', '10:50'], ['P3', '11:00', '12:20'], ['P4', '12:30', '13:50'], ['P5', '14:00', '15:20'], ['P6', '15:30', '16:50']];
+    for (const [index, [code, startTime, endTime]] of periods.entries()) await insert(sequelize, 'teaching_periods', { code, startTime, endTime, sortOrder: index + 1 });
+  }
+
   if (await isEmpty(sequelize, 'fee_heads')) {
     const heads = [
       ['ADMISSION', 'Admission fee', false, true],

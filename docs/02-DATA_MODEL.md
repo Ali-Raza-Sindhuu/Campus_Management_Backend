@@ -85,7 +85,7 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 | `course_equivalencies` | course_id FK, equivalent_course_id FK |
 | `course_learning_outcomes` | id, course_id FK, code (`CLO1`), statement, bloom_level |
 | `clo_plo_mappings` | clo_id FK, plo_id FK, weight |
-| `curricula` [v] | id, program_id FK, code U, name ("BSCS 2025 Scheme"), effective_from_batch_year, total_credit_hours, status (`draft`,`submitted`,`approved`,`active`,`retired`), approved_by, approved_at. P1a migration 0013 adds approval metadata and elective groups/links. |
+| `curricula` [v] | id, program_id FK, code U, name ("BSCS 2025 Scheme"), effective_from_batch_year, total_credit_hours, status (`draft`,`submitted`,`approved`,`active`,`retired`), approved_by, approved_at. P1a migration 0013 adds approval metadata and elective groups/links. Migration 0039 (2026-12-17) adds `submitted_by`, `submitted_at` (maker–checker: the approver must differ), `review_note` (why it was returned to draft) and `cloned_from_id` (the version it was copied from). |
 | `curriculum_courses` | id, curriculum_id FK, course_id FK, semester_number, course_category (`core`,`major_elective`,`gen_ed`,`interdisciplinary`), elective_group_id FK null, sort_order |
 | `curriculum_elective_groups` | id, curriculum_id FK, name, min_credits, min_courses |
 | `grading_schemes` [v] | id, code U, name, is_default |
@@ -98,7 +98,7 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 |---|---|
 | `academic_years` | id, code U (`2026-27`), starts_on, ends_on, status (`planned`,`current`,`closed`) |
 | `terms` [v] | id, academic_year_id FK, code U (`FA26`), name ("Fall 2026"), term_type (`fall`,`spring`,`summer`), starts_on, ends_on, classes_start_on, classes_end_on, midterm_start, midterm_end, final_start, final_end, result_publish_on, timetable_published, status (`planned`,`registration`,`in_progress`,`exams`,`result_pending`,`closed`). P1a migrations 0015 and 0019 add the schedule dates and publication flag. |
-| `calendar_events` | id, term_id FK null, title, category (`holiday`,`exam`,`registration`,`event`,`deadline`), starts_on, ends_on, is_public, description |
+| `calendar_events` | id, term_id FK null, term_milestone null (`classes_start`,`classes_end`,`midterms`,`finals`,`results` — generated from the term, read-only on the calendar; U(term_id, term_milestone), migration 0040), title, category (`holiday`,`exam`,`registration`,`event`,`deadline`), starts_on, ends_on, is_public, description |
 | `batches` [v] | id, program_id FK, curriculum_id FK, intake_term_id FK, code U (`BSCS-F26`), name, expected_graduation_term_id, status. P1a migration 0016 creates batches and batch sections. |
 | `batch_sections` | id, batch_id FK, code (`A`,`B`), capacity, advisor_employee_id (nullable employee reference; HR employee records are not available yet), shift |
 | `course_offerings` [v] | id, term_id FK, course_id FK, department_id FK, offered_for_batch_id FK null, status (`planned`,`open`,`closed`,`cancelled`) — U(term, course, batch). P1a migration 0017 creates this table. |

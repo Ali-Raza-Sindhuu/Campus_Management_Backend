@@ -39,9 +39,35 @@ async function assertRoom(roomId) {
   if (!await selectOne('SELECT id FROM rooms WHERE id = :roomId AND deleted_at IS NULL', { roomId })) throw invalidField('officeRoomId', 'Choose an existing room');
 }
 
+/** Rule R2: a new or moved department goes under an existing, active faculty. */
 async function assertFaculty(facultyId) {
   if (facultyId === undefined) return;
-  if (!await selectOne('SELECT id FROM faculties WHERE id = :facultyId AND deleted_at IS NULL', { facultyId })) throw invalidField('facultyId', 'Choose an existing faculty');
+  const faculty = await selectOne('SELECT id, code, status FROM faculties WHERE id = :facultyId AND deleted_at IS NULL', { facultyId });
+  if (!faculty) throw invalidField('facultyId', 'Choose an existing faculty');
+  if (faculty.status !== 'active') throw invalidField('facultyId', `${faculty.code} is inactive. Activate it first or choose another faculty.`);
+}
+
+const invalidState = (message) => new AppError(409, 'INVALID_STATE', message);
+const codes = (rows) => rows.map((row) => row.code).join(', ');
+
+/**
+ * Rule R8 — status flows down the tree: a parent cannot be switched off while active children hang under it,
+ * and a child cannot be switched on under an inactive parent.
+ */
+async function assertStatusChange(table, id, status) {
+  const { code: own } = await selectOne(`SELECT code FROM ${table} WHERE id = :id`, { id });
+  if (table === 'faculties' && status === 'inactive') {
+    const active = await select("SELECT code FROM departments WHERE faculty_id = :id AND status = 'active' AND deleted_at IS NULL ORDER BY code", { id });
+    if (active.length) throw invalidState(`${own} still has active department${active.length === 1 ? '' : 's'}: ${codes(active)}. Deactivate them first.`);
+  }
+  if (table === 'departments' && status === 'inactive') {
+    const live = await select("SELECT code FROM programs WHERE department_id = :id AND status = 'active' AND deleted_at IS NULL ORDER BY code", { id });
+    if (live.length) throw invalidState(`${own} still runs active programme${live.length === 1 ? '' : 's'}: ${codes(live)}. Suspend or discontinue them first.`);
+  }
+  if (table === 'departments' && status === 'active') {
+    const parent = await selectOne('SELECT f.code, f.status FROM departments d JOIN faculties f ON f.id = d.faculty_id WHERE d.id = :id', { id });
+    if (parent && parent.status !== 'active') throw invalidState(`${own} belongs to ${parent.code}, which is inactive. Activate the faculty first.`);
+  }
 }
 
 /** UPDATE … WHERE version matches; 409 VERSION_CONFLICT when someone saved first, 404 when gone. */
@@ -61,6 +87,7 @@ async function setStatus(table, entityType, id, status, actor) {
   const row = await selectOne(`SELECT id, status FROM ${table} WHERE id = :id AND deleted_at IS NULL`, { id });
   if (!row) throw notFound();
   if (row.status === status) return;
+  await assertStatusChange(table, id, status);
   await sequelize.query(`UPDATE ${table} SET status = :status, version = version + 1 WHERE id = :id`, { replacements: { id, status }, type: QueryTypes.BULKUPDATE });
   await audit({ userId: actor.userId, action: status === 'active' ? 'activate' : 'deactivate', entityType, entityId: id, before: { status: row.status }, after: { status }, context: actor.context });
 }
@@ -206,7 +233,7 @@ export async function createDepartment(input, actor) {
 export async function updateDepartment(id, { version, ...changes }, actor) {
   const before = await getDepartment(id);
   if (changes.code && changes.code !== before.code) await assertCodeFree('departments', changes.code, id);
-  await assertFaculty(changes.facultyId);
+  if (changes.facultyId !== undefined && changes.facultyId !== before.facultyId) await assertFaculty(changes.facultyId);
   await assertRoom(changes.officeRoomId);
   await updateVersioned('departments', DEPARTMENT_COLUMNS, id, version, changes);
   const keys = Object.keys(changes).filter((key) => JSON.stringify(before[key] ?? null) !== JSON.stringify(changes[key] ?? null));
@@ -221,8 +248,13 @@ export async function setDepartmentStatus(id, status, actor) {
 
 export async function deleteDepartment(id, actor) {
   const department = await getDepartment(id);
-  const blockers = [[department.programCount, 'programme'], [department.courseCount, 'course'], [department.roomCount, 'owned room']]
-    .filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}${count === 1 ? '' : 's'}`);
+  const usage = await selectOne(`SELECT
+      (SELECT COUNT(*) FROM employees e WHERE e.department_id = :id) AS employees,
+      (SELECT COUNT(*) FROM vacancies v WHERE v.department_id = :id) AS vacancies,
+      (SELECT COUNT(*) FROM buildings b WHERE b.managed_by_department_id = :id AND b.deleted_at IS NULL) AS buildings`, { id: department.id }, ['employees', 'vacancies', 'buildings']);
+  const blockers = [[department.programCount, 'programme'], [department.courseCount, 'course'], [department.roomCount, 'owned room'],
+    [usage.employees, 'employee'], [usage.vacancies, 'job vacancy', 'job vacancies'], [usage.buildings, 'managed building']]
+    .filter(([count]) => count > 0).map(([count, label, many]) => `${count} ${count === 1 ? label : (many ?? `${label}s`)}`);
   if (blockers.length) throw inUse(`Cannot delete: ${department.code} still has ${blockers.join(', ')}. Move them first, or deactivate the department.`);
   await softDelete('departments', 'department', id, actor, pick(department, ['code', 'name', 'facultyCode', 'status']));
 }
@@ -234,4 +266,59 @@ export async function departmentActivity(id) {
     FROM audit_logs a LEFT JOIN users u ON u.id = a.actor_user_id
     WHERE a.entity_type = 'department' AND a.entity_id = :id ORDER BY a.created_at DESC, a.id DESC LIMIT 50`, { id: String(id) });
   return rows.map((row) => ({ ...row, before: json(row.before), after: json(row.after) }));
+}
+
+/* ------------------------------ Hierarchy (A-200s) ------------------------------ */
+
+/**
+ * The whole academic structure as one tree — faculty → department → programme — for the Hierarchy map (docs/13 A-200s).
+ * Counts are live: courses and owned rooms per department, active students per programme.
+ */
+export async function structureTree() {
+  const [faculties, departments, programs, levels] = await Promise.all([
+    select(`SELECT f.id, f.code, f.name, f.dean_name, f.dean_title, f.status, f.is_public FROM faculties f
+      WHERE f.deleted_at IS NULL ORDER BY f.sort_order, f.name`),
+    select(`SELECT d.id, d.faculty_id, d.code, d.name, d.hod_name, d.status, d.is_public,
+        (SELECT COUNT(*) FROM courses c WHERE c.department_id = d.id AND c.deleted_at IS NULL) AS course_count,
+        (SELECT COUNT(*) FROM rooms r WHERE r.owner_department_id = d.id AND r.deleted_at IS NULL) AS room_count
+      FROM departments d WHERE d.deleted_at IS NULL ORDER BY d.name`, {}, ['courseCount', 'roomCount']),
+    select(`SELECT p.id, p.department_id, p.code, p.name, p.short_name, p.status, p.duration_years, p.total_credit_hours, p.mode,
+        dl.code AS level_code, dl.name AS level_name, dl.sort_order AS level_order,
+        (SELECT COUNT(*) FROM students s WHERE s.program_id = p.id AND s.status IN ('active', 'on_leave', 'probation')) AS student_count,
+        (SELECT COUNT(*) FROM program_learning_outcomes o WHERE o.program_id = p.id) AS plo_count
+      FROM programs p JOIN degree_levels dl ON dl.id = p.degree_level_id WHERE p.deleted_at IS NULL ORDER BY dl.sort_order, p.code`,
+    {}, ['durationYears', 'studentCount', 'ploCount']),
+    select('SELECT id, code, name, hec_level FROM degree_levels ORDER BY sort_order'),
+  ]);
+  const tree = faculties.map((faculty) => {
+    const ownDepartments = departments.filter((department) => department.facultyId === faculty.id).map((department) => ({
+      ...department,
+      programs: programs.filter((program) => program.departmentId === department.id),
+    }));
+    return { ...faculty, departments: ownDepartments };
+  });
+  const issues = [];
+  for (const faculty of tree) {
+    if (!faculty.departments.length) issues.push({ level: 'faculty', code: faculty.code, message: `${faculty.code} has no departments yet` });
+    if (!faculty.deanName) issues.push({ level: 'faculty', code: faculty.code, message: `${faculty.code} has no dean recorded` });
+    for (const department of faculty.departments) {
+      if (department.status === 'active' && !department.programs.length) issues.push({ level: 'department', code: department.code, message: `${department.code} offers no programme yet` });
+      if (!department.hodName) issues.push({ level: 'department', code: department.code, message: `${department.code} has no head of department recorded` });
+      for (const program of department.programs) {
+        if (program.status === 'draft') issues.push({ level: 'program', code: program.code, message: `${program.code} is still a draft` });
+      }
+    }
+  }
+  const count = (rows, status) => rows.filter((row) => !status || row.status === status).length;
+  return {
+    totals: {
+      faculties: count(faculties), activeFaculties: count(faculties, 'active'),
+      departments: count(departments), activeDepartments: count(departments, 'active'),
+      programs: count(programs), activePrograms: count(programs, 'active'),
+      students: programs.reduce((sum, program) => sum + program.studentCount, 0),
+    },
+    levels,
+    faculties: tree,
+    issues,
+  };
 }

@@ -38,14 +38,60 @@ async function assertCodeFree(code, exceptId) {
   if (row) throw duplicate(row.deletedAt ? `Code ${code} belonged to a deleted record and cannot be reused` : `Code ${code} is already used`);
 }
 
+/** A new or moved programme must sit under an existing, active department (docs/13 §4.0 structure rules R3). */
 async function assertDepartment(departmentId) {
   if (departmentId === undefined) return;
-  if (!await selectOne('SELECT id FROM departments WHERE id = :departmentId AND deleted_at IS NULL', { departmentId })) throw invalidField('departmentId', 'Choose an existing department');
+  const department = await selectOne(`SELECT d.code, d.status, f.code AS faculty_code, f.status AS faculty_status
+    FROM departments d JOIN faculties f ON f.id = d.faculty_id WHERE d.id = :departmentId AND d.deleted_at IS NULL`, { departmentId });
+  if (!department) throw invalidField('departmentId', 'Choose an existing department');
+  if (department.status !== 'active') throw invalidField('departmentId', `${department.code} is inactive. Activate it first or choose another department.`);
+  if (department.facultyStatus !== 'active') throw invalidField('departmentId', `${department.code} belongs to ${department.facultyCode}, which is inactive.`);
 }
 
 async function assertDegreeLevel(degreeLevelId) {
-  if (degreeLevelId === undefined) return;
-  if (!await selectOne('SELECT id FROM degree_levels WHERE id = :degreeLevelId', { degreeLevelId })) throw invalidField('degreeLevelId', 'Choose a degree level');
+  if (degreeLevelId === undefined) return null;
+  const level = await selectOne('SELECT id, code, min_years, max_years, min_credit_hours FROM degree_levels WHERE id = :degreeLevelId', { degreeLevelId });
+  if (!level) throw invalidField('degreeLevelId', 'Choose a degree level');
+  return level;
+}
+
+/** Highest average load a programme may plan per semester (HEC: 15–18 regular, up to 21 with overload). */
+export const MAX_CREDITS_PER_SEMESTER = 21;
+
+/**
+ * Structure rules R4–R6: the programme's length and credit load must fit its degree level, and the plan must be
+ * teachable (semesters cover the duration; average load per semester within MAX_CREDITS_PER_SEMESTER).
+ */
+async function assertFitsLevel({ degreeLevelId, durationYears, totalSemesters, totalCreditHours }) {
+  const level = await assertDegreeLevel(degreeLevelId);
+  const years = Number(durationYears);
+  if (years < level.minYears || years > level.maxYears) {
+    throw invalidField('durationYears', `${level.code} programmes run ${level.minYears}–${level.maxYears} years.`);
+  }
+  if (totalCreditHours < level.minCreditHours) {
+    throw invalidField('totalCreditHours', `${level.code} needs at least ${level.minCreditHours} credit hours.`);
+  }
+  if (totalSemesters < Math.ceil(years)) {
+    throw invalidField('totalSemesters', `${years} years needs at least ${Math.ceil(years)} semesters (usually ${Math.round(years * 2)}).`);
+  }
+  if (totalSemesters > Math.ceil(years * 3)) {
+    throw invalidField('totalSemesters', `${totalSemesters} semesters is more than three per year for a ${years}-year programme.`);
+  }
+  const perSemester = totalCreditHours / totalSemesters;
+  if (perSemester > MAX_CREDITS_PER_SEMESTER) {
+    throw invalidField('totalCreditHours', `${totalCreditHours} credit hours over ${totalSemesters} semesters is ${perSemester.toFixed(1)} per semester; the limit is ${MAX_CREDITS_PER_SEMESTER}.`);
+  }
+}
+
+/** PLO codes are unique within a programme (case-insensitive); statements may not repeat either. */
+function assertPlos(plos) {
+  if (!plos) return;
+  const seen = new Set();
+  plos.forEach((plo, index) => {
+    const key = plo.code.toUpperCase();
+    if (seen.has(key)) throw invalidField(`plos.${index}.code`, `${key} is listed twice`);
+    seen.add(key);
+  });
 }
 
 async function updateVersioned(id, version, changes) {
@@ -136,7 +182,7 @@ export async function getProgramDetail(id) {
       FROM batches b LEFT JOIN terms t ON t.id = b.intake_term_id LEFT JOIN curricula c ON c.id = b.curriculum_id
       WHERE b.program_id = :id ORDER BY b.code DESC`, { id }, ['sectionCount']),
   ]);
-  return { ...program, curricula, batches };
+  return { ...program, curricula, batches, readiness: await programReadiness(id), nextStatuses: PROGRAM_TRANSITIONS[program.status] ?? [] };
 }
 
 /* ------------------------------ Create (A-204) ---------------------------- */
@@ -144,9 +190,11 @@ export async function getProgramDetail(id) {
 export async function createProgram(input, actor) {
   await assertCodeFree(input.code);
   await assertDepartment(input.departmentId);
-  await assertDegreeLevel(input.degreeLevelId);
+  await assertFitsLevel(input);
+  assertPlos(input.plos);
   const row = Object.fromEntries(Object.keys(PROGRAM_COLUMNS).filter((key) => input[key] !== undefined).map((key) => [key, dbValue(input[key])]));
-  const id = await insertRow('programs', { ...row, status: input.status ?? 'draft' });
+  // Every programme starts as a draft; it goes live only through POST …/activate, which checks readiness (rule R7).
+  const id = await insertRow('programs', { ...row, status: 'draft' });
   if (input.plos?.length) await syncPlos(id, input.plos);
   await audit({ userId: actor.userId, action: 'create', entityType: 'program', entityId: id, after: input, context: actor.context });
   return getProgram(id);
@@ -157,8 +205,13 @@ export async function createProgram(input, actor) {
 export async function updateProgram(id, { version, plos, ...changes }, actor) {
   const before = await getProgram(id);
   if (changes.code && changes.code !== before.code) await assertCodeFree(changes.code, id);
-  await assertDepartment(changes.departmentId);
-  await assertDegreeLevel(changes.degreeLevelId);
+  if (changes.departmentId !== undefined && changes.departmentId !== before.departmentId) await assertDepartment(changes.departmentId);
+  const structureKeys = ['degreeLevelId', 'durationYears', 'totalSemesters', 'totalCreditHours'];
+  if (structureKeys.some((key) => changes[key] !== undefined && Number(changes[key]) !== Number(before[key]))) {
+    await assertFitsLevel({ ...pick(before, structureKeys), ...pick(changes, structureKeys) });
+  }
+  assertPlos(plos);
+  if (plos && before.status === 'active' && plos.length === 0) throw invalidField('plos', 'An active programme needs at least one PLO.');
   const fieldKeys = Object.keys(changes).filter((key) => key in PROGRAM_COLUMNS);
   if (fieldKeys.length) await updateVersioned(id, version, changes);
   else if (!plos) throw versionConflict();
@@ -170,10 +223,47 @@ export async function updateProgram(id, { version, plos, ...changes }, actor) {
 
 /* ------------------------------ Status ------------------------------------ */
 
+/** Rule R7: allowed lifecycle moves. `discontinued` is final — a programme is never re-opened, a new one is created. */
+export const PROGRAM_TRANSITIONS = {
+  draft: ['active'],
+  active: ['suspended', 'discontinued'],
+  suspended: ['active', 'discontinued'],
+  discontinued: [],
+};
+const STATUS_LABEL = { draft: 'draft', active: 'active', suspended: 'suspended', discontinued: 'discontinued' };
+const blocked = (message) => new AppError(409, 'INVALID_STATE', message);
+
+/** What stops this programme from going live — shown on the detail page and enforced by activate. */
+export async function programReadiness(id) {
+  const row = await selectOne(`SELECT p.id, p.department_id, d.code AS department_code, d.status AS department_status,
+      f.code AS faculty_code, f.status AS faculty_status,
+      (SELECT COUNT(*) FROM program_learning_outcomes x WHERE x.program_id = p.id) AS plo_count
+    FROM programs p JOIN departments d ON d.id = p.department_id JOIN faculties f ON f.id = d.faculty_id WHERE p.id = :id`, { id }, ['ploCount']);
+  return [
+    { key: 'faculty', label: `Faculty ${row.facultyCode} is active`, done: row.facultyStatus === 'active' },
+    { key: 'department', label: `Department ${row.departmentCode} is active`, done: row.departmentStatus === 'active' },
+    { key: 'plos', label: 'At least one programme learning outcome (PLO)', done: row.ploCount > 0 },
+  ];
+}
+
 export async function setProgramStatus(id, status, actor) {
-  const row = await selectOne('SELECT id, status FROM programs WHERE id = :id AND deleted_at IS NULL', { id });
+  const row = await selectOne('SELECT id, code, status FROM programs WHERE id = :id AND deleted_at IS NULL', { id });
   if (!row) throw notFound();
   if (row.status === status) return getProgram(id);
+  if (!PROGRAM_TRANSITIONS[row.status]?.includes(status)) {
+    throw blocked(row.status === 'discontinued'
+      ? `${row.code} is discontinued and cannot change status. Create a new programme instead.`
+      : `${row.code} is ${STATUS_LABEL[row.status]}; it cannot move to ${STATUS_LABEL[status]}.`);
+  }
+  if (status === 'active') {
+    const missing = (await programReadiness(id)).filter((item) => !item.done).map((item) => item.label);
+    if (missing.length) throw blocked(`${row.code} is not ready to go live: ${missing.join('; ')}.`);
+  }
+  if (status === 'discontinued') {
+    const open = await selectOne(`SELECT ac.code FROM admission_cycle_programs acp JOIN admission_cycles ac ON ac.id = acp.cycle_id
+      WHERE acp.program_id = :id AND ac.status IN ('draft', 'open') LIMIT 1`, { id });
+    if (open) throw blocked(`${row.code} is offered in admission cycle ${open.code}. Close its seats there first, or suspend the programme.`);
+  }
   await sequelize.query('UPDATE programs SET status = :status, version = version + 1 WHERE id = :id', { replacements: { id, status }, type: QueryTypes.BULKUPDATE });
   await audit({ userId: actor.userId, action: status === 'active' ? 'activate' : (status === 'suspended' ? 'suspend' : 'deactivate'), entityType: 'program', entityId: id, before: { status: row.status }, after: { status }, context: actor.context });
   return getProgram(id);
@@ -183,9 +273,18 @@ export async function setProgramStatus(id, status, actor) {
 
 export async function deleteProgram(id, actor) {
   const program = await getProgram(id);
-  const blockers = [[program.curriculaCount, 'curriculum'], [program.batchCount, 'batch']]
-    .filter(([count]) => count > 0).map(([count, label]) => `${count} ${label}${count === 1 ? '' : label === 'curriculum' ? 'a' : 'es'}`);
-  if (blockers.length) throw inUse(`Cannot delete: ${program.code} still has ${blockers.join(', ')}. Remove them first, or suspend the programme.`);
+  if (program.status !== 'draft') throw blocked(`${program.code} has been live, so it stays on record. Suspend or discontinue it instead of deleting.`);
+  const usage = await selectOne(`SELECT
+      (SELECT COUNT(*) FROM students s WHERE s.program_id = :id) AS students,
+      (SELECT COUNT(*) FROM admission_cycle_programs acp WHERE acp.program_id = :id) AS cycles,
+      (SELECT COUNT(*) FROM fee_structures fs WHERE fs.program_id = :id) AS fees`, { id }, ['students', 'cycles', 'fees']);
+  const plural = (count, one, many) => `${count} ${count === 1 ? one : many}`;
+  const blockers = [
+    [program.curriculaCount, 'curriculum', 'curricula'], [program.batchCount, 'batch', 'batches'],
+    [usage.students, 'student record', 'student records'], [usage.cycles, 'admission cycle', 'admission cycles'],
+    [usage.fees, 'fee structure', 'fee structures'],
+  ].filter(([count]) => count > 0).map(([count, one, many]) => plural(count, one, many));
+  if (blockers.length) throw inUse(`Cannot delete: ${program.code} is used by ${blockers.join(', ')}. Remove them first.`);
   await sequelize.query('DELETE FROM program_learning_outcomes WHERE program_id = :id', { replacements: { id }, type: QueryTypes.BULKDELETE });
   await sequelize.query('UPDATE programs SET deleted_at = NOW(3), version = version + 1 WHERE id = :id AND deleted_at IS NULL', { replacements: { id }, type: QueryTypes.BULKUPDATE });
   await audit({ userId: actor.userId, action: 'delete', entityType: 'program', entityId: id, before: pick(program, ['code', 'name', 'status']), context: actor.context });
@@ -193,10 +292,35 @@ export async function deleteProgram(id, actor) {
 
 /* ------------------------------ PLOs -------------------------------------- */
 
+/**
+ * Saves the PLO list in place. Rows keep their id (matched by `id`, else by code), so the CLO → PLO mappings that
+ * courses hold (clo_plo_mappings, ON DELETE CASCADE) survive an edit. Removing a PLO that a course outcome maps to
+ * is refused with IN_USE instead of silently dropping those mappings.
+ */
 async function syncPlos(programId, plos) {
-  await sequelize.query('DELETE FROM program_learning_outcomes WHERE program_id = :programId', { replacements: { programId }, type: QueryTypes.BULKDELETE });
-  for (let i = 0; i < plos.length; i++) {
-    await insertRow('program_learning_outcomes', { programId, code: plos[i].code, statement: plos[i].statement, sortOrder: i });
+  const existing = await select(`SELECT o.id, o.code, (SELECT COUNT(*) FROM clo_plo_mappings m WHERE m.plo_id = o.id) AS mapped
+    FROM program_learning_outcomes o WHERE o.program_id = :programId`, { programId }, ['mapped']);
+  const byId = new Map(existing.map((row) => [row.id, row]));
+  const byCode = new Map(existing.map((row) => [row.code.toUpperCase(), row]));
+  const kept = new Set();
+  const plan = plos.map((plo, index) => {
+    const match = (plo.id && byId.get(plo.id)) || (!plo.id && byCode.get(plo.code.toUpperCase())) || null;
+    if (match && !kept.has(match.id)) { kept.add(match.id); return { ...plo, id: match.id, index }; }
+    return { ...plo, id: null, index };
+  });
+  const removed = existing.filter((row) => !kept.has(row.id));
+  const mapped = removed.filter((row) => row.mapped > 0);
+  if (mapped.length) {
+    throw inUse(`${mapped.map((row) => row.code).join(', ')} ${mapped.length === 1 ? 'is' : 'are'} mapped to course outcomes (CLOs). Unmap ${mapped.length === 1 ? 'it' : 'them'} in the course catalogue first.`);
+  }
+  const run = (sql, replacements, type = QueryTypes.BULKUPDATE) => sequelize.query(sql, { replacements, type });
+  if (removed.length) await run('DELETE FROM program_learning_outcomes WHERE id IN (:ids)', { ids: removed.map((row) => row.id) }, QueryTypes.BULKDELETE);
+  // Two passes so swapping codes (PLO1 <-> PLO2) never trips the (program_id, code) unique key.
+  for (const plo of plan.filter((item) => item.id)) await run("UPDATE program_learning_outcomes SET code = CONCAT('~', id) WHERE id = :id", { id: plo.id });
+  for (const plo of plan) {
+    const values = { code: plo.code.toUpperCase(), statement: plo.statement, sortOrder: plo.index };
+    if (plo.id) await run('UPDATE program_learning_outcomes SET code = :code, statement = :statement, sort_order = :sortOrder WHERE id = :id', { ...values, id: plo.id });
+    else await insertRow('program_learning_outcomes', { programId, ...values });
   }
 }
 

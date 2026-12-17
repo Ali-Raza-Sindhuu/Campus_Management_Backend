@@ -123,6 +123,9 @@ const departmentBody = z.object({
 
 const actorOf = (request) => ({ userId: request.auth.userId, context: auditContext(request) });
 
+adminRouter.get('/academic/structure', requirePermission('academic.faculties.view'), handle(async (_request, response) => {
+  ok(response, await structure.structureTree());
+}));
 adminRouter.get('/lookups/faculties', handle(async (_request, response) => ok(response, await structure.facultyLookup())));
 
 adminRouter.get('/academic/faculties', requirePermission('academic.faculties.view'), handle(async (request, response) => {
@@ -185,7 +188,11 @@ adminRouter.delete('/academic/departments/:id', requirePermission('academic.depa
 
 /* ---- A-203 Programmes / A-204 Programme form / A-205 Programme detail (docs/13 §4) ---- */
 
-const ploItem = z.object({ code: z.string().trim().min(1).max(10), statement: z.string().trim().min(1).max(500) });
+const ploItem = z.object({
+  id: z.coerce.number().int().positive().optional(),
+  code: z.string().trim().min(2, 'e.g. PLO1').max(10).regex(/^[A-Za-z0-9-]+$/, 'Letters, numbers and dashes only').transform((value) => value.toUpperCase()),
+  statement: z.string().trim().min(10, 'Write the outcome as a full sentence').max(500),
+});
 const programBody = z.object({
   code: structureCode,
   name: z.string().trim().min(3, 'Use at least 3 characters').max(190),
@@ -203,9 +210,8 @@ const programBody = z.object({
   heroImageUrl: imageUrl.optional(),
   isFeatured: z.boolean().optional(),
   isPublic: z.boolean().optional(),
-  plos: z.array(ploItem).optional(),
-  status: z.enum(['draft', 'active', 'suspended', 'discontinued']).optional(),
-});
+  plos: z.array(ploItem).max(20, 'Use at most 20 PLOs').optional(),
+}); // `status` is not accepted here (stripped): it changes only through POST …/activate|suspend|discontinue (rule R7).
 const programModes = z.enum(['morning', 'evening', 'weekend']);
 const programStatuses = z.enum(['draft', 'active', 'suspended', 'discontinued']);
 
@@ -263,8 +269,8 @@ adminRouter.delete('/academic/programs/:id', requirePermission('academic.program
 const courseTypes = z.enum(['core', 'elective', 'general', 'thesis', 'project', 'internship']);
 const courseStatuses = z.enum(['active', 'inactive']);
 const courseCode = z.string().trim().min(2).max(20).regex(/^[A-Za-z0-9-]+$/).transform((value) => value.toUpperCase());
-const cloItem = z.object({ code: z.string().trim().min(1).max(10), statement: z.string().trim().min(1).max(500), bloomLevel: z.string().trim().max(30).optional().nullable(), mappedPlos: z.array(idParam).max(50).optional() });
-const prerequisiteItem = z.object({ courseId: idParam, minGrade: z.string().trim().max(5).optional().nullable(), ruleGroup: z.coerce.number().int().min(1).max(99).default(1) });
+const cloItem = z.object({ id: z.coerce.number().int().positive().optional(), code: z.string().trim().min(2, 'e.g. CLO1').max(10).regex(/^[A-Za-z0-9-]+$/, 'Letters, numbers and dashes only'), statement: z.string().trim().min(1).max(500), bloomLevel: z.string().trim().max(30).optional().nullable(), mappedPlos: z.array(idParam).max(50).optional() });
+const prerequisiteItem = z.object({ courseId: idParam, minGrade: z.string().trim().max(5).transform((value) => value.toUpperCase()).optional().nullable(), ruleGroup: z.coerce.number().int().min(1).max(99).default(1) });
 const courseBody = z.object({
   code: courseCode,
   title: z.string().trim().min(3).max(190),
@@ -320,7 +326,7 @@ adminRouter.delete('/academic/courses/:id', requirePermission('academic.courses.
 /* ---- A-207/A-208 Curricula and builder ---- */
 const curriculumStatuses = z.enum(['draft', 'submitted', 'approved', 'active', 'retired']);
 const curriculumBody = z.object({ code: z.string().trim().min(2).max(30).regex(/^[A-Za-z0-9-]+$/).transform((value) => value.toUpperCase()),
-  name: z.string().trim().min(3).max(190), programId: idParam, effectiveFromBatchYear: z.coerce.number().int().min(2000).max(2200), totalCreditHours: z.coerce.number().int().min(1).max(999) });
+  name: z.string().trim().min(3).max(190), programId: idParam, effectiveFromBatchYear: z.coerce.number().int().min(2000).max(2200), totalCreditHours: z.coerce.number().int().min(1).max(999).optional() });
 const curriculumCourse = z.object({ courseId: idParam, semesterNumber: z.coerce.number().int().min(1).max(20), courseCategory: z.enum(['core','major_elective','gen_ed','interdisciplinary']), electiveGroupIndex: z.number().int().min(0).nullable().optional() });
 const curriculumPlan = z.object({ version, courses: z.array(curriculumCourse).max(300), electiveGroups: z.array(z.object({ name: z.string().trim().min(2).max(120), minCredits: z.coerce.number().int().min(0).max(999), minCourses: z.coerce.number().int().min(0).max(30) })).max(50) });
 adminRouter.get('/lookups/programs', handle(async (_request, response) => ok(response, await curricula.curriculumProgramLookup())));
@@ -336,9 +342,18 @@ adminRouter.post('/academic/curricula/:id/clone', requirePermission('academic.cu
   const body = z.object({ code: curriculumBody.shape.code, name: curriculumBody.shape.name, effectiveFromBatchYear: curriculumBody.shape.effectiveFromBatchYear }).parse(request.body);
   created(response, await curricula.cloneCurriculum(idParam.parse(request.params.id), body, actorOf(request)), 'Curriculum cloned');
 }));
-for (const [action, permission] of [['submit','academic.curricula.update'],['approve','academic.curricula.approve'],['activate','academic.curricula.update'],['retire','academic.curricula.update']]) {
-  adminRouter.post(`/academic/curricula/:id/${action}`, requirePermission(permission), handle(async (request, response) => ok(response, await curricula.transitionCurriculum(idParam.parse(request.params.id), action, actorOf(request)), `Curriculum ${action}d`)));
+// C9: returning a submitted scheme is a reviewer's act, so it needs the approve permission and a note.
+const PAST = { submit: 'submitted', return: 'returned to draft', approve: 'approved', activate: 'activated', retire: 'retired' };
+for (const [action, permission] of [['submit','academic.curricula.update'],['return','academic.curricula.approve'],['approve','academic.curricula.approve'],['activate','academic.curricula.update'],['retire','academic.curricula.update']]) {
+  adminRouter.post(`/academic/curricula/:id/${action}`, requirePermission(permission), handle(async (request, response) => {
+    const { note } = z.object({ note: z.string().trim().max(500).optional() }).parse(request.body ?? {});
+    ok(response, await curricula.transitionCurriculum(idParam.parse(request.params.id), action, actorOf(request), { note }), `Curriculum ${PAST[action]}`);
+  }));
 }
+adminRouter.get('/academic/curricula/:id/versions', requirePermission('academic.curricula.view'), handle(async (request, response) => ok(response, await curricula.siblingCurricula(idParam.parse(request.params.id)))));
+adminRouter.get('/academic/curricula/:id/compare/:otherId', requirePermission('academic.curricula.view'), handle(async (request, response) => {
+  ok(response, await curricula.compareCurricula(idParam.parse(request.params.id), idParam.parse(request.params.otherId)));
+}));
 adminRouter.delete('/academic/curricula/:id', requirePermission('academic.curricula.delete'), handle(async (request, response) => { await curricula.deleteCurriculum(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Curriculum deleted'); }));
 
 /* ---- A-209 Grading schemes and academic policies ---- */
@@ -360,21 +375,41 @@ const termBody = z.object({ academicYearId: idParam, code: structureCode, name: 
 const eventCategories = z.enum(['holiday','exam','registration','event','deadline']);
 const eventBody = z.object({ title: z.string().trim().min(3).max(190), category: eventCategories, startsOn: z.iso.date(), endsOn: termDate, termId: roomId, isPublic: z.boolean().default(true), description: text(500).optional() });
 adminRouter.get('/academic/years', requirePermission('academic.terms.view'), handle(async (_request, response) => ok(response, await operations.listAcademicYears())));
+const yearBody = z.object({ code: z.string().trim().min(4).max(20), startsOn: z.iso.date(), endsOn: z.iso.date() });
 adminRouter.post('/academic/years', requirePermission('academic.terms.create'), handle(async (request, response) => {
-  const body = z.object({ code: z.string().trim().min(4).max(20), startsOn: z.iso.date(), endsOn: z.iso.date() }).refine((value) => value.startsOn <= value.endsOn, { path: ['endsOn'], message: 'End date must be on or after start date' }).parse(request.body);
-  created(response, await operations.createAcademicYear(body, actorOf(request)), 'Academic year created');
+  created(response, await operations.createAcademicYear(yearBody.parse(request.body), actorOf(request)), 'Academic year created');
+}));
+adminRouter.patch('/academic/years/:id', requirePermission('academic.terms.update'), handle(async (request, response) => {
+  ok(response, await operations.updateAcademicYear(idParam.parse(request.params.id), yearBody.partial().parse(request.body), actorOf(request)), 'Academic year updated');
+}));
+for (const action of ['make-current', 'close']) {
+  adminRouter.post(`/academic/years/:id/${action}`, requirePermission('academic.terms.update'), handle(async (request, response) => {
+    ok(response, await operations.transitionAcademicYear(idParam.parse(request.params.id), action, actorOf(request)), action === 'close' ? 'Academic year closed' : 'Academic year is now current');
+  }));
+}
+adminRouter.delete('/academic/years/:id', requirePermission('academic.terms.delete'), handle(async (request, response) => {
+  await operations.deleteAcademicYear(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Academic year deleted');
 }));
 adminRouter.get('/academic/terms', requirePermission('academic.terms.view'), handle(async (request, response) => {
   const query = parseListQuery(request.query, { sorts: operations.TERM_SORTS, defaultSort: 'starts', filters: { status: termStatuses, type: termTypes } });
   paginated(response, await operations.listTerms(query), query);
 }));
 adminRouter.post('/academic/terms', requirePermission('academic.terms.create'), handle(async (request, response) => created(response, await operations.createTerm(termBody.parse(request.body), actorOf(request)), 'Term created')));
-adminRouter.patch('/academic/terms/:id', requirePermission('academic.terms.update'), handle(async (request, response) => ok(response, await operations.updateTerm(idParam.parse(request.params.id), termBody.partial().extend({ version }), actorOf(request)), 'Term updated')));
-for (const action of ['open-registration','start-classes','begin-exams','publish-results','close']) {
-  adminRouter.post(`/academic/terms/:id/${action}`, requirePermission('academic.terms.update'), handle(async (request, response) => ok(response, await operations.transitionTerm(idParam.parse(request.params.id), action, actorOf(request)), `Term ${action}d`)));
+// Fixed 2026-12-17: the body is parsed (it used to pass the schema object itself, so no edit ever applied).
+adminRouter.get('/academic/terms/:id', requirePermission('academic.terms.view'), handle(async (request, response) => ok(response, await operations.getTerm(idParam.parse(request.params.id)))));
+adminRouter.patch('/academic/terms/:id', requirePermission('academic.terms.update'), handle(async (request, response) => {
+  const body = termBody.omit({ academicYearId: true, code: true }).partial().extend({ version }).parse(request.body);
+  ok(response, await operations.updateTerm(idParam.parse(request.params.id), body, actorOf(request)), 'Term updated');
+}));
+const TERM_DONE = { 'open-registration': 'Registration opened', 'start-classes': 'Classes started', 'begin-exams': 'Examinations begun', 'publish-results': 'Results stage started', close: 'Term closed' };
+for (const action of Object.keys(TERM_DONE)) {
+  adminRouter.post(`/academic/terms/:id/${action}`, requirePermission('academic.terms.update'), handle(async (request, response) => ok(response, await operations.transitionTerm(idParam.parse(request.params.id), action, actorOf(request)), TERM_DONE[action])));
 }
+adminRouter.delete('/academic/terms/:id', requirePermission('academic.terms.delete'), handle(async (request, response) => {
+  await operations.deleteTerm(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Term deleted');
+}));
 adminRouter.get('/academic/calendar-events', requirePermission('academic.calendar.view'), handle(async (request, response) => {
-  const query = parseListQuery(request.query, { sorts: operations.EVENT_SORTS, defaultSort: 'date', filters: { category: eventCategories, term: optionalCode } });
+  const query = parseListQuery(request.query, { sorts: operations.EVENT_SORTS, defaultSort: 'date', filters: { category: eventCategories, term: optionalCode, from: z.iso.date(), to: z.iso.date() } });
   paginated(response, await operations.listCalendarEvents(query), query);
 }));
 adminRouter.post('/academic/calendar-events', requirePermission('academic.calendar.create'), handle(async (request, response) => created(response, await operations.createCalendarEvent(eventBody.parse(request.body), actorOf(request)), 'Calendar event created')));
@@ -387,8 +422,8 @@ const batchBody = z.object({ code: structureCode, name: z.string().trim().min(2)
 const batchSectionBody = z.object({ code: z.string().trim().min(1).max(10).regex(/^[A-Za-z0-9-]+$/).transform((value) => value.toUpperCase()), capacity: z.coerce.number().int().min(1).max(500), advisorEmployeeId: idParam.nullable().optional(), shift: z.string().trim().max(20).optional().nullable() });
 adminRouter.get('/lookups/batches', requirePermission('academic.batches.view'), handle(async (_request, response) => ok(response, await batches.batchLookups())));
 adminRouter.get('/lookups/curricula', requirePermission('academic.curricula.view'), handle(async (request, response) => {
-  const { programId } = z.object({ programId: idParam.optional() }).parse(request.query);
-  ok(response, await batches.curriculumLookup(programId));
+  const { programId, intakeYear } = z.object({ programId: idParam.optional(), intakeYear: z.coerce.number().int().min(2000).max(2200).optional() }).parse(request.query);
+  ok(response, await batches.curriculumLookup(programId, intakeYear));
 }));
 adminRouter.get('/lookups/terms', requirePermission('academic.terms.view'), handle(async (_request, response) => ok(response, await batches.termLookup())));
 adminRouter.get('/academic/batches', requirePermission('academic.batches.view'), handle(async (request, response) => {
@@ -399,42 +434,61 @@ adminRouter.get('/academic/batches/:id', requirePermission('academic.batches.vie
 adminRouter.post('/academic/batches', requirePermission('academic.batches.create'), handle(async (request, response) => created(response, await batches.createBatch(batchBody.parse(request.body), actorOf(request)), 'Batch created')));
 adminRouter.patch('/academic/batches/:id', requirePermission('academic.batches.update'), handle(async (request, response) => ok(response, await batches.updateBatch(idParam.parse(request.params.id), batchBody.partial().extend({ version }).parse(request.body), actorOf(request)), 'Batch updated')));
 adminRouter.post('/academic/batches/:id/sections', requirePermission('academic.batches.update'), handle(async (request, response) => created(response, await batches.createBatchSection(idParam.parse(request.params.id), batchSectionBody.parse(request.body), actorOf(request)), 'Batch section created')));
+adminRouter.patch('/academic/batches/:id/sections/:sectionId', requirePermission('academic.batches.update'), handle(async (request, response) => {
+  ok(response, await batches.updateBatchSection(idParam.parse(request.params.id), idParam.parse(request.params.sectionId), batchSectionBody.partial().parse(request.body), actorOf(request)), 'Batch section updated');
+}));
+adminRouter.delete('/academic/batches/:id/sections/:sectionId', requirePermission('academic.batches.update'), handle(async (request, response) => {
+  await batches.deleteBatchSection(idParam.parse(request.params.id), idParam.parse(request.params.sectionId), actorOf(request)); ok(response, null, 'Batch section deleted');
+}));
 adminRouter.delete('/academic/batches/:id', requirePermission('academic.batches.delete'), handle(async (request, response) => { await batches.deleteBatch(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Batch deleted'); }));
 
 /* ---- A-224 Course offerings ---- */
 const offeringStatuses = z.enum(['planned','open','closed','cancelled']);
 const offeringQuery = z.object({ termId: idParam });
-const offeringCreateBody = z.object({ termId: idParam, courseId: idParam, offeredForBatchId: roomId.optional() });
-const generationBody = z.object({ termId: idParam, batchIds: z.array(idParam).min(1).max(100), semesterNumber: z.coerce.number().int().min(1).max(20) });
+const offeringCreateBody = z.object({ termId: idParam, courseId: idParam, offeredForBatchId: roomId.optional(), createSections: z.boolean().default(false) });
+// S2: the semester is worked out per batch from its intake; `semesterNumber` only overrides it.
+const generationBody = z.object({ termId: idParam, batchIds: z.array(idParam).min(1).max(100), semesterNumber: z.coerce.number().int().min(1).max(20).optional(),
+  createSections: z.boolean().default(false), courseIds: z.array(z.string().regex(/^\d+:\d+$/)).max(500).optional() });
 adminRouter.get('/academic/course-offerings', requirePermission('academic.course-offerings.view'), handle(async (request, response) => {
   const { termId } = offeringQuery.parse(request.query);
-  const query = parseListQuery(request.query, { sorts: offerings.OFFERING_SORTS, defaultSort: 'course', filters: { termId: idParam, status: offeringStatuses, department: structureCode } });
+  const query = parseListQuery(request.query, { sorts: offerings.OFFERING_SORTS, defaultSort: 'course', filters: { termId: idParam, status: offeringStatuses, department: structureCode, batch: structureCode } });
   paginated(response, await offerings.listOfferings({ ...query, filters: { ...query.filters, termId } }), query);
 }));
 adminRouter.post('/academic/course-offerings/generate/preview', requirePermission('academic.course-offerings.create'), handle(async (request, response) => ok(response, await offerings.previewOfferings(generationBody.parse(request.body)))));
 adminRouter.post('/academic/course-offerings/generate', requirePermission('academic.course-offerings.create'), handle(async (request, response) => created(response, await offerings.generateOfferings(generationBody.parse(request.body), actorOf(request)), 'Course offerings generated')));
 adminRouter.post('/academic/course-offerings', requirePermission('academic.course-offerings.create'), handle(async (request, response) => created(response, await offerings.createOffering(offeringCreateBody.parse(request.body), actorOf(request)), 'Course offering created')));
+const OFFERING_DONE = { open: 'Offering opened', close: 'Offering closed', cancel: 'Offering cancelled' };
 for (const action of ['open','close','cancel']) {
-  adminRouter.post(`/academic/course-offerings/:id/${action}`, requirePermission('academic.course-offerings.update'), handle(async (request, response) => { await offerings.setOfferingStatus(idParam.parse(request.params.id), action, actorOf(request)); ok(response, null, `Offering ${action}d`); }));
+  adminRouter.post(`/academic/course-offerings/:id/${action}`, requirePermission('academic.course-offerings.update'), handle(async (request, response) => ok(response, await offerings.setOfferingStatus(idParam.parse(request.params.id), action, actorOf(request)), OFFERING_DONE[action])));
 }
+adminRouter.delete('/academic/course-offerings/:id', requirePermission('academic.course-offerings.delete'), handle(async (request, response) => { await offerings.deleteOffering(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Offering deleted'); }));
 
 /* ---- A-225/A-226 class sections and timetable ---- */
 const sectionStatuses = z.enum(['planned','active','cancelled']);
-const sectionBody = z.object({ courseOfferingId: idParam, code: z.string().trim().min(1).max(10).regex(/^[A-Za-z0-9-]+$/).transform((value) => value.toUpperCase()), batchSectionId: roomId.optional(), maxSeats: z.coerce.number().int().min(1).max(500), gradingSchemeId: roomId.optional(), delivery: z.enum(['onsite','online','hybrid']).default('onsite') });
-const sectionUpdateBody = z.object({ code: z.string().trim().min(1).max(10).optional(), maxSeats: z.coerce.number().int().min(1).max(500).optional(), instructorEmployeeId: roomId.nullable().optional(), coInstructorEmployeeId: roomId.nullable().optional(), gradingSchemeId: roomId.nullable().optional(), delivery: z.enum(['onsite','online','hybrid']).optional(), status: sectionStatuses.optional(), version });
+const sectionCode = z.string().trim().min(1).max(10).regex(/^[A-Za-z0-9-]+$/, 'Letters, numbers and dashes only').transform((value) => value.toUpperCase());
+const sectionBody = z.object({ courseOfferingId: idParam, code: sectionCode, batchSectionId: roomId.optional(), maxSeats: z.coerce.number().int().min(1).max(500), instructorEmployeeId: roomId.optional(), coInstructorEmployeeId: roomId.optional(), gradingSchemeId: roomId.optional(), delivery: z.enum(['onsite','online','hybrid']).default('onsite') });
+// S10: status changes only through the offering (open) or cancel; it is not a form field.
+const sectionUpdateBody = z.object({ code: sectionCode.optional(), maxSeats: z.coerce.number().int().min(1).max(500).optional(), instructorEmployeeId: roomId.nullable().optional(), coInstructorEmployeeId: roomId.nullable().optional(), gradingSchemeId: roomId.nullable().optional(), delivery: z.enum(['onsite','online','hybrid']).optional(), version });
 adminRouter.get('/academic/class-sections', requirePermission('academic.class-sections.view'), handle(async (request, response) => {
-  const query = parseListQuery(request.query, { sorts: scheduling.SECTION_SORTS, defaultSort: 'course', filters: { termId: idParam, department: structureCode, instructorId: idParam, unassignedOnly: z.enum(['true','false']).transform((value) => value === 'true') } });
+  const query = parseListQuery(request.query, { sorts: scheduling.SECTION_SORTS, defaultSort: 'course', filters: { termId: idParam, department: structureCode, instructorId: idParam, status: sectionStatuses, unassignedOnly: z.enum(['true','false']).transform((value) => value === 'true'), unscheduledOnly: z.enum(['true','false']).transform((value) => value === 'true') } });
   paginated(response, await scheduling.listClassSections(query), query);
 }));
 adminRouter.get('/academic/class-sections/lookups/instructors', requirePermission('academic.class-sections.view'), handle(async (_request,response)=>ok(response,await scheduling.listFacultyEmployees())));
 adminRouter.post('/academic/class-sections', requirePermission('academic.class-sections.create'), handle(async (request, response) => created(response, await scheduling.createClassSection(sectionBody.parse(request.body), actorOf(request)), 'Class section created')));
 adminRouter.patch('/academic/class-sections/:id', requirePermission('academic.class-sections.update'), handle(async (request, response) => ok(response, await scheduling.updateClassSection(idParam.parse(request.params.id), sectionUpdateBody.parse(request.body), actorOf(request)), 'Class section updated')));
+adminRouter.get('/academic/class-sections/:id', requirePermission('academic.class-sections.view'), handle(async (request, response) => ok(response, await scheduling.getClassSection(idParam.parse(request.params.id)))));
+adminRouter.post('/academic/class-sections/:id/cancel', requirePermission('academic.class-sections.update'), handle(async (request, response) => ok(response, await scheduling.cancelClassSection(idParam.parse(request.params.id), actorOf(request)), 'Class section cancelled')));
+adminRouter.delete('/academic/class-sections/:id', requirePermission('academic.class-sections.delete'), handle(async (request, response) => { await scheduling.deleteClassSection(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Class section deleted'); }));
 adminRouter.get('/academic/teaching-periods', requirePermission('academic.timetable.view'), handle(async (_request, response) => ok(response, await scheduling.listTeachingPeriods())));
 adminRouter.post('/academic/teaching-periods', requirePermission('academic.timetable.update'), handle(async (request, response) => created(response, await scheduling.createTeachingPeriod(z.object({ code: structureCode, startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), sortOrder: z.coerce.number().int().min(0).max(999) }).parse(request.body), actorOf(request)), 'Teaching period created')));
-const slotBody = z.object({ classSectionId: idParam, dayOfWeek: z.coerce.number().int().min(1).max(7), startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), roomId: idParam, slotType: z.enum(['lecture','lab','tutorial']).default('lecture') }).refine((value) => value.startTime < value.endTime, { path: ['endTime'], message: 'End time must be after start time' });
+const slotBody = z.object({ classSectionId: idParam, dayOfWeek: z.coerce.number().int().min(1, 'Monday is 1').max(6, 'Teaching days are Monday to Saturday'), startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), roomId: idParam, slotType: z.enum(['lecture','lab','tutorial']).default('lecture') }).refine((value) => value.startTime < value.endTime, { path: ['endTime'], message: 'End time must be after start time' });
 adminRouter.get('/academic/timetable', requirePermission('academic.timetable.view'), handle(async (request, response) => {
   const query = z.object({ termId: idParam, view: z.enum(['department','batch','room','instructor']).optional(), viewId: z.string().trim().max(30).optional() }).parse(request.query);
   ok(response, await scheduling.listTimetable(query));
+}));
+adminRouter.get('/academic/timetable/free-rooms', requirePermission('academic.timetable.view'), handle(async (request, response) => {
+  const input = z.object({ classSectionId: idParam, dayOfWeek: z.coerce.number().int().min(1).max(6), startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), slotType: z.enum(['lecture','lab','tutorial']).default('lecture') }).parse(request.query);
+  ok(response, await scheduling.freeRooms(input));
 }));
 adminRouter.post('/academic/timetable-slots', requirePermission('academic.timetable.update'), handle(async (request, response) => created(response, await scheduling.createTimetableSlot(slotBody.parse(request.body), actorOf(request)), 'Timetable slot created')));
 adminRouter.delete('/academic/timetable-slots/:id', requirePermission('academic.timetable.update'), handle(async (request, response) => { await scheduling.deleteTimetableSlot(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Timetable slot deleted'); }));

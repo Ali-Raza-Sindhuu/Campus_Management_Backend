@@ -25,7 +25,7 @@ const departments = [
 ];
 
 // code, name, short, dept, level, years, semesters, credits, mode, featured, summary, careers
-const programs = [
+export const programs = [
   ['BSCS', 'BS Computer Science', 'BSCS', 'CS', 'BS', 4, 8, 133, 'morning', true, 'Algorithms, systems, AI and software development with a strong mathematical foundation.', ['Software Engineer', 'Data Scientist', 'Machine Learning Engineer', 'Systems Analyst']],
   ['BSAI', 'BS Artificial Intelligence', 'BSAI', 'CS', 'BS', 4, 8, 133, 'morning', true, 'Machine learning, deep learning, computer vision and responsible AI.', ['AI Engineer', 'ML Researcher', 'Computer Vision Engineer']],
   ['BSSE', 'BS Software Engineering', 'BSSE', 'SE', 'BS', 4, 8, 133, 'morning', true, 'Engineering reliable software at scale — requirements to deployment.', ['Software Engineer', 'QA Engineer', 'DevOps Engineer', 'Product Manager']],
@@ -47,7 +47,7 @@ const genEd = [
   ['GE-104', 'Expository Writing', 3, 'gen_ed'], ['GE-105', 'Quantitative Reasoning', 3, 'gen_ed'], ['GE-106', 'Civics & Community Engagement', 2, 'gen_ed'],
 ];
 
-const curricula = {
+export const curricula = {
   BSCS: [
     [['CS-101', 'Programming Fundamentals', 4], ['CS-102', 'Introduction to Computing', 3], ['MATH-101', 'Calculus & Analytical Geometry', 3], 'GE-101', 'GE-102'],
     [['CS-111', 'Object Oriented Programming', 4], ['CS-112', 'Digital Logic Design', 4], ['MATH-111', 'Discrete Structures', 3], 'GE-103', 'GE-104'],
@@ -60,8 +60,50 @@ const curricula = {
   ],
 };
 
+/** Elective groups per scheme: options are listed in the semester where they run; students pick the minimum (docs/13 §4.1 C4). */
+export const electiveGroups = {
+  BSCS: [{ name: 'Computing electives', minCredits: 6, minCourses: 2, options: [
+    [7, 'CS-421', 'Natural Language Processing', 3], [7, 'CS-422', 'Computer Vision', 3],
+    [8, 'CS-423', 'Blockchain Applications', 3], [8, 'CS-424', 'Mobile Application Development', 3],
+  ] }],
+};
+
+const INTERDISCIPLINARY = ['Principles of Economics', 'Introduction to Psychology', 'Environmental Science', 'Introduction to Sociology', 'Business Communication', 'Data Literacy'];
+const genEdCredits = () => Object.fromEntries(genEd.map(([code, , credits]) => [code, credits]));
+
+/**
+ * Makes a demo scheme add up to the programme's credit hours exactly (rule C4): undergraduate schemes get a 3-credit
+ * internship and interdisciplinary courses (HEC UG framework buckets) from semester 5; graduate schemes that overshoot
+ * drop taught courses (never the thesis). Group options are excluded; the groups' minimum credits are counted.
+ */
+export function fitToCredits(scheme, target, prefix, undergraduate, groupCredits = 0) {
+  const ge = genEdCredits();
+  const credit = (course) => (typeof course === 'string' ? ge[course] : course[2]);
+  let diff = target - groupCredits - scheme.flat().reduce((sum, course) => sum + credit(course), 0);
+  const last = scheme.length;
+  const load = (index) => scheme[index].reduce((sum, course) => sum + credit(course), 0);
+  // Added courses go to the lightest semester from the second year on (never the first year or the final semester).
+  const lightest = () => { let best = Math.min(2, last - 1); for (let i = best; i < Math.max(best + 1, last - 1); i++) if (load(i) < load(best)) best = i; return best; };
+  if (undergraduate && diff >= 3) { scheme[last - 2].push([`${prefix}-INT`, 'Supervised Internship', 3, { type: 'internship' }]); diff -= 3; }
+  let n = 0;
+  while (diff >= 3) {
+    const semester = lightest();
+    scheme[semester].push([`${prefix}-ID${n + 1}`, INTERDISCIPLINARY[n] ?? `Interdisciplinary Elective ${n + 1}`, 3, { category: 'interdisciplinary' }]);
+    n += 1; diff -= 3;
+  }
+  if (diff > 0) { scheme[lightest()].push([`${prefix}-SEM`, 'Research Seminar', diff]); diff = 0; }
+  while (diff < 0) {
+    const busiest = scheme.reduce((best, courses, index) => (courses.length > scheme[best].length ? index : best), 0);
+    const index = scheme[busiest].findLastIndex((course) => typeof course !== 'string' && !/thesis|dissertation|project/i.test(course[1]));
+    if (index < 0) break;
+    diff += credit(scheme[busiest][index]);
+    scheme[busiest].splice(index, 1);
+  }
+  return scheme;
+}
+
 /** Generic curriculum for programmes without a detailed scheme in the demo data. */
-function genericCurriculum(program) {
+export function genericCurriculum(program) {
   const [code, name, , dept, level, , semesters] = program;
   const result = [];
   for (let semester = 1; semester <= semesters; semester += 1) {
@@ -150,51 +192,66 @@ export async function run(sequelize) {
       await insert(sequelize, 'program_learning_outcomes', { programId, code: `PLO${plo + 1}`, statement, sortOrder: plo });
     }
 
-    const scheme = curricula[code] ?? genericCurriculum(program);
+    const groups = electiveGroups[code] ?? [];
+    const scheme = fitToCredits(structuredClone(curricula[code] ?? genericCurriculum(program)), credits, code, level === 'BS' || level === 'BBA',
+      groups.reduce((sum, group) => sum + group.minCredits, 0));
     const curriculumId = await insert(sequelize, 'curricula', {
       programId, code: `${code}-2025`, name: `${shortName} Scheme of Studies 2025`, effectiveFromBatchYear: 2025, totalCreditHours: credits, status: 'active',
     });
+    const ensureCourse = async (courseCode, title, hours, options = {}) => {
+      if (!courseIds[courseCode]) {
+        courseIds[courseCode] = await insert(sequelize, 'courses', {
+          code: courseCode, title, departmentId: departmentIds[courseCode.startsWith('MATH') ? 'MATH' : dept],
+          creditHoursTheory: hours > 3 ? 3 : hours, creditHoursLab: hours > 3 ? hours - 3 : 0,
+          courseType: options.type ?? (/project|thesis|dissertation/i.test(title) ? 'project' : options.category === 'interdisciplinary' ? 'elective' : 'core'), status: 'active',
+        });
+      }
+      return courseIds[courseCode];
+    };
     let order = 0;
     for (const [semesterIndex, courses] of scheme.entries()) {
       for (const course of courses) {
-        let courseId;
-        let category = 'core';
         if (typeof course === 'string') {
-          courseId = courseIds[course];
-          category = 'gen_ed';
-        } else {
-          const [courseCode, title, hours] = course;
-          if (!courseIds[courseCode]) {
-            courseIds[courseCode] = await insert(sequelize, 'courses', {
-              code: courseCode, title, departmentId: departmentIds[courseCode.startsWith('MATH') ? 'MATH' : dept],
-              creditHoursTheory: hours > 3 ? 3 : hours, creditHoursLab: hours > 3 ? hours - 3 : 0,
-              courseType: /project|thesis|dissertation/i.test(title) ? 'project' : 'core', status: 'active',
-            });
-          }
-          courseId = courseIds[courseCode];
+          await insert(sequelize, 'curriculum_courses', { curriculumId, courseId: courseIds[course], semesterNumber: semesterIndex + 1, courseCategory: 'gen_ed', sortOrder: order++ });
+          continue;
         }
-        await insert(sequelize, 'curriculum_courses', { curriculumId, courseId, semesterNumber: semesterIndex + 1, courseCategory: category, sortOrder: order++ });
+        const [courseCode, title, hours, options = {}] = course;
+        const courseId = await ensureCourse(courseCode, title, hours, options);
+        await insert(sequelize, 'curriculum_courses', { curriculumId, courseId, semesterNumber: semesterIndex + 1, courseCategory: options.category ?? 'core', sortOrder: order++ });
+      }
+    }
+    for (const group of groups) {
+      const groupId = await insert(sequelize, 'curriculum_elective_groups', { curriculumId, name: group.name, minCredits: group.minCredits, minCourses: group.minCourses });
+      for (const [semester, courseCode, title, hours] of group.options) {
+        const courseId = await ensureCourse(courseCode, title, hours, { type: 'elective' });
+        await insert(sequelize, 'curriculum_courses', { curriculumId, courseId, semesterNumber: semester, courseCategory: 'major_elective', electiveGroupId: groupId, sortOrder: order++ });
       }
     }
   }
 
   const yearId = await insert(sequelize, 'academic_years', { code: '2026-27', startsOn: '2026-08-01', endsOn: '2027-07-31', status: 'current' });
-  const fallId = await insert(sequelize, 'terms', { academicYearId: yearId, code: 'FA26', name: 'Fall 2026', termType: 'fall', startsOn: '2026-09-01', endsOn: '2027-01-15', status: 'exams' });
-  const springId = await insert(sequelize, 'terms', { academicYearId: yearId, code: 'SP27', name: 'Spring 2027', termType: 'spring', startsOn: '2027-02-08', endsOn: '2027-06-25', status: 'planned' });
+  // Terms own their key dates (docs/13 §5.0 T8); their calendar entries are generated below with a `termMilestone` key.
+  const fallDates = { classesStartOn: '2026-09-01', classesEndOn: '2026-12-31', midtermStart: '2026-10-26', midtermEnd: '2026-10-31', finalStart: '2027-01-04', finalEnd: '2027-01-14', resultPublishOn: '2027-01-29' };
+  const springDates = { classesStartOn: '2027-02-08', classesEndOn: '2027-06-04', midtermStart: '2027-04-05', midtermEnd: '2027-04-10', finalStart: '2027-06-07', finalEnd: '2027-06-18', resultPublishOn: '2027-07-02' };
+  const fallId = await insert(sequelize, 'terms', { academicYearId: yearId, code: 'FA26', name: 'Fall 2026', termType: 'fall', startsOn: '2026-09-01', endsOn: '2027-01-15', ...fallDates, status: 'exams' });
+  const springId = await insert(sequelize, 'terms', { academicYearId: yearId, code: 'SP27', name: 'Spring 2027', termType: 'spring', startsOn: '2027-02-08', endsOn: '2027-06-25', ...springDates, status: 'planned' });
+  for (const [termId, name, dates] of [[fallId, 'Fall 2026', fallDates], [springId, 'Spring 2027', springDates]]) {
+    const milestones = [['classes_start', 'event', `${name} classes begin`, dates.classesStartOn, null], ['classes_end', 'deadline', `${name} last day of classes`, dates.classesEndOn, null],
+      ['midterms', 'exam', `${name} midterm examinations`, dates.midtermStart, dates.midtermEnd], ['finals', 'exam', `${name} final examinations`, dates.finalStart, dates.finalEnd],
+      ['results', 'deadline', `${name} results announced`, dates.resultPublishOn, null]];
+    for (const [termMilestone, category, title, startsOn, endsOn] of milestones) {
+      await insert(sequelize, 'calendar_events', { termId, termMilestone, title, category, startsOn, endsOn, isPublic: true, description: 'Set on the term (Years & terms).' });
+    }
+  }
   const events = [
-    [fallId, 'Fall 2026 final examinations', 'exam', '2027-01-04', '2027-01-14'],
     [fallId, 'Quaid-e-Azam Day (holiday)', 'holiday', '2026-12-25', null],
     [fallId, 'Winter break', 'holiday', '2027-01-15', '2027-02-05'],
-    [fallId, 'Fall 2026 results announced', 'deadline', '2027-01-29', null],
     [springId, 'Spring 2027 course registration', 'registration', '2027-01-25', '2027-02-05'],
-    [springId, 'Spring 2027 classes begin', 'event', '2027-02-08', null],
     [springId, 'Kashmir Solidarity Day (holiday)', 'holiday', '2027-02-05', null],
     [springId, 'Add/drop period ends', 'deadline', '2027-02-19', null],
     [springId, 'Pakistan Day (holiday)', 'holiday', '2027-03-23', null],
-    [springId, 'Spring 2027 mid-term examinations', 'exam', '2027-04-05', '2027-04-10'],
     [springId, 'Annual Sports Gala', 'event', '2027-03-01', '2027-03-06'],
     [springId, 'Labour Day (holiday)', 'holiday', '2027-05-01', null],
-    [springId, 'Spring 2027 final examinations', 'exam', '2027-06-07', '2027-06-18'],
     [springId, 'Convocation 2027', 'event', '2027-06-26', null],
   ];
   for (const [termId, title, category, startsOn, endsOn] of events) {
