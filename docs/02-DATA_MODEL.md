@@ -19,7 +19,7 @@
 | Money | `DECIMAL(14,2)`; currency implicit PKR (`currency CHAR(3)` only on finance tables) |
 | Codes | Human codes (`code`) unique, uppercase, immutable after use |
 | JSON | Only for truly schemaless data (form snapshots, audit before/after, settings values) |
-| Files | Never store paths in domain tables: reference `files.id`. **Exception (P1a):** public website media use `*_image_url` columns holding a public path (`/images/…`) until the `files` module and admin media library exist |
+| Files | Never store paths in domain tables: reference `files.id`. **Exception (P1a):** public website media use `*_image_url` columns holding a public path (`/images/…` = frontend static, `/media/…` = API-served `storage/public`) until the `files` module and admin media library exist. Demo photos: seed `0270-public-images.js` (see doc 04 rule 9a) |
 
 **P1a public-website columns (migrations 0001–0009, 2026-12-13):** `institution_profile` holds tagline, about, vision, mission, motto and `social_links` JSON. `faculties` adds `dean_name`, `dean_title`, `summary`, `hero_image_url` and `sort_order`. `departments` adds `hod_name` and `summary`. `programs` adds `is_featured`, `summary` and `career_prospects` JSON. `admission_cycles` adds `test_date`, `merit_list_date` and `classes_start_on`. `fee_heads` adds `is_one_time`. `fee_structures` adds `academic_year_label`. `scholarship_schemes` adds `summary`, `eligibility`, `how_to_apply` and `renewal_min_cgpa`. `vacancies` adds `slug` and `requirements` JSON. `buildings` adds `photo_url`. New tables are `testimonials` and `admission_leads`, and `cms_pages.sections` is JSON blocks. The migration files are the exact column list. Later phases extend these tables and do not rename them.
 
