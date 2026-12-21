@@ -1,0 +1,386 @@
+{
+  "campus-courtyard": {
+    "title": "Archiginnasio ora blu Bologna.jpg",
+    "author": "Wwikiwalter",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Archiginnasio_ora_blu_Bologna.jpg"
+  },
+  "campus-lawn": {
+    "title": "San Francisco Botanical Garden Great Lawn 1.jpg",
+    "author": "Stan Shebs",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:San_Francisco_Botanical_Garden_Great_Lawn_1.jpg"
+  },
+  "research-lab": {
+    "title": "Chemisches Labor.jpg",
+    "author": "Elrond",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Chemisches_Labor.jpg"
+  },
+  "science-instruments": {
+    "title": "DU640 spectrophotometer.jpg",
+    "author": "TimVickers",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:DU640_spectrophotometer.jpg"
+  },
+  "computer-lab-class": {
+    "title": "Contemporary Computer Lab.jpg",
+    "author": "PurchY0",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Contemporary_Computer_Lab.jpg"
+  },
+  "computer-lab": {
+    "title": "Conputer lab 2.jpg",
+    "author": "ProjectManhattan",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Conputer_lab_2.jpg"
+  },
+  "computer-lab-rows": {
+    "title": "Computers in IB Diploma Programme class in Riga, Latvia.jpg",
+    "author": "Luuseens at English Wikipedia",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Computers_in_IB_Diploma_Programme_class_in_Riga,_Latvia.jpg"
+  },
+  "robot-hand": {
+    "title": "Futur en Seine 2012 51.jpg",
+    "author": "Lionel Allorge",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Futur_en_Seine_2012_51.jpg"
+  },
+  "robot-head": {
+    "title": "Kismet-IMG 6007-gradient.jpg",
+    "author": "Rama",
+    "license": "CC BY-SA 3.0 fr",
+    "source": "https://commons.wikimedia.org/wiki/File:Kismet-IMG_6007-gradient.jpg"
+  },
+  "oscilloscope-bench": {
+    "title": "Oscilloscope clock.jpg",
+    "author": "Autopilot",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Oscilloscope_clock.jpg"
+  },
+  "circuit-board": {
+    "title": "SEG DVD 430 - Printed circuit board-4276.jpg",
+    "author": "Raimond Spekking",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:SEG_DVD_430_-_Printed_circuit_board-4276.jpg"
+  },
+  "meeting-room": {
+    "title": "Sitzung von Wiki Loves Broadcast im Kontor Hamburg.jpg",
+    "author": "Wikiolo",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Sitzung_von_Wiki_Loves_Broadcast_im_Kontor_Hamburg.jpg"
+  },
+  "ledger": {
+    "title": "Hauptbuch Hochstetter vor 1828.jpg",
+    "author": "Photo: Andreas Praefcke",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Hauptbuch_Hochstetter_vor_1828.jpg"
+  },
+  "calculator": {
+    "title": "Braun 4856 solar card calculator, 2.jpg",
+    "author": "Morn",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Braun_4856_solar_card_calculator,_2.jpg"
+  },
+  "lecture-chalkboards": {
+    "title": "Mathematics lecture at the Helsinki University of Technology.jpg",
+    "author": "Tungsten",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Mathematics_lecture_at_the_Helsinki_University_of_Technology.jpg"
+  },
+  "chalkboard-equations": {
+    "title": "Einstein blackboard.jpg",
+    "author": "decltype",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Einstein_blackboard.jpg"
+  },
+  "optics-lab": {
+    "title": "Coherent 899 dye laser.jpg",
+    "author": "Unknown",
+    "license": "CC BY 2.5",
+    "source": "https://commons.wikimedia.org/wiki/File:Coherent_899_dye_laser.jpg"
+  },
+  "engineering-hall": {
+    "title": "FELIX.jpg",
+    "author": "China Crisis",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:FELIX.jpg"
+  },
+  "reading-books": {
+    "title": "Boeken Kringloop Woerden 03.JPG",
+    "author": "Onderwijsgek",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Boeken_Kringloop_Woerden_03.JPG"
+  },
+  "library-hall": {
+    "title": "Bibliothèque de l'Assemblée Nationale (Lunon).jpg",
+    "author": "Baptiste ROUSSEL",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Biblioth%C3%A8que_de_l%27Assembl%C3%A9e_Nationale_(Lunon).jpg"
+  },
+  "counselling": {
+    "title": "Delta College Counseling and Career Services.jpg",
+    "author": "Jefferyrauschert",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Delta_College_Counseling_and_Career_Services.jpg"
+  },
+  "nurse-checkup": {
+    "title": "Nurse checks blood pressure.jpg",
+    "author": "Linda Bartlett (Photographer)",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Nurse_checks_blood_pressure.jpg"
+  },
+  "health-worker": {
+    "title": "A community health worker conducting a survey in the Korail slum, Bangladesh (8630810827).jpg",
+    "author": "DFID - UK Department for International Development",
+    "license": "CC BY 2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:A_community_health_worker_conducting_a_survey_in_the_Korail_slum,_Bangladesh_(8630810827).jpg"
+  },
+  "gavel": {
+    "title": "Columbus, Ohio - Highsmith 18.jpg",
+    "author": "Carol M. Highsmith",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Columbus,_Ohio_-_Highsmith_18.jpg"
+  },
+  "server-aisle": {
+    "title": "Datove centrum TCP.jpg",
+    "author": "Eclipse55",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Datove_centrum_TCP.jpg"
+  },
+  "computing-hall": {
+    "title": "Cern datacenter.jpg",
+    "author": "Hugovanmeijeren",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Cern_datacenter.jpg"
+  },
+  "reading-room": {
+    "title": "The Maughan Library - 2017-09-16-3 alt.jpg",
+    "author": "Colin, manual perspective fix by User: Wilfredor",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:The_Maughan_Library_-_2017-09-16-3_alt.jpg"
+  },
+  "lecture-theatre": {
+    "title": "UCT Leslie Social Science classroom.JPG",
+    "author": "Discott",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:UCT_Leslie_Social_Science_classroom.JPG"
+  },
+  "classroom": {
+    "title": "U.Va. classroom.jpg",
+    "author": "Packer1028",
+    "license": "CC0",
+    "source": "https://commons.wikimedia.org/wiki/File:U.Va._classroom.jpg"
+  },
+  "seminar-room-modern": {
+    "title": "ClassroomMoveableFurnitureITESMCCM 02.JPG",
+    "author": "Thelmadatter",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:ClassroomMoveableFurnitureITESMCCM_02.JPG"
+  },
+  "auditorium": {
+    "title": "Hanover Institute Inorganic Chemisty Lecture Hall.jpg",
+    "author": "ChristianSchd",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Hanover_Institute_Inorganic_Chemisty_Lecture_Hall.jpg"
+  },
+  "open-office": {
+    "title": "TradeMe offices.jpg",
+    "author": "Benn",
+    "license": "CC BY-SA 2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:TradeMe_offices.jpg"
+  },
+  "cricket-match": {
+    "title": "Cricket in Kerava IMG 8904 C.JPG",
+    "author": "Anneli Salo",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Cricket_in_Kerava_IMG_8904_C.JPG"
+  },
+  "batsman": {
+    "title": "Cricketer bowled.jpg",
+    "author": "Lemonlolly",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Cricketer_bowled.jpg"
+  },
+  "residence-halls": {
+    "title": "King's University College - Residence.jpg",
+    "author": "Kjp993",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:King%27s_University_College_-_Residence.jpg"
+  },
+  "residence-block": {
+    "title": "Karlsruhe, Studentenwohnheim -- 2013 -- 5245.jpg",
+    "author": "Dietmar Rabich",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Karlsruhe,_Studentenwohnheim_--_2013_--_5245.jpg"
+  },
+  "clinic-waiting": {
+    "title": "UDT-Waiting room.JPG",
+    "author": "User:Mattes",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:UDT-Waiting_room.JPG"
+  },
+  "dining-hall": {
+    "title": "Infosys.Electronic.City.Cafeteria.JPG",
+    "author": "Zondor at English Wikipedia",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Infosys.Electronic.City.Cafeteria.JPG"
+  },
+  "prayer-hall": {
+    "title": "Beyşehir Eşrefoğlu Mosque Interior east side 4341.jpg",
+    "author": "Dosseman",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Bey%C5%9Fehir_E%C5%9Frefo%C4%9Flu_Mosque_Interior_east_side_4341.jpg"
+  },
+  "coworking": {
+    "title": "Toong Coworking Space in Hanoi.jpg",
+    "author": "Ann0611",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Toong_Coworking_Space_in_Hanoi.jpg"
+  },
+  "dev-workspace": {
+    "title": "Superco's dedicated desk area.jpg",
+    "author": "Yogesh-bourai",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Superco%27s_dedicated_desk_area.jpg"
+  },
+  "team-meeting": {
+    "title": "Coworking space S2M Utrecht, the Netherlands.jpg",
+    "author": "21st Innovator",
+    "license": "CC0",
+    "source": "https://commons.wikimedia.org/wiki/File:Coworking_space_S2M_Utrecht,_the_Netherlands.jpg"
+  },
+  "glass-building": {
+    "title": "Science technology parc Nis.IMG 4975.jpg",
+    "author": "Intermedichbo",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Science_technology_parc_Nis.IMG_4975.jpg"
+  },
+  "technology-park": {
+    "title": "Cambridge Science Park Napp fountain.jpg",
+    "author": "Cmglee",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Cambridge_Science_Park_Napp_fountain.jpg"
+  },
+  "degree-ceremony": {
+    "title": "20240616-Commencement-FK-67.jpg",
+    "author": "Oregon State University",
+    "license": "CC BY-SA 2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:20240616-Commencement-FK-67.jpg"
+  },
+  "graduate": {
+    "title": "Academic Regalia.jpg",
+    "author": "IAmBecomeDeath",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Academic_Regalia.jpg"
+  },
+  "hackathon": {
+    "title": "Junction 2015.jpg",
+    "author": "Vmuru",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Junction_2015.jpg"
+  },
+  "expo-hall": {
+    "title": "PhUSE Computational Science Symposium 2016 C 1089 (26340497691).jpg",
+    "author": "The U.S. Food and Drug Administration",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:PhUSE_Computational_Science_Symposium_2016_C_1089_(26340497691).jpg"
+  },
+  "seminar": {
+    "title": "PhUSE Computational Science Symposium 2016 (26133831630).jpg",
+    "author": "The U.S. Food and Drug Administration",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:PhUSE_Computational_Science_Symposium_2016_(26133831630).jpg"
+  },
+  "symposium": {
+    "title": "America’s Got Regulatory Science Talent 2017 Competition (02176) (34031793065).jpg",
+    "author": "The U.S. Food and Drug Administration",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:America%E2%80%99s_Got_Regulatory_Science_Talent_2017_Competition_(02176)_(34031793065).jpg"
+  },
+  "career-fair": {
+    "title": "Company Information Session in Japan 003 (cropped).jpg",
+    "author": "Flickr user Dick Thomas Johnson (Dick Johnson)",
+    "license": "CC BY 2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Company_Information_Session_in_Japan_003_(cropped).jpg"
+  },
+  "exam-hall": {
+    "title": "Donboscocambodia0001.JPG",
+    "author": "Albeiro Rodas",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Donboscocambodia0001.JPG"
+  },
+  "coach-bus": {
+    "title": "Dubois County Bombers bus.JPG",
+    "author": "Sarah Ewart",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Dubois_County_Bombers_bus.JPG"
+  },
+  "airport-terminal": {
+    "title": "Cape Town International Airport Departures Area.jpg",
+    "author": "Bl1zz4rd-editor",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Cape_Town_International_Airport_Departures_Area.jpg"
+  },
+  "departures-hall": {
+    "title": "2018-04-22-10-39-30-IMG 8270 (47054933302).jpg",
+    "author": "Eric Fischer",
+    "license": "CC BY 2.0",
+    "source": "https://commons.wikimedia.org/wiki/File:2018-04-22-10-39-30-IMG_8270_(47054933302).jpg"
+  },
+  "author-reading": {
+    "title": "Charles Simic reading.jpg",
+    "author": "Algeaea",
+    "license": "CC BY 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Charles_Simic_reading.jpg"
+  },
+  "archive-building": {
+    "title": "Regio Liceo Ginnasio Manzoni Milano anni 20.jpg",
+    "author": "Unknown author",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Regio_Liceo_Ginnasio_Manzoni_Milano_anni_20.jpg"
+  },
+  "people/tariq-mahmood": {
+    "title": "Harvard University Doctoral Gown and Hood.jpg",
+    "author": "CharlieHuang at en.wikipedia",
+    "license": "Public domain",
+    "source": "https://commons.wikimedia.org/wiki/File:Harvard_University_Doctoral_Gown_and_Hood.jpg"
+  },
+  "people/saima-qureshi": {
+    "title": "Freie Universitaet Berlin - Talare.jpg",
+    "author": "Torinberl (uploader; Wikimedia Commons)",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Freie_Universitaet_Berlin_-_Talare.jpg"
+  },
+  "people/haris-iqbal": {
+    "title": "Fountain pen writing (literacy).jpg",
+    "author": "Petar Milošević",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Fountain_pen_writing_(literacy).jpg"
+  },
+  "people/farah-naz": {
+    "title": "Pakistani one rupee coin,reverse.JPG",
+    "author": "Almazi",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Pakistani_one_rupee_coin,reverse.JPG"
+  },
+  "people/ali-hassan": {
+    "title": "Mortarboards.JPG",
+    "author": "Charlie Rupert Yongle Xu (en:user:CharlieHuang)",
+    "license": "CC BY-SA 3.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Mortarboards.JPG"
+  },
+  "people/maham-fatima": {
+    "title": "Superco's dedicated desk area.jpg",
+    "author": "Yogesh-bourai",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Superco's_dedicated_desk_area.jpg"
+  },
+  "people/hamza-sheikh": {
+    "title": "Student are walking.jpg",
+    "author": "Jaredryandloneria",
+    "license": "CC BY-SA 4.0",
+    "source": "https://commons.wikimedia.org/wiki/File:Student_are_walking.jpg"
+  }
+}

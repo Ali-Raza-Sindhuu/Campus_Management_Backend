@@ -295,7 +295,8 @@ Current M11 implementation: employee records and linked faculty accounts, vacanc
 
 | Table | Key columns |
 |---|---|
-| `cms_pages` [v] | id, slug U, title, sections JSON (block list), seo_title, seo_description, status (`draft`,`published`), published_at |
+| `cms_pages` [v] | id, slug U, title, subtitle, hero_image_url, sections JSON (block list: text, feature, cards, gallery, list, table, stats, timeline — frontend doc 12), seo_title, seo_description, status (`draft`,`published`), published_at |
+| `site_content_log` | item_key PK (`banner:…`, `post:…`, `faq:…`, `leader:…`, `testimonial:…`, `page:…`, `image:<table>:<key>`), applied_at — migration 0043; one row per website-content item placed by `npm run migrate` (doc 04 rule 9a), so deleted or edited items are not restored |
 | `posts` [v] | id, slug U, post_type (`news`,`event`,`notice`,`tender`), title, excerpt, body_html, cover_file_id, event_starts_at, event_ends_at, venue_room_id, audience (`public`,`students`,`staff`), status, published_at |
 | `banners` | id, placement (`home_hero`,`admissions`), title, subtitle, cta_label, cta_url, image_file_id, starts_at, ends_at, sort_order |
 | `faqs` | id, category, question, answer, sort_order, is_public |

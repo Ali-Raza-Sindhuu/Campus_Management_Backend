@@ -5,6 +5,7 @@ import mysql from 'mysql2/promise';
 import { config } from '../config/env.js';
 import { sequelize } from './connection.js';
 import { bootstrapIdentity } from '../modules/identity/index.js';
+import { applySiteContent } from './content/siteContent.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(here, 'migrations');
@@ -55,6 +56,8 @@ async function migrate() {
     console.log(`Super Admin created: ${identity.admin.username} <${identity.admin.email}> — sign in at /admin/login`);
     if (identity.admin.generatedPassword) console.log(`No ADMIN_PASSWORD was set; one-time password: ${identity.admin.generatedPassword} (you must change it at first sign-in)`);
   }
+  const content = await applySiteContent(sequelize);
+  console.log(`Website content ready: ${content.added} items added, ${content.updated} updated, ${content.files} photos copied`);
 }
 
 async function status() {

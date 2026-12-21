@@ -117,6 +117,8 @@ First login forces password change (`users.must_change_password`).
 
 **The first Super Admin is created by `npm run migrate`.** After the migrations run, the identity bootstrap (`modules/identity/bootstrap.js`) syncs the permission catalogue and the 22 system roles (§6.2 of doc 03) into the DB, then — only if no active Super Admin exists — creates one from `.env` `ADMIN_USERNAME`, `ADMIN_EMAIL`, `ADMIN_NAME`, `ADMIN_PASSWORD`. Without `ADMIN_PASSWORD`, development generates a random one and prints it once (and forces a change); production refuses to start the bootstrap. In production the seeded admin must change the password at first sign-in. Sign-in: `/admin/login`.
 
+**`npm run migrate` also loads the website content.** After the bootstrap it applies the content pack (doc 04 rule 9a): banners, news, events, FAQs, leadership, testimonials, CMS pages and their photos, copied to `PUBLIC_STORAGE_DIR`. Deploying to cPanel therefore needs only `npm install`, `npm run migrate` and the app start; demo academics, admissions and HR data come only from `npm run seed` in development. Each content item is placed once, so later admin edits and deletions survive redeploys.
+
 ---
 
 ## 4. Module map and ownership
