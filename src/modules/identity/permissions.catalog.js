@@ -14,7 +14,7 @@ const modules = {
   },
   registration: { windows: CRUD, enrollments: CRUD, 'add-drop': [...CRUD, 'approve'], attendance: ['view', 'create', 'update', 'approve', 'export'] },
   admissions: {
-    cycles: CRUD, applications: CRUD, scrutiny: ['view', 'update', 'approve'], tests: [...CRUD, 'publish'], interviews: CRUD,
+    cycles: CRUD, applications: [...CRUD, 'approve'], scrutiny: ['view', 'update', 'approve'], tests: [...CRUD, 'publish'], interviews: CRUD,
     'merit-runs': [...CRUD, 'publish'], offers: [...CRUD, 'issue'], leads: CRUD, grievances: CRUD, setup: CRUD,
   },
   students: {

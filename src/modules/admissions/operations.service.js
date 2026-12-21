@@ -120,6 +120,9 @@ export async function createInterviews(input,actor) {
   if(!input.applicationIds.length)throw invalid('applicationIds','Choose at least one eligible application.');
   const cp=await selectOne(`SELECT cp.id,cp.cycle_id,cp.program_id,p.code FROM admission_cycle_programs cp JOIN programs p ON p.id=cp.program_id WHERE cp.id=:id AND cp.cycle_id=:cycleId`,{id:input.cycleProgramId,cycleId:input.cycleId});
   if(!cp)throw invalid('cycleProgramId','Choose a programme offered in this cycle.');
+  // Panel members are HR employees with a portal account (docs/13 §11.0).
+  const panel=await select("SELECT u.id FROM users u JOIN employees e ON e.user_id=u.id WHERE u.id IN (:panel) AND u.status='active' AND e.status IN ('active','on_leave')",{panel:input.panel});
+  if(panel.length!==new Set(input.panel).size)throw invalid('panel','Every panel member must be an active employee with a portal account.');
   const transaction=await sequelize.transaction();
   try{
     for(const applicationId of input.applicationIds){

@@ -21,6 +21,8 @@ const schema = z.object({
   ADMIN_PASSWORD: z.string().optional(),
   SESSION_COOKIE_SECURE: z.enum(['true', 'false']).optional(),
   PUBLIC_STORAGE_DIR: z.string().default('storage/public'),
+  // Key for personal identifiers at rest (employee CNIC, docs/13 HR2). Required in production.
+  DATA_ENCRYPTION_KEY: z.string().min(32).optional(),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -30,6 +32,10 @@ if (!parsed.success) {
 }
 
 const env = parsed.data;
+if (env.NODE_ENV === 'production' && !env.DATA_ENCRYPTION_KEY) {
+  console.error('DATA_ENCRYPTION_KEY is required in production (at least 32 characters).');
+  process.exit(1);
+}
 
 /** The only reader of process.env in the application. */
 export const config = {
@@ -58,6 +64,7 @@ export const config = {
     idleMinutes: { admin: 30, teacher: 120, student: 120 },
     absoluteHours: 8,
   },
+  dataKey: env.DATA_ENCRYPTION_KEY ?? 'northbridge-development-data-key-not-for-production',
   storage: {
     directory: env.STORAGE_DIR,
     publicDirectory: env.PUBLIC_STORAGE_DIR,

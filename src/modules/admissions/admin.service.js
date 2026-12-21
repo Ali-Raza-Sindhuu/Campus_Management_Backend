@@ -17,7 +17,8 @@ export async function admissionsLookups() {
     select("SELECT id, name, weights, tie_breakers FROM merit_formulas WHERE status='active' ORDER BY name"),
     select("SELECT id, code, name, is_mandatory, accepted_mime, status, version FROM admission_document_types WHERE status='active' ORDER BY name"),
     select("SELECT r.id, r.code, r.name, r.exam_capacity, r.capacity, b.name AS building_name FROM rooms r JOIN buildings b ON b.id=r.building_id WHERE r.status='active' AND r.deleted_at IS NULL AND r.is_bookable=1 ORDER BY b.name, r.code"),
-    select("SELECT id,full_name,email FROM users WHERE status='active' ORDER BY full_name"),
+    // Interview panels are HR employees with a portal account (docs/13 §11.0); ids stay user ids.
+    select("SELECT u.id, e.full_name, u.email, e.employee_no, g.title AS designation_title, d.code AS department_code FROM employees e JOIN users u ON u.id = e.user_id JOIN designations g ON g.id = e.designation_id JOIN departments d ON d.id = e.department_id WHERE e.status IN ('active','on_leave') AND u.status = 'active' ORDER BY e.full_name"),
   ]);
   return { terms, programs, quotas, ruleSets, formulas: formulas.map((row) => ({ ...row, weights: json(row.weights, {}), tieBreakers: json(row.tieBreakers, []) })), documentTypes, rooms, staff };
 }
@@ -60,7 +61,7 @@ export async function admissionsDashboard(cycleId, period = 'days') {
       FROM admission_cycle_programs cp JOIN programs p ON p.id=cp.program_id LEFT JOIN admission_application_preferences ap ON ap.cycle_program_id=cp.id LEFT JOIN admission_applications a ON a.id=ap.application_id AND a.cycle_id=:id ${window} LEFT JOIN admission_offers o ON o.application_id=a.id AND o.cycle_program_id=cp.id
       WHERE cp.cycle_id=:id GROUP BY cp.id,p.code,p.name ORDER BY applications DESC, p.code`, { id: cycle.id }, ['applications','enrolled','seats']),
     select(`SELECT ${bucket} AS date, COUNT(*) AS submissions FROM admission_applications a WHERE a.cycle_id=:id ${window} GROUP BY ${bucket} ORDER BY date`, { id: cycle.id }, ['submissions']),
-    select(`SELECT a.id, a.application_no, JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.name')) AS applicant_name, a.status, a.submitted_at FROM admission_applications a WHERE a.cycle_id=:id AND a.status IN ('submitted','under_scrutiny') ORDER BY a.submitted_at LIMIT 8`, { id: cycle.id }),
+    select(`SELECT a.id, a.application_no, COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.fullName')),JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.name'))) AS applicant_name, a.status, a.submitted_at FROM admission_applications a WHERE a.cycle_id=:id AND a.status IN ('submitted','under_scrutiny') ORDER BY a.submitted_at LIMIT 8`, { id: cycle.id }),
   ]);
   const seats = byProgram.reduce((sum, item) => sum + Number(item.seats ?? 0), 0);
   return { cycle, period, kpis: { ...kpis, seatsFilledPercent: seats ? Math.round((kpis.enrolled / seats) * 100) : 0 }, funnel, byProgram, dailySubmissions, scrutinyQueue };
@@ -71,26 +72,36 @@ export async function listCycles({ search, filters, orderBy, limit, offset }) {
   if (search) clauses.push('(c.code LIKE :search OR c.name LIKE :search)');
   if (filters.status) clauses.push('c.status=:status');
   const replacements = { search: `%${search}%`, ...filters, limit, offset };
-  const rows = await select(`SELECT c.id,c.code,c.name,c.intake_term_id,c.opens_at,c.closes_at,c.application_fee,c.test_date,c.merit_list_date,c.classes_start_on,c.status,c.version,t.code AS intake_term_code,
+  const rows = await select(`SELECT c.id,c.code,c.name,c.intake_term_id,c.opens_at,c.closes_at,c.application_fee,c.admission_fee,c.test_date,c.merit_list_date,c.classes_start_on,c.status,c.version,t.code AS intake_term_code,
       (SELECT COUNT(*) FROM admission_cycle_programs cp WHERE cp.cycle_id=c.id) AS program_count,
       (SELECT COALESCE(SUM(cp.total_seats),0) FROM admission_cycle_programs cp WHERE cp.cycle_id=c.id) AS total_seats
-      FROM admission_cycles c LEFT JOIN terms t ON t.id=c.intake_term_id ${where(clauses)} ORDER BY ${orderBy},c.id DESC LIMIT :limit OFFSET :offset`, replacements, ['programCount','totalSeats']);
+      FROM admission_cycles c LEFT JOIN terms t ON t.id=c.intake_term_id ${where(clauses)} ORDER BY ${orderBy},c.id DESC LIMIT :limit OFFSET :offset`, replacements, ['programCount','totalSeats','applicationFee','admissionFee']);
   const { total } = await selectOne(`SELECT COUNT(*) AS total FROM admission_cycles c ${where(clauses)}`, replacements, ['total']);
   return { rows, count: total };
 }
 
 export async function getCycle(id) {
-  const cycle = await selectOne(`SELECT c.*,t.code AS intake_term_code FROM admission_cycles c LEFT JOIN terms t ON t.id=c.intake_term_id WHERE c.id=:id`, { id });
+  const cycle = await selectOne(`SELECT c.*,t.code AS intake_term_code FROM admission_cycles c LEFT JOIN terms t ON t.id=c.intake_term_id WHERE c.id=:id`, { id }, ['applicationFee','admissionFee']);
   if (!cycle) throw notFound('Admission cycle not found');
   cycle.programs = await select(`SELECT cp.id,cp.program_id,cp.total_seats,cp.requires_test,cp.requires_interview,cp.eligibility_rule_set_id,cp.merit_formula_id,cp.status,cp.version,p.code AS program_code,p.name AS program_name,ers.name AS rule_set_name,mf.name AS merit_formula_name
     FROM admission_cycle_programs cp JOIN programs p ON p.id=cp.program_id LEFT JOIN eligibility_rule_sets ers ON ers.id=cp.eligibility_rule_set_id LEFT JOIN merit_formulas mf ON mf.id=cp.merit_formula_id WHERE cp.cycle_id=:id ORDER BY p.name`, { id });
+  // AD2: the intake batch Academic term planning created for this programme and the cycle's intake term.
+  const batches = await select(`SELECT id, code, program_id FROM batches WHERE intake_term_id=:termId AND status IN ('active','planned')`, { termId: cycle.intakeTermId ?? 0 });
+  for (const program of cycle.programs) {
+    const batch = batches.find((row) => Number(row.programId) === Number(program.programId));
+    program.intakeBatch = batch ? { id: batch.id, code: batch.code } : null;
+  }
   for (const program of cycle.programs) program.quotas = await select(`SELECT q.id,q.quota_type_id,q.seats,qt.code AS quota_code,qt.name AS quota_name FROM admission_seat_quotas q JOIN quota_types qt ON qt.id=q.quota_type_id WHERE q.cycle_program_id=:id ORDER BY qt.name`, { id: program.id });
   return cycle;
 }
 
 export async function createCycle(input, actor) {
   if (input.opensAt >= input.closesAt) throw invalid('closesAt','Closing time must be after opening time.');
-  const id = await insertRow('admission_cycles', { code: input.code, name: input.name, intakeTermId: input.intakeTermId, opensAt: input.opensAt, closesAt: input.closesAt, applicationFee: input.applicationFee, status: 'draft' });
+  // AD1: the intake term comes from Academic term planning.
+  const term = await selectOne("SELECT id FROM terms WHERE id=:id AND status <> 'cancelled'", { id: input.intakeTermId });
+  if (!term) throw invalid('intakeTermId','Choose an intake term from Academic term planning.');
+  if (await selectOne('SELECT id FROM admission_cycles WHERE code=:code', { code: input.code })) throw invalid('code','This cycle code is already used.');
+  const id = await insertRow('admission_cycles', { code: input.code, name: input.name, intakeTermId: input.intakeTermId, opensAt: input.opensAt, closesAt: input.closesAt, applicationFee: input.applicationFee, admissionFee: input.admissionFee ?? 0, status: 'draft' });
   await audit({ userId: actor.userId, action: 'create', entityType: 'admission_cycle', entityId: id, after: input, context: actor.context });
   return getCycle(id);
 }
@@ -99,6 +110,16 @@ export async function replaceCyclePrograms(cycleId, items, actor) {
   const cycle = await selectOne('SELECT id,status FROM admission_cycles WHERE id=:cycleId', { cycleId });
   if (!cycle) throw notFound('Admission cycle not found');
   if (cycle.status !== 'draft') throw badState('Programme seats can only change while the cycle is a draft.');
+  // AD1: only active Academic programmes can be offered.
+  if (items.length) {
+    const active = new Set((await select("SELECT id FROM programs WHERE id IN (:ids) AND status='active' AND deleted_at IS NULL", { ids: items.map((item) => item.programId) })).map((row) => Number(row.id)));
+    const inactive = items.find((item) => !active.has(Number(item.programId)));
+    if (inactive) throw invalid('programs', 'Only active Academic programmes can be offered in a cycle.');
+    for (const item of items) {
+      const quotaSeats = (item.quotas ?? []).reduce((sum, quota) => sum + Number(quota.seats), 0);
+      if (quotaSeats > item.totalSeats) throw invalid('programs', 'Quota seats cannot exceed the programme\'s total seats.');
+    }
+  }
   const transaction = await sequelize.transaction();
   try {
     await sequelize.query('DELETE FROM admission_cycle_programs WHERE cycle_id=:cycleId', { replacements: { cycleId }, type: QueryTypes.BULKDELETE, transaction });

@@ -3,6 +3,7 @@ import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/index.js';
+import { teachingLoad } from '../hr/people.service.js';
 
 /*
  * A-225 Class sections, A-226 Timetable, A-227 Faculty workload (docs/13 §5.1, rules S8–S20).
@@ -80,6 +81,19 @@ export async function getClassSection(id) {
 }
 
 /** S11: an instructor is an active faculty member (HR). Until HR records exist the field stays empty. */
+/** HR14 (docs/13 §11.0): an instructor's credit hours in the term stay within their designation's teaching load. */
+async function assertLoad(employeeId, offeringId, excludeSectionId, path) {
+  if (!employeeId) return;
+  const course = await selectOne(`SELECT o.term_id, c.credit_hours_theory + c.credit_hours_lab AS credit_hours FROM course_offerings o
+    JOIN courses c ON c.id = o.course_id WHERE o.id = :offeringId`, { offeringId });
+  const load = await teachingLoad(employeeId, course.termId, excludeSectionId);
+  if (load.maxCreditHours === null) return;
+  const adding = Number(course.creditHours);
+  if (load.creditHours + adding > load.maxCreditHours) {
+    throw new AppError(409, 'TEACHING_LOAD_EXCEEDED', `This instructor already teaches ${load.creditHours} credit hours this term; adding ${adding} would pass the ${load.maxCreditHours}-hour limit for their designation.`, [{ path: path, message: 'Teaching load limit reached.' }]);
+  }
+}
+
 async function assertInstructor(employeeId, path) {
   if (!employeeId) return;
   const employee = await selectOne("SELECT id FROM employees WHERE id = :employeeId AND is_faculty = 1 AND status = 'active'", { employeeId });
@@ -102,6 +116,8 @@ export async function createClassSection(input, actor) {
   }
   await assertInstructor(input.instructorEmployeeId, 'instructorEmployeeId');
   await assertInstructor(input.coInstructorEmployeeId, 'coInstructorEmployeeId');
+  await assertLoad(input.instructorEmployeeId, offering.id, null, 'instructorEmployeeId');
+  await assertLoad(input.coInstructorEmployeeId, offering.id, null, 'coInstructorEmployeeId');
   if (input.instructorEmployeeId && input.instructorEmployeeId === input.coInstructorEmployeeId) throw invalid('coInstructorEmployeeId', 'The co-instructor must be someone else.');
   const gradingSchemeId = input.gradingSchemeId ?? (await selectOne('SELECT id FROM grading_schemes WHERE is_default = 1'))?.id ?? null;
   // A section added to an offering that is already open is live at once; otherwise it waits for the offering to open.
@@ -124,6 +140,8 @@ export async function updateClassSection(id, { version, ...changes }, actor) {
   }
   await assertInstructor(changes.instructorEmployeeId, 'instructorEmployeeId');
   await assertInstructor(changes.coInstructorEmployeeId, 'coInstructorEmployeeId');
+  if (changes.instructorEmployeeId && changes.instructorEmployeeId !== before.instructorEmployeeId) await assertLoad(changes.instructorEmployeeId, before.offeringId, id, 'instructorEmployeeId');
+  if (changes.coInstructorEmployeeId && changes.coInstructorEmployeeId !== before.coInstructorEmployeeId) await assertLoad(changes.coInstructorEmployeeId, before.offeringId, id, 'coInstructorEmployeeId');
   const instructor = changes.instructorEmployeeId === undefined ? before.instructorEmployeeId : changes.instructorEmployeeId;
   const coInstructor = changes.coInstructorEmployeeId === undefined ? before.coInstructorEmployeeId : changes.coInstructorEmployeeId;
   if (instructor && instructor === coInstructor) throw invalid('coInstructorEmployeeId', 'The co-instructor must be someone else.');
@@ -299,16 +317,17 @@ export async function listFacultyEmployees() {
 export async function workloadSummary(termId) {
   const [instructors, unassigned] = await Promise.all([
     select(`SELECT s.instructor_employee_id AS instructor_id, e.full_name AS instructor_name, e.employee_no, dg.title AS designation_title,
-      d.code AS department_code, d.name AS department_name, COUNT(*) AS section_count, SUM(c.credit_hours_theory + c.credit_hours_lab) AS assigned_credit_hours
+      d.code AS department_code, d.name AS department_name, COUNT(*) AS section_count, SUM(c.credit_hours_theory + c.credit_hours_lab) AS assigned_credit_hours,
+      MAX(tl.max_credit_hours) AS max_credit_hours
       FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id JOIN courses c ON c.id = o.course_id JOIN departments d ON d.id = o.department_id
-      LEFT JOIN employees e ON e.id = s.instructor_employee_id LEFT JOIN designations dg ON dg.id = e.designation_id
+      LEFT JOIN employees e ON e.id = s.instructor_employee_id LEFT JOIN designations dg ON dg.id = e.designation_id LEFT JOIN teaching_load_rules tl ON tl.designation_id = e.designation_id
       WHERE o.term_id = :termId AND s.instructor_employee_id IS NOT NULL AND s.status <> 'cancelled'
-      GROUP BY s.instructor_employee_id, e.full_name, e.employee_no, dg.title, d.id ORDER BY d.name, e.full_name`, { termId }, ['instructorId', 'sectionCount', 'assignedCreditHours']),
+      GROUP BY s.instructor_employee_id, e.full_name, e.employee_no, dg.title, d.id ORDER BY d.name, e.full_name`, { termId }, ['instructorId', 'sectionCount', 'assignedCreditHours', 'maxCreditHours']),
     selectOne("SELECT COUNT(*) AS total FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id WHERE o.term_id = :termId AND s.instructor_employee_id IS NULL AND s.status <> 'cancelled'", { termId }, ['total']),
   ]);
   return {
     allowedLoad: DEFAULT_TEACHING_LOAD,
-    instructors: instructors.map((row) => ({ ...row, allowedLoad: DEFAULT_TEACHING_LOAD, loadPercent: Math.round((row.assignedCreditHours / DEFAULT_TEACHING_LOAD) * 100) })),
+    instructors: instructors.map((row) => { const allowed = row.maxCreditHours ?? DEFAULT_TEACHING_LOAD; return { ...row, allowedLoad: allowed, loadPercent: Math.round((row.assignedCreditHours / allowed) * 100) }; }),
     unstaffedSections: unassigned.total,
   };
 }

@@ -137,6 +137,7 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 | `admission_interview_scores` | id, interview_id FK, criterion, score, remarks, scored_by — one score per panel criterion |
 | `admission_lead_events` | id, lead_id FK, actor_user_id, action, note, created_at |
 | `admission_enrollment_handoffs` | id, application_id U, applicant_account_id FK, program_id FK, admission_term_id FK, batch_id FK nullable, applicant snapshot, status, provisioned_student_id FK nullable — durable bridge from a confirmed offer to Academic/SIS |
+| `admission_fee_challans` (migration 0041, v2.9) | id, challan_no U (`PF-<cycle>-00001` processing, `AF-<cycle>-00001` admission), application_id FK, offer_id FK nullable, kind (`processing`,`admission`), amount, due_on, status (`unpaid`,`paid`,`void`), paid_on, paid_via (bank name or `counter`), payment_reference, recorded_by FK users — **stand-in** for Finance invoices (payer_type `applicant`) until Finance is signed off (docs/13 §7.0 AD4–AD5, AD11). `admission_cycles` adds `admission_fee` DECIMAL(14,2). |
 
 ## M07 Students (SIS)
 
@@ -253,6 +254,7 @@ Migration 0035 adds invoice, challan, payment-allocation, chart-of-accounts, fis
 | `training_programs` / `training_nominations` | staff development programmes, capacity and employee nomination workflow; migration 0033 creates these tables. |
 | `teaching_load_rules` | designation_id, max_credit_hours |
 | `thesis_supervisions` | student_id, supervisor_employee_id, co_supervisor, title, status |
+| **HR v3 additions (migration 0042, 2026-12-21; docs/13 §11.0)** | `employees`: `cnic_ciphertext` (AES-256-GCM, key `DATA_ENCRYPTION_KEY`), `cnic_hash` U (HMAC, duplicate check HR2), `cnic_masked` (`35202-*******-1`, the only form ever returned), `marital_status`, `bank_name`, `bank_iban`, `pay_scale_id` FK, `pay_stage`. `pay_scales.annual_increment`. `departments.hod_employee_id` FK and `faculties.dean_employee_id` FK (HR15; `hod_name`/dean text kept in step for the public site). `candidate_applications`: `interview_at`, `panel_score`, `panel_remarks`, `offered_salary`, `offered_joining_date`, `rejection_reason`, `employee_id` FK (set by Hire), `version`. `payroll_runs`: `calculated_by` FK users (HR12) and UNIQUE(`month`). `payslips`: `paid_days`, `absent_days`, `previous_net` (variance check HR13). Holidays are read from Academic `calendar_events` (category `holiday`); no HR holiday table. Separation clearances add the `LIBRARY` office. |
 | `separations` [v] / `separation_clearances` / `final_settlements` | Migration 0034 creates requests and office clearances; finalization blocks while current academic sections or employee loans remain unresolved. |
 
 Current M11 implementation: employee records and linked faculty accounts, vacancy publishing and application stages, onboarding checklists, contracts, leave request/approval, attendance capture, payroll setup, payslip calculation/review/approval, appraisal cycles, training programmes, separation clearances, designation/leave-type setup, teacher academic access, and Finance draft journal creation/posting for approved payroll runs.
