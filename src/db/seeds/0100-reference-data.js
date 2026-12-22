@@ -1,3 +1,4 @@
+import { QueryTypes } from 'sequelize';
 import { insert, isEmpty } from './helpers.js';
 
 /** Reference data needed in every environment. */
@@ -39,7 +40,8 @@ export async function run(sequelize) {
     for (const [index, [code, startTime, endTime]] of periods.entries()) await insert(sequelize, 'teaching_periods', { code, startTime, endTime, sortOrder: index + 1 });
   }
 
-  if (await isEmpty(sequelize, 'fee_heads')) {
+  // Standard heads by code: migration 0044 already adds its own heads, so "table is empty" is not a safe test on a new install.
+  {
     const heads = [
       ['ADMISSION', 'Admission fee', false, true],
       ['SECURITY', 'Security deposit (refundable)', true, true],
@@ -49,8 +51,14 @@ export async function run(sequelize) {
       ['LIBRARY', 'Library fee', false, false],
       ['STUDENT_ACTIVITY', 'Student activities & sports', false, false],
     ];
+    const existing = new Set((await sequelize.query('SELECT code FROM fee_heads', { type: QueryTypes.SELECT })).map((row) => row.code));
     for (const [index, [code, name, isRefundable, isOneTime]] of heads.entries()) {
-      await insert(sequelize, 'fee_heads', { code, name, isRefundable, isOneTime, sortOrder: index });
+      if (!existing.has(code)) await insert(sequelize, 'fee_heads', { code, name, isRefundable, isOneTime, sortOrder: index });
+    }
+    // Same ledger mapping as migration 0044 (docs/13 F2), for heads created after it ran.
+    const headAccounts = { TUITION: '4110', ADMISSION: '4120', SECURITY: '2120', REGISTRATION: '4130', EXAM: '4130', LIBRARY: '4140', STUDENT_ACTIVITY: '4140' };
+    for (const [code, account] of Object.entries(headAccounts)) {
+      await sequelize.query('UPDATE fee_heads h JOIN chart_of_accounts a ON a.code = :account SET h.gl_account_id = a.id WHERE h.code = :code AND h.gl_account_id IS NULL', { replacements: { account, code } });
     }
   }
 

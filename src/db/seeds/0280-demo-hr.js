@@ -113,6 +113,13 @@ export async function run(sequelize) {
     await exec(sequelize, "INSERT IGNORE INTO departments (code, name, faculty_id, is_public, status) VALUES (:code, :name, :facultyId, 0, 'active')", { code, name, facultyId: adm.id });
   }
 
+  // Law faculty used by two seeded staff (made by hand in the Academics rehearsal on older databases; created here on a new install).
+  await exec(sequelize, `INSERT IGNORE INTO faculties (code, name, is_public, sort_order, status) VALUES ('FOL', 'Faculty of Law', 0, 90, 'active')`);
+  const [law] = await rows(sequelize, "SELECT id FROM faculties WHERE code = 'FOL'");
+  await exec(sequelize, "INSERT IGNORE INTO departments (code, name, faculty_id, is_public, status) VALUES ('CRL-001', 'Department of Criminal Law', :facultyId, 0, 'active')", { facultyId: law.id });
+  const [fec] = await rows(sequelize, "SELECT id FROM faculties WHERE code = 'FEC'");
+  if (fec) await exec(sequelize, "INSERT IGNORE INTO departments (code, name, faculty_id, is_public, status) VALUES ('DS', 'Department of Data Science', :facultyId, 1, 'active')", { facultyId: fec.id });
+
   // Finance stand-ins for payroll posting.
   await exec(sequelize, "INSERT IGNORE INTO fiscal_years (code, starts_on, ends_on, status) VALUES ('FY2026-27', '2026-07-01', '2027-06-30', 'open')");
   const [fy] = await rows(sequelize, "SELECT id FROM fiscal_years WHERE code = 'FY2026-27'");
@@ -199,7 +206,7 @@ export async function run(sequelize) {
       if (!onLeave && (index + d) % 17 === 0) status = 'late';
       if (!onLeave && fullName === 'Imran Yousaf' && date === '2026-12-11') status = 'absent';
       await exec(sequelize, "INSERT INTO staff_attendance (employee_id, attendance_date, check_in, check_out, source, status, recorded_by) VALUES (:id, :date, :checkIn, :checkOut, 'biometric', :status, NULL)", {
-        id: ids.get(fullName), date, status, checkIn: status === 'present' ? `08:${String(40 + (index + d) % 30).padStart(2, '0')}:00` : status === 'late' ? '09:32:00' : null, checkOut: ['present', 'late'].includes(status) ? '16:05:00' : null,
+        id: ids.get(fullName), date, status, checkIn: status === 'present' ? `08:${String(40 + (index + d) % 20).padStart(2, '0')}:00` : status === 'late' ? '09:32:00' : null, checkOut: ['present', 'late'].includes(status) ? '16:05:00' : null,
       });
     }
   }

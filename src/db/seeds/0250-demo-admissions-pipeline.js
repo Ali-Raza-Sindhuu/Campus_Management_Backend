@@ -1,4 +1,4 @@
-import { randomUUID } from 'node:crypto';
+import { publicId } from '../../modules/identity/crypto.js';
 import { QueryTypes } from 'sequelize';
 import { insert } from './helpers.js';
 
@@ -73,11 +73,11 @@ export async function run(sequelize) {
     const email = `${slug(fullName)}@${DEMO_DOMAIN}`;
     const phone = `03${String(10 + index).padStart(2, '0')}-${String(4521300 + index * 7919).slice(0, 7)}`;
     const submittedAt = daysAgo(12 - Math.floor(index * 0.6), 9 + (index % 7));
-    const accountId = await insert(sequelize, 'applicant_accounts', { publicId: randomUUID(), email, phone, passwordHash: '!demo-account-no-sign-in', fullName, status: 'active' });
+    const accountId = await insert(sequelize, 'applicant_accounts', { publicId: publicId(), email, phone, passwordHash: '!demo-account-no-sign-in', fullName, status: 'active' });
     serial += 1;
     const cnic = `35${String(201 + index).padStart(3, '0')}-${String(4012345 + index * 1311).slice(0, 7)}-${index % 10}`;
     const applicationId = await insert(sequelize, 'admission_applications', {
-      publicId: randomUUID(), applicationNo: `APP-${cycle.code}-${String(serial).padStart(5, '0')}`, applicantAccountId: accountId, cycleId: cycle.id,
+      publicId: publicId(), applicationNo: `APP-${cycle.code}-${String(serial).padStart(5, '0')}`, applicantAccountId: accountId, cycleId: cycle.id,
       channel, recordedBy: channel === 'walk_in' ? officer?.id ?? null : null,
       personal: { fullName, cnic, dateOfBirth: `${2006 + (index % 3)}-${String(1 + (index % 12)).padStart(2, '0')}-${String(3 + index).padStart(2, '0')}`, gender, email, phone, address: `House ${12 + index * 3}, Street ${2 + (index % 9)}, ${city}`, city },
       guardian: { name: guardianName, relation, phone: `0300-${String(7710000 + index * 3571).slice(0, 7)}`, occupation: ['Teacher', 'Businessman', 'Engineer', 'Civil servant', 'Doctor', 'Shopkeeper'][index % 6] },
