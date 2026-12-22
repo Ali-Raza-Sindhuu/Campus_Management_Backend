@@ -122,7 +122,7 @@ export async function run(sequelize) {
     const [exists] = await rows(sequelize, 'SELECT id FROM fiscal_periods WHERE fiscal_year_id = :fy AND code = :code', { fy: fy.id, code });
     if (!exists) await exec(sequelize, "INSERT INTO fiscal_periods (fiscal_year_id, code, starts_on, ends_on, status) VALUES (:fy, :code, :start, :end, 'open')", { fy: fy.id, code, start: start.toISOString().slice(0, 10), end: end.toISOString().slice(0, 10) });
   }
-  await exec(sequelize, "INSERT IGNORE INTO chart_of_accounts (code, name, account_type, is_postable, status) VALUES ('PAYROLL_EXPENSE', 'Salaries and wages', 'expense', 1, 'active'), ('PAYROLL_PAYABLE', 'Salaries payable', 'liability', 1, 'active')");
+  // Payroll accounts 5110 / 2110 come from the standard chart of accounts (migration 0044).
 
   // People.
   const departments = new Map((await rows(sequelize, 'SELECT id, code, faculty_id FROM departments WHERE deleted_at IS NULL')).map((d) => [d.code, d]));

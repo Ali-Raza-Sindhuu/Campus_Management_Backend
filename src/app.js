@@ -1,4 +1,5 @@
 import { randomUUID } from 'node:crypto';
+import { existsSync } from 'node:fs';
 import path from 'node:path';
 import express from 'express';
 import cookieParser from 'cookie-parser';
@@ -26,7 +27,7 @@ import * as reports from './modules/reports/index.js';
 export const app = express();
 
 app.disable('x-powered-by');
-app.set('trust proxy', 'loopback');
+app.set('trust proxy', config.trustProxy);
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'same-site' } }));
 app.use(cors({ origin: config.frontendOrigins, credentials: true }));
 app.use(express.json({ limit: '1mb' }));
@@ -88,6 +89,14 @@ app.use('/api/v1/admin', adminApi);
 
 app.use('/api/v1/student', students.studentRouter, finance.studentRouter, registration.studentRouter, exams.studentRouter);
 app.use('/api/v1/teacher', hr.teacherRouter);
+
+// One-domain hosting (docs/05 option B): serve the built React app; every non-API path falls back to index.html.
+if (config.frontendDirectory) {
+  const root = path.resolve(config.frontendDirectory);
+  if (!existsSync(path.join(root, 'index.html'))) logger.warn(`SERVE_FRONTEND_DIR has no index.html: ${root}`);
+  app.use(express.static(root, { index: false, dotfiles: 'ignore', maxAge: '1y', immutable: true }));
+  app.get(/^(?!\/api\/|\/media\/).*/, (_request, response) => response.set('Cache-Control', 'no-cache').sendFile(path.join(root, 'index.html')));
+}
 
 app.use(notFoundHandler);
 app.use(errorHandler);

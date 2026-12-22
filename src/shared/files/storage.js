@@ -48,3 +48,37 @@ export async function storePublicFacultyImage(file) {
   await writeFile(absolute, buffer, { flag: 'wx' });
   return { heroImageUrl: `/media/${relative.replaceAll('\\', '/')}` };
 }
+
+/** Detects JPG / PNG / WEBP from the bytes; returns the extension or null. */
+export function imageExtension(buffer) {
+  if (!buffer?.length) return null;
+  if (buffer.subarray(0, PNG_SIGNATURE.length).equals(PNG_SIGNATURE)) return 'png';
+  if (buffer[0] === 0xff && buffer[1] === 0xd8 && buffer[2] === 0xff) return 'jpg';
+  if (buffer.toString('ascii', 0, 4) === 'RIFF' && buffer.toString('ascii', 8, 12) === 'WEBP') return 'webp';
+  return null;
+}
+const IMAGE_MIME = { jpg: 'image/jpeg', png: 'image/png', webp: 'image/webp' };
+
+/** Stores a personal image (e.g. a student photo) privately — never under /media. Returns files.id. */
+export async function storePrivateImage(file, { folder, ownerType, field = 'photo' }, transaction) {
+  const extension = imageExtension(file?.buffer);
+  if (!file) throw new AppError(422, 'VALIDATION_FAILED', 'Choose a photo', [{ path: field, message: 'Choose an image file' }]);
+  if (!extension) throw new AppError(422, 'VALIDATION_FAILED', 'Choose a JPG, PNG or WEBP image', [{ path: field, message: 'Only JPG, PNG and WEBP images are accepted' }]);
+  const publicId = randomUUID();
+  const relative = path.join(folder, `${publicId}.${extension}`);
+  const absolute = path.resolve(config.storage.directory, relative);
+  await mkdir(path.dirname(absolute), { recursive: true });
+  await writeFile(absolute, file.buffer, { flag: 'wx' });
+  return insertRow('files', {
+    publicId, disk: 'private', path: relative.replaceAll('\\', '/'), originalName: (file.originalname || `${field}.${extension}`).slice(0, 255), mime: IMAGE_MIME[extension],
+    sizeBytes: file.size, sha256: createHash('sha256').update(file.buffer).digest('hex'), ownerType,
+  }, transaction);
+}
+
+/** Absolute path of a private file, refusing anything that would escape the private root. */
+export function privateFilePath(relative) {
+  const root = path.resolve(config.storage.directory);
+  const absolute = path.resolve(root, relative);
+  if (!absolute.startsWith(root + path.sep)) throw new AppError(404, 'NOT_FOUND', 'File not found.');
+  return absolute;
+}

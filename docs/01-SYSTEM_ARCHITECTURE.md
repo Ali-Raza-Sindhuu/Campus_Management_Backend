@@ -98,7 +98,7 @@ A member's `users.portal_access` is derived, not typed:
 |---|---|
 | Admin | User has ≥1 active role with any `admin.*` permission |
 | Teacher | User is linked to `hr_employees` with `is_faculty = true` and employment status `active` |
-| Student | User is linked to `students` with status in (`active`, `on_leave`, `probation`, `graduated` → read-only) |
+| Student | User is linked to `students` with status in (`active`, `on_leave`, `graduated` → read-only). Academic standing (`good`, `probation`, `dismissal_recommended`, `deans_list`) is kept apart from status (docs/13 ST4, ST5) |
 
 Login pages per portal (`/admin/login`, `/teacher/login`, `/student/login`) all call `POST /api/v1/auth/login` with `{ identifier, password, portal }`. The backend rejects with `403 PORTAL_NOT_ALLOWED` if the user lacks that entitlement. A user with several entitlements sees a **portal switcher** in the top bar.
 
@@ -272,7 +272,7 @@ Academic year ─► Term created (dates, registration window, add/drop window, 
    ─► Teaching: attendance per session (teacher portal), assessments (quiz/assignment/mid/final)
    ─► Exams: schedule ─► seating plan in exam halls ─► invigilation duty roster
    ─► Marks submitted (teacher) ─► HOD approval ─► Exam Controller approval ─► Results published
-   ─► GPA/CGPA computed ─► Academic standing (good / probation / dismissed) ─► Transcript updated
+   ─► GPA/CGPA computed ─► Academic standing (good / probation / dismissal recommended / Dean's list — Registrar decides dismissal) ─► Transcript updated
    ─► Term closed (locks marks & attendance)
 ```
 

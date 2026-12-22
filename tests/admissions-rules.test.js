@@ -77,8 +77,28 @@ before(async () => {
   Object.assign(ids, { term: term.id, bscs: programs.find((p) => p.code === 'BSCS').id, bsai: programs.find((p) => p.code === 'BSAI').id, open: open.id, rules: rules.id, formula: formula.id, room: room.id });
   // Leftovers of an interrupted earlier run (test cycles are coded TA…, real ones never are).
   for (const stale of await query("SELECT id FROM admission_cycles WHERE code LIKE 'TA%' AND name='Rules test cycle'")) await removeCycle(stale.id);
+  // Applicant invoices whose application no longer exists (an interrupted run before Finance clean-up existed).
+  await removeFinance("SELECT i.id FROM invoices i LEFT JOIN admission_applications a ON a.id = i.payer_id WHERE i.payer_type = 'applicant' AND a.id IS NULL");
   ids.documents = (await query("SELECT id FROM admission_document_types WHERE status='active' AND is_mandatory=1")).map((row) => row.id);
 });
+
+/** F19: every Admissions challan is backed by a Finance invoice — remove those (and their vouchers, receipts, journals) with the test data. */
+async function removeFinance(source) {
+  const invoices = (typeof source === 'string' ? await query(source) : source).map((row) => row.invoice_id ?? row.invoiceId ?? row.id);
+  if (!invoices.length) return;
+  const payments = (await query('SELECT DISTINCT payment_id FROM payment_allocations WHERE invoice_id IN (:invoices)', { invoices })).map((row) => row.payment_id ?? row.paymentId);
+  const journals = (await query(`SELECT id FROM journal_entries WHERE (source_type IN ('invoice','invoice_cancel') AND source_id IN (:invoices))${payments.length ? " OR (source_type IN ('payment','payment_reversal') AND source_id IN (:payments))" : ''}`, { invoices, payments })).map((row) => row.id);
+  if (journals.length) {
+    await query('DELETE FROM journal_lines WHERE journal_entry_id IN (:journals)', { journals }, QueryTypes.DELETE);
+    await query('DELETE FROM journal_entries WHERE id IN (:journals)', { journals }, QueryTypes.DELETE);
+  }
+  await query('DELETE FROM payment_allocations WHERE invoice_id IN (:invoices)', { invoices }, QueryTypes.DELETE);
+  if (payments.length) await query('DELETE FROM payments WHERE id IN (:payments)', { payments }, QueryTypes.DELETE);
+  await query('UPDATE challans SET replaced_by_id = NULL WHERE invoice_id IN (:invoices)', { invoices }, QueryTypes.UPDATE);
+  await query('DELETE FROM challans WHERE invoice_id IN (:invoices)', { invoices }, QueryTypes.DELETE);
+  await query('DELETE FROM invoice_lines WHERE invoice_id IN (:invoices)', { invoices }, QueryTypes.DELETE);
+  await query('DELETE FROM invoices WHERE id IN (:invoices)', { invoices }, QueryTypes.DELETE);
+}
 
 async function removeCycle(cycle) {
   const apps = `SELECT id FROM admission_applications WHERE cycle_id=${Number(cycle)}`;
@@ -93,7 +113,9 @@ async function removeCycle(cycle) {
     await query('DELETE FROM user_roles WHERE user_id=:id', { id: student.user_id }, QueryTypes.DELETE);
     await query('DELETE FROM users WHERE id=:id', { id: student.user_id }, QueryTypes.DELETE);
   }
+  const financeInvoices = await query(`SELECT invoice_id FROM admission_fee_challans WHERE application_id IN (${apps}) AND invoice_id IS NOT NULL`);
   await query(`DELETE FROM admission_fee_challans WHERE application_id IN (${apps})`, {}, QueryTypes.DELETE);
+  await removeFinance(financeInvoices);
   await query(`DELETE l FROM admission_seat_ledger l JOIN admission_cycle_programs cp ON cp.id=l.cycle_program_id WHERE cp.cycle_id=${Number(cycle)}`, {}, QueryTypes.DELETE);
   await query(`DELETE FROM admission_offers WHERE application_id IN (${apps})`, {}, QueryTypes.DELETE);
   await query(`DELETE mr FROM merit_runs mr JOIN admission_cycle_programs cp ON cp.id=mr.cycle_program_id WHERE cp.cycle_id=${Number(cycle)}`, {}, QueryTypes.DELETE);

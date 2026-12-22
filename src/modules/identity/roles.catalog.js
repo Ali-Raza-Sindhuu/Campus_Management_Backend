@@ -11,8 +11,8 @@ const ROLES = [
   { code: 'ADMISSIONS_OFFICER', name: 'Admissions Officer', description: 'Runs admission cycles day to day.', grant: ['admissions.*', 'dashboard.*'], except: ['admissions.merit-runs.publish', 'admissions.offers.issue'] },
   { code: 'ADMISSIONS_MANAGER', name: 'Admissions Manager', description: 'Full admissions control.', grant: ['admissions.*', 'dashboard.*'] },
   { code: 'EXAM_CONTROLLER', name: 'Controller of Examinations', description: 'Exams, results and transcripts.', grant: ['exams.*', 'dashboard.*'] },
-  { code: 'FINANCE_OFFICER', name: 'Finance Officer', description: 'Invoices, challans and payments.', grant: ['finance.invoices.*', 'finance.payments.create|view', 'finance.challans.*', 'dashboard.*'] },
-  { code: 'FINANCE_MANAGER', name: 'Finance Manager', description: 'Full finance control including approvals.', grant: ['finance.*', 'dashboard.*'] },
+  { code: 'FINANCE_OFFICER', name: 'Finance Officer', description: 'Fee vouchers, payments at the counter, fines and refund requests (cannot verify or approve).', grant: ['finance.invoices.*', 'finance.payments.create|view', 'finance.challans.*', 'finance.fee-setup.view', 'finance.scholarships.view', 'finance.fines.create|view', 'finance.refunds.create|view', 'finance.reconciliation.view|create', 'finance.reports.view', 'finance.accounts.view', 'dashboard.*'] },
+  { code: 'FINANCE_MANAGER', name: 'Finance Manager', description: 'Full finance control including approvals.', grant: ['finance.*', 'students.holds.create|view', 'students.clearance.view|approve', 'dashboard.*'] },
   { code: 'ACCOUNTANT', name: 'Accountant', description: 'Journals, accounts and reports.', grant: ['finance.journals.*', 'finance.accounts.view', 'finance.reports.*', 'dashboard.*'] },
   { code: 'HR_OFFICER', name: 'HR Officer', description: 'HR operations except payroll approval.', grant: ['hr.*', 'dashboard.*'], except: ['hr.payroll-runs.approve'] },
   { code: 'HR_MANAGER', name: 'HR Manager', description: 'Full HR control including submitting approved payroll to Finance.', grant: ['hr.*', 'dashboard.*'] },
@@ -22,7 +22,7 @@ const ROLES = [
   { code: 'HOSTEL_WARDEN', name: 'Hostel Warden', description: 'Hostel allocations and incidents.', grant: ['hostel.*', 'dashboard.*'] },
   { code: 'TRANSPORT_MANAGER', name: 'Transport Manager', description: 'Routes, vehicles and subscriptions.', grant: ['transport.*', 'dashboard.*'] },
   { code: 'CONTENT_EDITOR', name: 'Content Editor', description: 'Public website content.', grant: ['content.*', 'dashboard.*'] },
-  { code: 'STUDENT_AFFAIRS', name: 'Student Affairs', description: 'Discipline, student requests and tickets.', grant: ['students.discipline-cases.*', 'students.requests.*', 'comms.tickets.*', 'dashboard.*'] },
+  { code: 'STUDENT_AFFAIRS', name: 'Student Affairs', description: 'Discipline, student requests and tickets.', grant: ['students.discipline-cases.*', 'students.requests.*', 'students.students.view', 'comms.tickets.*', 'dashboard.*'] },
   { code: 'AUDITOR', name: 'Auditor', description: 'Read-only access to everything.', grant: ['*.view', '*.export'] },
 ];
 

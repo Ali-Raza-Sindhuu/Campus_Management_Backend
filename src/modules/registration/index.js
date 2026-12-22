@@ -1,41 +1,126 @@
 import { Router } from 'express';
 import { z } from 'zod';
-import { created, handle, ok } from '../../shared/http/response.js';
-import { requirePermission, requirePortal, auditContext } from '../identity/index.js';
+import { created, handle, ok, paginated } from '../../shared/http/response.js';
+import { accessOf, auditContext, can, requirePermission, requirePortal } from '../identity/index.js';
 import { requireSession } from '../identity/guards.js';
-import * as registration from './registration.service.js';
+import { AppError } from '../../shared/errors/AppError.js';
+import * as windows from './windows.service.js';
+import * as enrollments from './enrollment.service.js';
+import * as requests from './requests.service.js';
+import * as attendance from './attendance.service.js';
+
+/** Registration v3.3 — docs/13 §6.0 (RG1–RG17), docs/03. */
+
+/** For Students (ST7, ST8, RG17) and Exams (RG4 re-check, RG14 eligibility). */
+export const { closeTermEnrollments, recheckProvisional } = enrollments;
+export const { examEligibility } = attendance;
 
 const id = z.coerce.number().int().positive();
+const ids = z.array(id).min(1).max(20);
 const actor = (request) => ({ userId: request.auth.userId, context: auditContext(request) });
-const termQuery = z.object({ termId: id.optional() });
-export const adminRouter = Router();
-adminRouter.get('/registration/windows', requirePermission('registration.windows.view'), handle(async (req, res) => ok(res, await registration.listWindows(termQuery.parse(req.query)))));
-const windowBody = z.object({ termId: id, windowType: z.enum(['regular','add_drop','late']), opensAt: z.iso.datetime({ offset: true }), closesAt: z.iso.datetime({ offset: true }), appliesTo: z.object({ programIds: z.array(id).optional(), batchIds: z.array(id).optional() }).nullable().optional(), status: z.enum(['scheduled','open','closed']).default('scheduled') });
-adminRouter.post('/registration/windows', requirePermission('registration.windows.create'), handle(async (req, res) => created(res, await registration.saveWindow(windowBody.parse(req.body), actor(req)), 'Registration window created')));
-adminRouter.patch('/registration/windows/:id', requirePermission('registration.windows.update'), handle(async (req, res) => ok(res, await registration.saveWindow(windowBody.parse(req.body), actor(req), id.parse(req.params.id)), 'Registration window updated')));
-adminRouter.get('/registration/enrollments', requirePermission('registration.enrollments.view'), handle(async (req, res) => { const q = z.object({ termId: id.optional(), search: z.string().trim().max(100).optional(), limit: z.coerce.number().int().min(1).max(100).default(25), offset: z.coerce.number().int().min(0).default(0) }).parse(req.query); ok(res, await registration.adminEnrollments(q)); }));
-adminRouter.post('/registration/enrollments/:id/drop', requirePermission('registration.enrollments.update'), handle(async (req, res) => { const body = z.object({ reason: z.string().trim().min(3).max(1000) }).parse(req.body); ok(res, await registration.adminDropEnrollment(id.parse(req.params.id), body.reason, actor(req)), 'Enrollment dropped'); }));
-adminRouter.post('/registration/enrollments/bulk-register', requirePermission('registration.enrollments.create'), handle(async (req, res) => { const body = z.object({ batchId: id, termId: id, sectionIds: z.array(id).min(1).max(50) }).parse(req.body); ok(res, await registration.bulkRegister(body.batchId, body.termId, body.sectionIds), 'Batch registration processed'); }));
-adminRouter.post('/registration/enrollments', requirePermission('registration.enrollments.create'), handle(async (req, res) => { const body = z.object({ studentId: id, termId: id, sectionIds: z.array(id).min(1).max(20) }).parse(req.body); created(res, await registration.adminRegisterStudent(body.studentId, body.termId, body.sectionIds), 'Student registered'); }));
-adminRouter.get('/registration/add-drop-requests', requirePermission('registration.add-drop.view'), handle(async (req, res) => { const q = z.object({ status: z.enum(['pending','approved','rejected']).optional() }).parse(req.query); ok(res, await registration.listAddDrop(q)); }));
-adminRouter.post('/registration/add-drop-requests/:id/approve', requirePermission('registration.add-drop.approve'), handle(async (req, res) => { const body = z.object({ note: z.string().trim().max(1000).optional() }).parse(req.body); ok(res, await registration.reviewAddDrop(id.parse(req.params.id), 'approve', body.note, actor(req)), 'Request approved'); }));
-adminRouter.post('/registration/add-drop-requests/:id/reject', requirePermission('registration.add-drop.approve'), handle(async (req, res) => { const body = z.object({ note: z.string().trim().max(1000).optional() }).parse(req.body); ok(res, await registration.reviewAddDrop(id.parse(req.params.id), 'reject', body.note, actor(req)), 'Request rejected'); }));
-adminRouter.get('/registration/attendance', requirePermission('registration.attendance.view'), handle(async (req, res) => { const { termId } = z.object({ termId: id }).parse(req.query); ok(res, await registration.adminAttendance({ termId })); }));
-adminRouter.get('/registration/attendance-sessions', requirePermission('registration.attendance.view'), handle(async (req, res) => { const { sectionId } = z.object({ sectionId: id }).parse(req.query); ok(res, await registration.attendanceSessions(sectionId)); }));
-adminRouter.post('/registration/attendance-sessions', requirePermission('registration.attendance.create'), handle(async (req, res) => { const body = z.object({ classSectionId: id, sessionDate: z.iso.date(), startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable().optional(), endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable().optional(), roomId: id.nullable().optional(), topic: z.string().trim().max(255).nullable().optional() }).parse(req.body); created(res, await registration.createAttendanceSession(body.classSectionId, body, actor(req)), 'Attendance session created'); }));
-adminRouter.get('/registration/attendance-sessions/:id/marks', requirePermission('registration.attendance.view'), handle(async (req, res) => ok(res, await registration.attendanceRoster(id.parse(req.params.id)))));
-adminRouter.put('/registration/attendance-sessions/:id/marks', requirePermission('registration.attendance.update'), handle(async (req, res) => { const body = z.object({ marks: z.array(z.object({ studentEnrollmentId: id, status: z.enum(['present','absent','late','leave']), remarks: z.string().trim().max(500).nullable().optional() })).min(1).max(500) }).parse(req.body); ok(res, await registration.saveAttendance(id.parse(req.params.id), body.marks), 'Attendance saved'); }));
-for (const status of ['submitted','locked']) adminRouter.post(`/registration/attendance-sessions/:id/${status}`, requirePermission('registration.attendance.approve'), handle(async (req, res) => ok(res, await registration.setAttendanceStatus(id.parse(req.params.id), status, actor(req)), `Attendance ${status}`)));
+const reason = z.string().trim().min(3).max(500);
+const override = z.object({ prerequisite: z.boolean().default(false), creditLoad: z.boolean().default(false), reason: z.string().trim().min(10, 'Give a reason of at least 10 characters').max(500) })
+  .refine((value) => value.prerequisite || value.creditLoad, { message: 'Choose what the override waives', path: ['prerequisite'] });
 
+export const adminRouter = Router();
+const route = (method, path, permission, fn) => adminRouter[method](`/registration${path}`, requirePermission(permission), handle(fn));
+
+/** RG16 — only holders of registration.enrollments.approve may send an override. */
+async function assertOverride(request, value) {
+  if (value && !can(await accessOf(request), 'registration.enrollments.approve')) throw new AppError(403, 'FORBIDDEN', 'Only the Registrar can override prerequisites or the credit limit.');
+}
+
+// Windows (RG1)
+const windowBody = z.object({ termId: id, windowType: z.enum(['regular', 'add_drop', 'late']), opensAt: z.iso.datetime({ offset: true }), closesAt: z.iso.datetime({ offset: true }),
+  appliesTo: z.object({ programIds: z.array(id).optional(), batchIds: z.array(id).optional() }).nullable().optional(), status: z.enum(['scheduled', 'open', 'closed']).default('scheduled') });
+route('get', '/windows', 'registration.windows.view', async (request, response) => ok(response, await windows.listWindows(z.object({ termId: id.optional() }).parse(request.query))));
+route('post', '/windows', 'registration.windows.create', async (request, response) => created(response, await windows.saveWindow(windowBody.parse(request.body), actor(request)), 'Registration window created'));
+route('patch', '/windows/:id', 'registration.windows.update', async (request, response) => ok(response, await windows.saveWindow(windowBody.parse(request.body), actor(request), id.parse(request.params.id)), 'Registration window updated'));
+
+// Enrolments (RG2–RG10, RG12, RG15, RG16)
+route('get', '/summary', 'registration.enrollments.view', async (request, response) => ok(response, await enrollments.summary(z.object({ termId: id }).parse(request.query).termId)));
+route('get', '/sections', 'registration.enrollments.view', async (request, response) => ok(response, await enrollments.termSections(z.object({ termId: id, batchSectionId: id.optional() }).parse(request.query))));
+route('get', '/enrollments', 'registration.enrollments.view', async (request, response) => {
+  const query = z.object({ termId: id.optional(), batchId: id.optional(), status: z.enum(['registered', 'dropped', 'withdrawn', 'completed']).optional(), type: z.enum(['regular', 'repeat', 'improvement', 'audit']).optional(),
+    flag: z.enum(['override', 'provisional']).optional(), search: z.string().trim().max(100).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(100).default(25) }).parse(request.query);
+  paginated(response, await enrollments.listEnrollments(query), query);
+});
+const registerBody = z.object({ studentId: id, termId: id, sectionIds: ids, override: override.optional() });
+route('post', '/check', 'registration.enrollments.create', async (request, response) => {
+  const body = registerBody.parse(request.body);
+  await assertOverride(request, body.override);
+  ok(response, await enrollments.check(body));
+});
+route('post', '/enrollments', 'registration.enrollments.create', async (request, response) => {
+  const body = registerBody.parse(request.body);
+  await assertOverride(request, body.override);
+  created(response, await enrollments.register({ ...body, actor: actor(request), channel: 'registrar' }), 'Student registered');
+});
+const bulkBody = z.object({ termId: id, batchSectionId: id, sectionIds: ids });
+route('post', '/enrollments/bulk-preview', 'registration.enrollments.create', async (request, response) => ok(response, await enrollments.bulk({ ...bulkBody.parse(request.body), dryRun: true, actor: actor(request) })));
+route('post', '/enrollments/bulk-register', 'registration.enrollments.create', async (request, response) => ok(response, await enrollments.bulk({ ...bulkBody.parse(request.body), dryRun: false, actor: actor(request) }), 'Batch registration processed'));
+for (const action of ['drop', 'withdraw']) {
+  route('post', `/enrollments/:id/${action}`, 'registration.enrollments.update', async (request, response) => {
+    const body = z.object({ reason }).parse(request.body);
+    ok(response, await enrollments.closeEnrollment(id.parse(request.params.id), action, body.reason, actor(request)), action === 'drop' ? 'Course dropped' : 'Course withdrawn (W)');
+  });
+}
+
+// Change requests (RG11, RG12)
+route('get', '/add-drop-requests', 'registration.add-drop.view', async (request, response) => ok(response, await requests.listRequests(z.object({ status: z.enum(['pending', 'approved', 'rejected']).optional(), termId: id.optional() }).parse(request.query))));
+for (const decision of ['approve', 'reject']) {
+  route('post', `/add-drop-requests/:id/${decision}`, 'registration.add-drop.approve', async (request, response) => {
+    const body = z.object({ note: z.string().trim().max(1000).optional() }).parse(request.body);
+    ok(response, await requests.reviewRequest(id.parse(request.params.id), decision, body.note, actor(request)), decision === 'approve' ? 'Request approved' : 'Request rejected');
+  });
+}
+
+// Attendance and eligibility (RG13, RG14)
+route('get', '/attendance', 'registration.attendance.view', async (request, response) => ok(response, await attendance.bySection(z.object({ termId: id }).parse(request.query).termId)));
+route('get', '/attendance/sections/:id', 'registration.attendance.view', async (request, response) => ok(response, await attendance.sectionRoster(id.parse(request.params.id))));
+route('get', '/eligibility', 'registration.attendance.view', async (request, response) => ok(response, await attendance.examEligibility(z.object({ termId: id, eligibility: z.enum(['eligible', 'condonable', 'short', 'condoned']).optional() }).parse(request.query))));
+route('post', '/eligibility/:id/condone', 'registration.attendance.approve', async (request, response) => {
+  const body = z.object({ note: z.string().trim().min(10, 'Give a reason of at least 10 characters').max(500) }).parse(request.body);
+  ok(response, await attendance.condone(id.parse(request.params.id), body.note, actor(request)), 'Attendance condoned');
+});
+const time = z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/).nullable().optional();
+route('get', '/attendance-sessions', 'registration.attendance.view', async (request, response) => ok(response, await attendance.listSessions(z.object({ sectionId: id }).parse(request.query).sectionId)));
+route('post', '/attendance-sessions', 'registration.attendance.create', async (request, response) => {
+  const body = z.object({ classSectionId: id, sessionDate: z.iso.date(), startTime: time, endTime: time, roomId: id.nullable().optional(), topic: z.string().trim().max(255).nullable().optional() }).parse(request.body);
+  created(response, await attendance.createSession(body.classSectionId, body, actor(request)), 'Attendance session created');
+});
+route('get', '/attendance-sessions/:id/marks', 'registration.attendance.view', async (request, response) => ok(response, await attendance.sessionRoster(id.parse(request.params.id))));
+route('put', '/attendance-sessions/:id/marks', 'registration.attendance.update', async (request, response) => {
+  const body = z.object({ marks: z.array(z.object({ studentEnrollmentId: id, status: z.enum(['present', 'absent', 'late', 'leave']), remarks: z.string().trim().max(500).nullable().optional() })).min(1).max(500) }).parse(request.body);
+  ok(response, await attendance.saveMarks(id.parse(request.params.id), body.marks), 'Attendance saved');
+});
+for (const status of ['submitted', 'locked']) {
+  route('post', `/attendance-sessions/:id/${status}`, 'registration.attendance.approve', async (request, response) => ok(response, await attendance.setSessionStatus(id.parse(request.params.id), status, actor(request)), `Attendance ${status}`));
+}
+
+// Student portal (S-03, S-04, S-05)
 export const studentRouter = Router();
 studentRouter.use(requireSession(), requirePortal('student'));
-studentRouter.get('/registration/terms', handle(async (req, res) => ok(res, await registration.studentTerms(req.auth.userId))));
-studentRouter.get('/timetable', handle(async (req, res) => { const { termId } = z.object({ termId: id }).parse(req.query); ok(res, await registration.studentTimetable(req.auth.userId, termId)); }));
-studentRouter.get('/registration/offerings', handle(async (req, res) => { const { termId } = z.object({ termId: id }).parse(req.query); ok(res, await registration.getOfferings(req.auth.userId, termId)); }));
-studentRouter.get('/registration/enrollments', handle(async (req, res) => { const { termId } = termQuery.parse(req.query); ok(res, await registration.listEnrollments(req.auth.userId, termId)); }));
-studentRouter.post('/registration/enrollments', handle(async (req, res) => { const body = z.object({ termId: id, sectionIds: z.array(id).min(1).max(20) }).parse(req.body); created(res, await registration.registerSections(req.auth.userId, body.termId, body.sectionIds), 'Course registration saved'); }));
-studentRouter.post('/add-drop-requests', handle(async (req, res) => { const body = z.object({ termId: id, action: z.enum(['add','drop','swap']), classSectionId: id, toClassSectionId: id.optional(), reason: z.string().trim().min(5).max(1000) }).refine((value) => value.action !== 'swap' || Boolean(value.toClassSectionId), { path: ['toClassSectionId'], message: 'Select a replacement section.' }).parse(req.body); created(res, await registration.createAddDrop(req.auth.userId, body), 'Add/drop request submitted'); }));
-studentRouter.get('/add-drop-requests', handle(async (req, res) => ok(res, await registration.listStudentAddDrop(req.auth.userId))));
-studentRouter.get('/attendance', handle(async (req, res) => { const { termId } = z.object({ termId: id }).parse(req.query); ok(res, await registration.attendanceSummary(req.auth.userId, termId)); }));
-studentRouter.get('/attendance/:sectionId', handle(async (req, res) => ok(res, await registration.attendanceDetail(req.auth.userId, id.parse(req.params.sectionId)))));
-studentRouter.post('/attendance/leave-requests', handle(async (req, res) => { const body = z.object({ classSectionId: id, fromDate: z.iso.date(), toDate: z.iso.date(), reason: z.string().trim().min(5).max(1000), fileId: id.nullable().optional() }).parse(req.body); created(res, await registration.requestLeave(req.auth.userId, body), 'Leave request submitted'); }));
+const own = (method, path, fn) => studentRouter[method](path, handle(fn));
+const termQuery = (request) => z.object({ termId: id }).parse(request.query).termId;
+own('get', '/registration/terms', async (request, response) => ok(response, await enrollments.myTerms(request.auth.userId)));
+own('get', '/registration/offerings', async (request, response) => ok(response, await enrollments.myOffer(request.auth.userId, termQuery(request))));
+own('post', '/registration/check', async (request, response) => { const body = z.object({ termId: id, sectionIds: ids }).parse(request.body); ok(response, await enrollments.myCheck(request.auth.userId, body.termId, body.sectionIds)); });
+own('get', '/registration/enrollments', async (request, response) => ok(response, await enrollments.myEnrollments(request.auth.userId, z.object({ termId: id.optional() }).parse(request.query).termId)));
+own('post', '/registration/enrollments', async (request, response) => {
+  const body = z.object({ termId: id, sectionIds: ids }).parse(request.body);
+  created(response, await enrollments.registerOwn(request.auth.userId, body.termId, body.sectionIds, actor(request)), 'Courses registered');
+});
+own('get', '/timetable', async (request, response) => ok(response, await attendance.myTimetable(request.auth.userId, termQuery(request))));
+own('post', '/add-drop-requests', async (request, response) => {
+  const body = z.object({ termId: id, action: z.enum(['add', 'drop', 'swap', 'withdraw']), classSectionId: id, toClassSectionId: id.optional(), reason: z.string().trim().min(5).max(1000) })
+    .refine((value) => value.action !== 'swap' || Boolean(value.toClassSectionId), { path: ['toClassSectionId'], message: 'Choose the new section.' }).parse(request.body);
+  created(response, await requests.createRequest(request.auth.userId, body), 'Request submitted');
+});
+own('get', '/add-drop-requests', async (request, response) => ok(response, await requests.myRequests(request.auth.userId)));
+own('get', '/attendance', async (request, response) => ok(response, await attendance.myAttendance(request.auth.userId, termQuery(request))));
+own('get', '/attendance/:sectionId', async (request, response) => ok(response, await attendance.myAttendanceDetail(request.auth.userId, id.parse(request.params.sectionId))));
+own('post', '/attendance/leave-requests', async (request, response) => {
+  const body = z.object({ classSectionId: id, fromDate: z.iso.date(), toDate: z.iso.date(), reason: z.string().trim().min(5).max(1000), fileId: id.nullable().optional() }).parse(request.body);
+  created(response, await attendance.requestLeave(request.auth.userId, body), 'Leave request submitted');
+});

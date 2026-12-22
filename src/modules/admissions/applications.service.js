@@ -5,6 +5,7 @@ import { hashPassword, newToken, publicId } from '../identity/crypto.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/index.js';
 import { createChallan, listChallans, publicChallans } from './fees.service.js';
+import { syncAdmissionInvoices } from '../finance/index.js';
 
 const invalidState = (message) => new AppError(409,'INVALID_STATE',message);
 const where = (parts) => parts.length ? `WHERE ${parts.join(' AND ')}` : '';
@@ -108,6 +109,7 @@ export async function changeApplicationStatus(id, action, { note='', isPublic=fa
       await sequelize.query("UPDATE admission_seat_ledger SET movement='release' WHERE offer_id=:offerId AND movement='hold'",{replacements:{offerId:offer.id},type:QueryTypes.BULKUPDATE});
     }
     await sequelize.query("UPDATE admission_fee_challans SET status='void',version=version+1 WHERE application_id=:id AND status='unpaid'",{replacements:{id},type:QueryTypes.BULKUPDATE});
+    await syncAdmissionInvoices();
   }
   await sequelize.query('INSERT INTO admission_application_events (application_id,from_status,to_status,actor_user_id,note,is_public) VALUES (:id,:from,:to,:actorId,:note,:isPublic)',{replacements:{id,from:app.status,to:transition.to,actorId:actor.userId,note:note||null,isPublic:Number(isPublic)},type:QueryTypes.INSERT});
   await audit({userId:actor.userId,action,entityType:'admission_application',entityId:id,before:{status:app.status},after:{status:transition.to,note,isPublic},context:actor.context});

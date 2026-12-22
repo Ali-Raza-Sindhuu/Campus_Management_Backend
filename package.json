@@ -18,6 +18,7 @@
     "seed": "node src/db/cli.js seed",
     "setup": "node src/db/cli.js create && node src/db/cli.js migrate && node src/db/cli.js seed",
     "check": "node scripts/check-syntax.js",
+    "package:cpanel": "node scripts/package-cpanel.js",
     "test": "node --test --test-concurrency=1 \"tests/**/*.test.js\""
   },
   "dependencies": {

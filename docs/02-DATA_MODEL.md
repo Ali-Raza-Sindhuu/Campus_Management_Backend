@@ -141,6 +141,8 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 
 ## M07 Students (SIS)
 
+**Students v3.2 (migration 0045, 2026-12-22 — rules docs/13 §8.0 ST1–ST18):** `students.application_id` is nullable and `admission_source` (`admissions`,`import`,`manual`) says where the record came from; CNIC / B-form is stored as `cnic_ciphertext` + keyed `cnic_hash` (U) + `cnic_masked`; `academic_standing` (`good`,`probation`,`dismissal_recommended`,`deans_list`) is separate from `status` (`active`,`on_leave`,`suspended`,`withdrawn`,`dismissed`,`graduated` — `probation` is no longer a status); `legacy_summary` JSON holds the semesters, CGPA and credits brought in by import. Migration 0046 adds `photo_file_id` → `files` (private disk, folder `student-photos`). New `student_terms` (student_id, term_id U-pair, semester_no, status `activated`/`frozen`/`withdrawn`/`completed`, activated_by, note) is the per-term activation that Registration checks; the current semester is the highest non-frozen `semester_no`. `academic_standing_history` gains `source` (`results`,`registrar`), `note`, `decided_by`. `student_status_requests` gains `term_id`, `review_note`; `student_program_transfers` gains `to_batch_id`, `review_note`; `disciplinary_cases` gains `opened_by`, `decided_by`, `decided_on`, `penalty_type` (`warning`,`fine`,`suspension`,`expulsion`), `fine_amount`, `suspension_until`, `fine_id` (→ Finance `fines`), `hold_id`; `id_cards` gains `issued_by`, `fine_id` (reissue fee); `clearance_requests` gains `completed_at`; clearance offices add `examinations`. Setting `academic.regulations` (module `academic`) holds probation, freeze, duration, credit-load, attendance and repeat rules shared by Students, Registration and Exams.
+
 | Table | Key columns |
 |---|---|
 | `students` [v] | id, public_id, user_id FK U, registration_no U, roll_no, application_id FK, program_id FK, batch_id FK, batch_section_id FK, curriculum_id FK, admission_term_id FK, full_name, father_name, cnic (encrypted), dob, gender, nationality, domicile, blood_group, religion, phone, personal_email, address JSON, photo_file_id, status (`active`,`on_leave`,`probation`,`suspended`,`withdrawn`,`dismissed`,`graduated`), cgpa (cached), earned_credits (cached) |
@@ -160,7 +162,7 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 | `student_status_requests` [v] | id, student_id FK, request_type (`freeze_semester`,`withdraw`,`readmit`,`rusticate`), reason, status, approvals JSON |
 | `student_program_transfers` [v] | id, student_id FK, from_program_id, to_program_id, credits_transferred, reason, status, reviewer, version |
 | `student_holds` | id, student_id FK, hold_type (`FINANCE`,`ACADEMIC`,`LIBRARY`,`DISCIPLINE`,`DOCUMENTS`,`HOSTEL`), blocks JSON (`["registration","results","transcript"]`), reason, placed_by, placed_at, released_by, released_at |
-| `academic_standing_history` | id, student_id FK, term_id FK, sgpa, cgpa, standing (`good`,`probation`,`dismissed`,`deans_list`) |
+| `academic_standing_history` | id, student_id FK, term_id FK, sgpa, cgpa, standing (`good`,`probation`,`dismissal_recommended`,`dismissed`,`deans_list`), source, note, decided_by |
 | `disciplinary_cases` [v] | id, case_no U, student_id FK, incident_date, description, committee JSON, decision, penalty, status |
 | `student_medical_records` | id, student_id FK, conditions (encrypted), allergies, emergency_notes |
 | `id_cards` | id, student_id/employee_id, card_no U, issued_on, expires_on, status (`issued`,`lost`,`reissued`,`returned`) |
@@ -173,12 +175,14 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 |---|---|
 | `registration_windows` | id, term_id FK, window_type (`regular`,`add_drop`,`late`), opens_at, closes_at, applies_to JSON (programs/batches), status (`scheduled`,`open`,`closed`) |
 | `student_enrollments` [v] | id, student_id FK, class_section_id FK, term_id FK, enrollment_type (`regular`,`repeat`,`improvement`,`audit`), status (`registered`,`dropped`,`withdrawn`,`completed`), registered_at — U(student, class_section) |
-| `add_drop_requests` [v] | id, student_id FK, term_id FK, action (`add`,`drop`,`swap`), class_section_id, to_class_section_id, reason, advisor_status, status |
+| `add_drop_requests` [v] | id, student_id FK, term_id FK, action (`add`,`drop`,`swap`,`withdraw` — v3.3), class_section_id, to_class_section_id, reason, advisor_status, status |
 | `attendance_sessions` | id, class_section_id FK, session_date, start_time, end_time, room_id, topic, marked_by, status (`open`,`submitted`,`locked`) |
 | `attendance_marks` | attendance_session_id FK, student_enrollment_id FK, status (`present`,`absent`,`late`,`leave`), remarks — PK(session, enrollment) |
 | `attendance_leave_requests` | id, student_id, class_section_id, from_date, to_date, reason, file_id, status |
 
 Registration windows and all M08 tables are created by migration 0027; student/course references bind to M07 SIS and Academic class sections. Enrollment capacity is maintained on `class_sections.enrolled_count` in the same transaction as registration and drops.
+
+**Registration v3.3 (migration 0047, 2026-12-22, docs/13 §6.0 RG1–RG17).** `student_enrollments` gains `override_reason`, `override_by` (Registrar override of prerequisites / credit load, RG16), `provisional_prerequisite` (prerequisite still in progress, RG4), `status_changed_at`, `status_reason` (drop / withdraw trail), and `condoned_by`, `condoned_at`, `condone_note` (attendance condonation, RG14). `academic.regulations` gains `probationMaxCredits` 15, `minCreditsWarning` 12, `withdrawWeeks` 10, `lateRegistrationFee` 1000. The late fee is a Finance fine with `fine_type` `late_registration`.
 
 ## M09 Examination & Results
 
@@ -205,18 +209,18 @@ Migration 0028 creates M09. Result publication requires a locked assessment sche
 
 | Table | Key columns |
 |---|---|
-| `fee_heads` | id, code U (`TUITION`,`ADMISSION`,`EXAM`,`LIBRARY`,`HOSTEL`,`TRANSPORT`,`LATE_FINE`,`SECURITY`), name, revenue_account_id FK, is_refundable |
+| `fee_heads` | id, code U (`TUITION`,`ADMISSION`,`REGISTRATION`,`EXAM`,`LIBRARY`,`STUDENT_ACTIVITY`,`PROCESSING`,`SECURITY`,`HOSTEL`,`TRANSPORT`,`LATE_FEE`,`FINE`,`CONCESSION`,`TAX_236I`), name, revenue_account_id FK (income, or liability for `SECURITY`/`TAX_236I`, contra-income for `CONCESSION`), is_refundable |
 | `fee_structures` [v] | id, program_id FK, batch_id FK null, term_number null, name, basis (`per_term`,`per_credit_hour`,`one_time`), status (`draft`,`approved`) |
 | `fee_structure_lines` | id, fee_structure_id FK, fee_head_id FK, amount, per_credit_amount |
-| `invoices` [v] | id, public_id, invoice_no U, payer_type (`student`,`applicant`), payer_id, term_id FK null, issue_date, due_date, total, paid, balance, status (`draft`,`issued`,`partially_paid`,`paid`,`overdue`,`cancelled`) |
+| `invoices` [v] | id, public_id, invoice_no U (`INV-YY-000001`), payer_type (`student`,`applicant`), payer_id, term_id FK null, source_type (`term_billing`,`admission_processing`,`admission_offer`,`fine`,`adhoc`), fee_structure_id FK null, issue_date, due_date, total, paid, balance, status (`issued`,`partially_paid`,`paid`,`cancelled`; overdue is derived from due_date), notes, cancel_reason, created_by |
 | `invoice_lines` | id, invoice_id FK, fee_head_id FK, description, amount (negative for concession) , source_type, source_id |
-| `challans` | id, invoice_id FK, challan_no U (1-bill / bank voucher no), bank_account_id FK, valid_until, file_id |
-| `payments` [v] | id, receipt_no U, payer_type, payer_id, amount, method (`bank_challan`,`online_gateway`,`cash`,`cheque`,`bank_transfer`), bank_reference, paid_on, status (`pending_verification`,`verified`,`rejected`,`reversed`), verified_by |
-| `payment_allocations` | payment_id FK, invoice_id FK, amount |
+| `challans` (fee vouchers) | id, invoice_id FK, challan_no U = **consumer number** (biller prefix + YY + 6-digit sequence, 12 digits, used by banks/1Bill/Kuickpay), sequence, installments, amount, paid, issue_date, due_date, valid_until, bank_account_id FK null, replaced_by_id FK null (reissue), status (`unpaid`,`partially_paid`,`paid`,`void`) |
+| `payments` [v] | id, receipt_no U (`RCP-YY-000001`), payer_type, payer_id, amount (incl. late_fee), late_fee, method (`bank_challan`,`online_gateway`,`cash`,`cheque`,`bank_transfer`), bank_reference, bank_account_id FK, paid_on, status (`pending_verification`,`verified`,`rejected`,`reversed`), idempotency_key U, created_by, verified_by/at, reversed_by/at, reversal_reason |
+| `payment_allocations` | payment_id FK, invoice_id FK, challan_id FK, amount |
 | `scholarship_schemes` [v] | id, code U, name, scheme_type (`merit`,`need_based`,`sports`,`employee_ward`,`hafiz`,`external`), funding_source, value_type (`percent`,`fixed`), value, applies_to_fee_heads JSON, renewal_criteria JSON (min CGPA), is_public, status |
 | `scholarship_applications` / `scholarship_awards` | application: id, scheme_id, student_id/application_id, documents, status; award: id, scheme_id, student_id, term_from, term_to, value, status (`active`,`suspended`,`ended`), approved_by |
 | `fines` | id, student_id FK, fine_type (`late_fee`,`library`,`discipline`,`hostel`), amount, reason, source_type, source_id, invoice_line_id FK, status (`pending`,`invoiced`,`waived`) |
-| `refunds` [v] | id, refund_no U, payer_type, payer_id, invoice_id FK, amount, reason, status (`requested`,`approved`,`paid`,`rejected`) |
+| `refunds` [v] | id, refund_no U, payer_type, payer_id, invoice_id FK, amount, refund_percent, schedule_note (HEC schedule step applied), reason, status (`requested`,`approved`,`paid`,`rejected`), requested_by, approved_by, paid_by, paid_on, payment_reference — three different people |
 | `bank_accounts` | id, bank_name, account_title, account_no, iban, gl_account_id FK, is_collection |
 | `bank_statement_imports` / `bank_statement_lines` | statement lines matched to payments for reconciliation |
 | `chart_of_accounts` | id, code U (`1101`), name, account_type (`asset`,`liability`,`equity`,`revenue`,`expense`), parent_id, is_postable |
@@ -227,6 +231,11 @@ Migration 0028 creates M09. Result publication requires a locked assessment sche
 | `budgets` / `budget_lines` | budget: id, fiscal_year_id, cost_center_id, status; line: account_id, amount |
 | `vendors` [v] | id, code U, name, ntn, strn, contact, bank details, status |
 | `purchase_orders` / `vendor_bills` / `vendor_payments` | standard procure-to-pay chain (phase 5) |
+
+| `student_finance_profiles` | id, student_id FK U, guardian_atl (on FBR Active Taxpayers List — decides 236I), guardian_ntn, notes, updated_by |
+| `finance_sequences` | name PK (`invoice-YY`, `receipt-YY`, `consumer-YY`, …), next_value — gap-free numbering under row lock |
+
+**Finance v3 (migration 0044, 2026-12-22)** replaces the starter chart with the standard university chart (1110 cash in hand, 1120 bank — fee collection, 1130 student receivables (applicants too), 1140 staff loans and advances, 2110 salaries payable, 2120 security deposits, 2130 236I advance tax payable, 2140 final settlements payable, 2150 accounts payable — vendors, 2160 refunds payable, 2170 payroll deductions payable, 3100 general fund, 4110 tuition, 4120 admission fee, 4130 registration and examination fees, 4140 library, activity and other fees, 4150 late fee and fines, 4160 admission processing fee, 5110 salaries, 5120 scholarships and concessions, 5130 refunds and adjustments, 5140 operating expenses), maps every fee head to it, adds the voucher/instalment/reissue columns above, `student_finance_profiles`, `finance_sequences` and the `finance.policies` setting (voucher template and notes, biller prefix, validity days, late fee grace/per-day/cap, HEC refund schedule, 236I threshold and rate). Admissions challans (`admission_fee_challans.invoice_id`) are mirrored as applicant invoices; HR payroll and separations post journals; employee-ward awards end with the employee. Rules F1–F24 are in frontend doc 13 §10.0; test `tests/finance-rules.test.js`.
 
 Migration 0035 adds invoice, challan, payment-allocation, chart-of-accounts, fiscal-period, cost-center and journal tables. Migration 0036 materializes the documented scholarship application/award, fine, refund, bank account and statement reconciliation tables. Fee setup, invoice issue, payment verification and the student account read view are connected; Finance posting and other finance workflows remain in progress.
 

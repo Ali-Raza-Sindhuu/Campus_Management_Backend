@@ -6,6 +6,7 @@ import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/index.js';
 import { provisionEnrollment } from '../students/index.js';
 import { createChallan } from './fees.service.js';
+import { syncAdmissionInvoices } from '../finance/index.js';
 
 const conflict=(message)=>new AppError(409,'INVALID_STATE',message);
 const invalid=(path,message)=>new AppError(422,'VALIDATION_FAILED','Please correct the highlighted fields',[{path,message}]);
@@ -101,6 +102,7 @@ export async function expireOverdueOffers(){
       await sequelize.query("UPDATE admission_offers SET status='expired',version=version+1 WHERE id=:id AND status='issued'",{replacements:{id:offer.id},transaction});
       await sequelize.query("UPDATE admission_seat_ledger SET movement='release' WHERE offer_id=:id AND movement='hold'",{replacements:{id:offer.id},transaction});
       await sequelize.query("UPDATE admission_fee_challans SET status='void',version=version+1 WHERE offer_id=:id AND status='unpaid'",{replacements:{id:offer.id},transaction});
+    await syncAdmissionInvoices(transaction);
       await sequelize.query("UPDATE admission_applications SET status='offer_expired',version=version+1 WHERE id=:applicationId AND status='offered'",{replacements:{applicationId:offer.applicationId},transaction});
       await insertRow('admission_application_events',{applicationId:offer.applicationId,fromStatus:'offered',toStatus:'offer_expired',isPublic:1,note:'The offer expired without a response; the seat moved to the next merit list.'},transaction);
     });
@@ -158,10 +160,12 @@ export async function updateOffer(id,action,{expiresAt,reason},actor) {
     if(new Date(expiresAt)<=new Date())throw invalid('expiresAt','Choose a new expiry in the future.');
     await sequelize.query('UPDATE admission_offers SET expires_at=:expiresAt,version=version+1 WHERE id=:id',{replacements:{id,expiresAt},type:QueryTypes.BULKUPDATE});
     await sequelize.query("UPDATE admission_fee_challans SET due_on=:dueOn,version=version+1 WHERE offer_id=:id AND status='unpaid'",{replacements:{id,dueOn:new Date(expiresAt).toISOString().slice(0,10)},type:QueryTypes.BULKUPDATE});
+    await syncAdmissionInvoices();
   }else if(action==='revoke'){
     if(!['issued','accepted','fee_paid'].includes(offer.status))throw conflict('This offer can no longer be revoked.');
     await sequelize.query("UPDATE admission_offers SET status='revoked',version=version+1 WHERE id=:id",{replacements:{id},type:QueryTypes.BULKUPDATE});
     await sequelize.query("UPDATE admission_fee_challans SET status='void',version=version+1 WHERE offer_id=:id AND status='unpaid'",{replacements:{id},type:QueryTypes.BULKUPDATE});
+    await syncAdmissionInvoices();
     await insertRow('admission_application_events',{applicationId:offer.applicationId,fromStatus:offer.applicationStatus,toStatus:null,actorUserId:actor.userId,isPublic:1,note:`Offer ${offer.offerNo} was withdrawn by the admissions office.${reason?` ${reason}`:''}`});
     await sequelize.query("UPDATE admission_seat_ledger SET movement='release' WHERE offer_id=:id AND movement='hold'",{replacements:{id},type:QueryTypes.BULKUPDATE});
   }else if(action==='accept'||action==='decline'){
@@ -176,6 +180,7 @@ export async function updateOffer(id,action,{expiresAt,reason},actor) {
       await sequelize.query("UPDATE admission_applications SET status='offer_declined',version=version+1 WHERE id=:applicationId",{replacements:{applicationId:offer.applicationId},type:QueryTypes.BULKUPDATE});
       await sequelize.query("UPDATE admission_seat_ledger SET movement='release' WHERE offer_id=:id AND movement='hold'",{replacements:{id},type:QueryTypes.BULKUPDATE});
       await sequelize.query("UPDATE admission_fee_challans SET status='void',version=version+1 WHERE offer_id=:id AND status='unpaid'",{replacements:{id},type:QueryTypes.BULKUPDATE});
+      await syncAdmissionInvoices();
     }
     await insertRow('admission_application_events',{applicationId:offer.applicationId,fromStatus:'offered',toStatus:action==='accept'?'offer_accepted':'offer_declined',actorUserId:actor.userId,isPublic:1,note:reason||(action==='accept'?'Offer accepted.':'Offer declined.')});
   }else if(action==='confirm-enrollment'){

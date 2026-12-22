@@ -12,14 +12,14 @@ const modules = {
     faculties: CRUD, departments: CRUD, programs: CRUD, courses: CRUD, curricula: [...CRUD, 'approve'], policies: CRUD,
     terms: CRUD, calendar: [...CRUD, 'publish'], batches: CRUD, 'course-offerings': CRUD, 'class-sections': CRUD, timetable: [...CRUD, 'publish'],
   },
-  registration: { windows: CRUD, enrollments: CRUD, 'add-drop': [...CRUD, 'approve'], attendance: ['view', 'create', 'update', 'approve', 'export'] },
+  registration: { windows: CRUD, enrollments: [...CRUD, 'approve'], 'add-drop': [...CRUD, 'approve'], attendance: ['view', 'create', 'update', 'approve', 'export'] },
   admissions: {
     cycles: CRUD, applications: [...CRUD, 'approve'], scrutiny: ['view', 'update', 'approve'], tests: [...CRUD, 'publish'], interviews: CRUD,
     'merit-runs': [...CRUD, 'publish'], offers: [...CRUD, 'issue'], leads: CRUD, grievances: CRUD, setup: CRUD,
   },
   students: {
-    students: CRUD, 'status-requests': [...CRUD, 'approve'], transfers: [...CRUD, 'approve'], holds: CRUD, 'discipline-cases': CRUD,
-    'id-cards': CRUD, clearance: [...CRUD, 'approve'], requests: [...CRUD, 'approve'], imports: ['view', 'create'],
+    students: CRUD, 'status-requests': [...CRUD, 'approve'], transfers: [...CRUD, 'approve'], holds: CRUD, 'discipline-cases': [...CRUD, 'approve'],
+    'id-cards': CRUD, clearance: [...CRUD, 'approve'], requests: [...CRUD, 'approve'], imports: ['view', 'create'], 'term-activation': ['view', 'create'], standing: ['view', 'update'],
   },
   exams: {
     schedule: [...CRUD, 'publish'], seating: CRUD, 'section-results': ['view', 'update', 'approve', 'controller-approve', 'publish', 'export'],

@@ -75,11 +75,13 @@ async function fresh() {
   await migrate();
 }
 
+/** `npm run seed` — demo data is skipped in production unless `npm run seed -- --demo` (a demo server, docs/05). */
 async function seed() {
+  const demo = process.argv.includes('--demo');
   const files = (await readdir(seedsDir)).filter((file) => /^\d{4}-.*\.js$/.test(file)).sort();
   for (const file of files) {
     const module = await import(pathToFileURL(path.join(seedsDir, file)).href);
-    if (module.productionSafe !== true && config.isProduction) {
+    if (module.productionSafe !== true && config.isProduction && !demo) {
       console.log(`Skipping ${file} (development data)`);
       continue;
     }

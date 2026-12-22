@@ -23,6 +23,10 @@ const schema = z.object({
   PUBLIC_STORAGE_DIR: z.string().default('storage/public'),
   // Key for personal identifiers at rest (employee CNIC, docs/13 HR2). Required in production.
   DATA_ENCRYPTION_KEY: z.string().min(32).optional(),
+  // Proxy hops in front of Node (Express 'trust proxy'): 'loopback' locally; 1 behind cPanel Apache/Passenger (docs/05).
+  TRUST_PROXY: z.string().default('loopback'),
+  // Optional: folder holding the built frontend (dist). When set, this server also serves the React app on one domain.
+  SERVE_FRONTEND_DIR: z.string().optional(),
 });
 
 const parsed = schema.safeParse(process.env);
@@ -65,6 +69,8 @@ export const config = {
     absoluteHours: 8,
   },
   dataKey: env.DATA_ENCRYPTION_KEY ?? 'northbridge-development-data-key-not-for-production',
+  trustProxy: /^\d+$/.test(env.TRUST_PROXY) ? Number(env.TRUST_PROXY) : env.TRUST_PROXY === 'true' ? true : env.TRUST_PROXY === 'false' ? false : env.TRUST_PROXY,
+  frontendDirectory: env.SERVE_FRONTEND_DIR || null,
   storage: {
     directory: env.STORAGE_DIR,
     publicDirectory: env.PUBLIC_STORAGE_DIR,

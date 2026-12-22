@@ -3,7 +3,7 @@ import { sequelize } from '../../db/connection.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/auth.service.js';
-import { createPayrollJournal } from '../finance/finance.service.js';
+import { createPayrollJournal } from '../finance/index.js';
 
 /** Pay sub-part of HR — BPS placement, monthly runs, docs/13 §11.0 rules HR11–HR13. */
 
