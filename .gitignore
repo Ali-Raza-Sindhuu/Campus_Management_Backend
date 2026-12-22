@@ -8,3 +8,6 @@ dist
 storage/
 database/*.sqlite
 database/*.sqlite-*
+
+# Docker settings with passwords (docs/06)
+docker/docker.env

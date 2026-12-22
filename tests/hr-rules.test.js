@@ -54,8 +54,8 @@ before(async () => {
   const [cs] = await query("SELECT id FROM departments WHERE code = 'CS'");
   const [lecturer] = await query("SELECT id FROM designations WHERE code = 'LECTURER'");
   const [casual] = await query("SELECT id FROM leave_types WHERE code = 'CASUAL'");
-  const [section] = await query(`SELECT s.id, s.version FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id JOIN courses c ON c.id = o.course_id
-    WHERE c.credit_hours_theory + c.credit_hours_lab >= 4 ORDER BY s.id LIMIT 1`);
+  const [section] = await query(`SELECT s.id, s.version FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id JOIN courses c ON c.id = o.course_id JOIN terms t ON t.id = o.term_id
+    WHERE c.credit_hours_theory + c.credit_hours_lab >= 4 AND t.status IN ('planned', 'registration', 'in_progress') ORDER BY s.id LIMIT 1`);
   Object.assign(ids, { department: cs.id, lecturer: lecturer.id, casual: casual.id, section });
   loans = await query('SELECT id, remaining_balance, status FROM employee_loans');
 });

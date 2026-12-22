@@ -1,0 +1,26 @@
+# One container: MariaDB + API + website (docs/06).
+# Needs the frontend repo next to this one:  Campus_Management_System/{Campus_Management_Backend, Campus_Management_Frontend}
+#   docker compose up -d --build      → http://localhost:8080
+#   docker compose logs -f campus      (first start prints the admin sign-in)
+name: northbridge
+services:
+  campus:
+    build:
+      context: .
+      dockerfile: docker/Dockerfile
+      additional_contexts:
+        frontend: ../Campus_Management_Frontend
+    image: northbridge-cms:latest
+    container_name: northbridge-campus
+    restart: unless-stopped
+    env_file:
+      - path: docker/docker.env
+        required: false
+    ports:
+      - "8080:8000"            # website + API
+      - "127.0.0.1:3307:3306"  # database, this computer only (HeidiSQL / Workbench)
+    volumes:
+      - campus-data:/data      # database files, uploads, generated keys
+
+volumes:
+  campus-data:

@@ -1,0 +1,13 @@
+# Never put secrets or local builds into the image (docs/06).
+.env
+.env.*
+!.env.example
+docker/docker.env
+node_modules
+dist
+storage
+tests
+docs
+.git
+coverage
+*.log

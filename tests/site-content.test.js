@@ -23,7 +23,7 @@ describe('Site content pack', () => {
     for (const slug of ['history', 'campus-life', 'research', 'hostel', 'transport', 'international-students', 'privacy', 'terms', 'image-credits']) {
       const page = await one('SELECT sections FROM cms_pages WHERE slug = :slug', { slug });
       assert.ok(page, `page ${slug} exists`);
-      assert.ok(JSON.parse(page.sections).length > 0, `page ${slug} has sections`);
+      assert.ok((typeof page.sections === 'string' ? JSON.parse(page.sections) : page.sections).length > 0, `page ${slug} has sections`);
     }
     const missing = await one(`SELECT
       (SELECT COUNT(*) FROM leadership_profiles WHERE photo_url IS NULL OR photo_url = '') AS leaders,
