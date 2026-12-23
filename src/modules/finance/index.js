@@ -21,6 +21,7 @@ export const { createApplicantInvoice, syncAdmissionInvoices } = billing;
 export const { recordSettledPayment } = payments;
 export const { endWardAwardsForEmployee } = aid;
 /** For Students: discipline / ID-card fines (ST12, ST13) and the finance summary used by Student 360 and clearance (ST14, ST17). */
+export { billedStudents, billService } from './services.service.js';
 export const raiseStudentFine = aid.createFine;
 export const studentFinanceAccount = billing.studentAccount;
 
@@ -128,7 +129,8 @@ route('post', '/invoices/:id/cancel', 'finance.invoices.update', async (request,
 // ── Payments (F11–F13) ──────────────────────────────────────────────────────
 route('get', '/payers', 'finance.invoices.view', async (request, response) => ok(response, await billing.searchPayers(z.object({ q: z.string().trim().min(2).max(60) }).parse(request.query).q)));
 route('get', '/open-vouchers', 'finance.payments.view', async (request, response) => {
-  const query = z.object({ payerType: z.enum(['student', 'applicant']).optional(), payerId: id.optional(), search: z.string().trim().max(40).optional(), paidOn: day.optional() }).parse(request.query);
+  const query = z.object({ payerType: z.enum(['student', 'applicant']).optional(), payerId: id.optional(), search: z.string().trim().max(40).optional(), paidOn: day.optional() })
+    .refine((value) => value.search || (value.payerType && value.payerId), { path: ['search'], message: 'Choose a payer or type a voucher number' }).parse(request.query);
   ok(response, await billing.openVouchers(query));
 });
 route('get', '/payments', 'finance.payments.view', async (request, response) => ok(response, await payments.listPayments(z.object({ status: z.enum(['pending_verification', 'verified', 'rejected', 'reversed']).optional(), method: z.string().max(30).optional(), from: day.optional(), to: day.optional(), search: z.string().trim().max(60).optional() }).parse(request.query))));

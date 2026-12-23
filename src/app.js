@@ -18,9 +18,13 @@ import * as admissions from './modules/admissions/index.js';
 import * as students from './modules/students/index.js';
 import * as registration from './modules/registration/index.js';
 import * as exams from './modules/exams/index.js';
+import * as teaching from './modules/teaching/index.js';
 import * as finance from './modules/finance/index.js';
 import * as hr from './modules/hr/index.js';
 import * as library from './modules/library/index.js';
+import * as hostel from './modules/hostel/index.js';
+import * as transport from './modules/transport/index.js';
+import * as comms from './modules/comms/index.js';
 import * as identity from './modules/identity/index.js';
 import * as reports from './modules/reports/index.js';
 
@@ -66,7 +70,7 @@ app.get('/api/v1/health/ready', (_request, response) => {
 // Public namespace — docs/03-API_AND_ACCESS_CONTROL.md §5.3
 const publicApi = express.Router();
 publicApi.use(publicReadLimiter);
-for (const module of [settings, academic, campus, content, admissions, finance, hr, library]) publicApi.use(module.publicRouter);
+for (const module of [settings, academic, campus, content, admissions, finance, hr, library, transport]) publicApi.use(module.publicRouter);
 app.use('/api/v1/public', publicApi);
 
 // Member authentication — docs/03 §1 and docs/01 §3
@@ -84,11 +88,17 @@ adminApi.use(exams.adminRouter);
 adminApi.use(finance.adminRouter);
 adminApi.use(hr.adminRouter);
 adminApi.use(campus.adminRouter);
+adminApi.use(content.adminRouter);
+adminApi.use(settings.adminRouter);
+adminApi.use(library.adminRouter);
+adminApi.use(hostel.adminRouter);
+adminApi.use(transport.adminRouter);
+adminApi.use(comms.adminRouter);
 adminApi.use(identity.securityRouter);
 app.use('/api/v1/admin', adminApi);
 
-app.use('/api/v1/student', students.studentRouter, finance.studentRouter, registration.studentRouter, exams.studentRouter);
-app.use('/api/v1/teacher', hr.teacherRouter);
+app.use('/api/v1/student', students.studentRouter, finance.studentRouter, registration.studentRouter, exams.studentRouter, teaching.studentRouter, library.studentRouter, hostel.studentRouter, transport.studentRouter, comms.studentRouter);
+app.use('/api/v1/teacher', teaching.teacherRouter, hr.teacherRouter, library.teacherRouter, comms.teacherRouter);
 
 // One-domain hosting (docs/05 option B): serve the built React app; every non-API path falls back to index.html.
 if (config.frontendDirectory) {

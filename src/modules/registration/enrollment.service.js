@@ -65,6 +65,22 @@ export async function register({ studentId, termId, sectionIds, override = null,
 
 export const registerOwn = async (userId, termId, sectionIds, actor) => register({ studentId: await studentByUser(userId), termId, sectionIds, actor, channel: 'student' });
 
+/** RG11a — the student removes an own course while the own regular/late window is open and classes have not started. */
+export async function dropOwn(userId, enrollmentId, actor) {
+  const studentId = await studentByUser(userId);
+  return transaction(async (t) => {
+    const enrollment = await one('SELECT id, term_id, status FROM student_enrollments WHERE id = :enrollmentId AND student_id = :studentId FOR UPDATE', { enrollmentId, studentId }, t);
+    if (!enrollment) throw notFound('Registered course');
+    const student = await loadStudent(studentId, enrollment.termId, t);
+    const { mode, classesStart } = await changeMode(enrollment.termId, t);
+    const started = classesStart && today() >= classesStart;
+    if (started || mode !== 'drop' || !(await openWindow(enrollment.termId, ['regular', 'late'], student, t))) {
+      throw fail(409, 'INVALID_STATE', 'Registration is closed: ask for a change through Course registration (add/drop or withdrawal).');
+    }
+    return closeEnrollment(enrollment.id, 'drop', 'Removed by the student during registration (RG11a)', actor, t);
+  });
+}
+
 /** Check (preview) — same rules, nothing saved (RG10). */
 export async function check({ studentId, termId, sectionIds, override }) {
   const result = await evaluate({ studentId, termId, sectionIds, override: override ?? {} });

@@ -3,6 +3,11 @@ import { z } from 'zod';
 import { handle, paginated } from '../../shared/http/response.js';
 import { paginationSchema } from '../../shared/http/query.js';
 import { searchCatalogue } from './library.service.js';
+import { libraryRouter } from './circulation.routes.js';
+
+export { studentRouter, teacherRouter } from './circulation.routes.js';
+export { clearanceBlock } from './circulation.service.js';
+export const adminRouter = libraryRouter;
 
 export const publicRouter = Router();
 

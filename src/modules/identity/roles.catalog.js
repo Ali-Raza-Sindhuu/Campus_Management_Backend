@@ -6,11 +6,11 @@ const ROLES = [
   { code: 'IT_ADMIN', name: 'IT Admin', description: 'Users, roles, settings and communication.', grant: ['access.*', 'settings.*', 'comms.*', 'dashboard.*'] },
   { code: 'REGISTRAR', name: 'Registrar', description: 'Student records, registration and transcripts.', grant: ['students.*', 'academic.*.view', 'registration.*', 'exams.transcripts.*', 'dashboard.*'] },
   { code: 'ACADEMIC_COORDINATOR', name: 'Academic Coordinator', description: 'Catalogue and academic operations.', grant: ['academic.*', 'registration.windows.*', 'dashboard.*'] },
-  { code: 'DEAN', name: 'Dean', description: 'Faculty-wide view and approvals.', grant: ['*.view', 'academic.curricula.approve', 'exams.section-results.approve'] },
-  { code: 'HOD', name: 'Head of Department', description: 'Department view and approvals.', grant: ['academic.*.view', 'students.students.view', 'academic.class-sections.update', 'exams.section-results.approve', 'exams.grade-changes.approve', 'registration.add-drop.approve', 'hr.leave-requests.approve', 'dashboard.*'] },
+  { code: 'DEAN', name: 'Dean', description: 'One faculty: view, curricula, and first approval of results when no HOD can.', scope: 'faculty', grant: ['academic.*.view', 'academic.curricula.approve', 'students.students.view', 'exams.section-results.view|approve', 'exams.grade-changes.view|approve', 'hr.leave-requests.view', 'dashboard.*'] },
+  { code: 'HOD', name: 'Head of Department', description: 'One department: view, sections, leave, and first approval of results.', scope: 'department', grant: ['academic.*.view', 'academic.class-sections.update', 'students.students.view', 'exams.section-results.view|approve', 'exams.grade-changes.view|approve', 'hr.leave-requests.view|approve', 'dashboard.*'] },
   { code: 'ADMISSIONS_OFFICER', name: 'Admissions Officer', description: 'Runs admission cycles day to day.', grant: ['admissions.*', 'dashboard.*'], except: ['admissions.merit-runs.publish', 'admissions.offers.issue'] },
   { code: 'ADMISSIONS_MANAGER', name: 'Admissions Manager', description: 'Full admissions control.', grant: ['admissions.*', 'dashboard.*'] },
-  { code: 'EXAM_CONTROLLER', name: 'Controller of Examinations', description: 'Exams, results and transcripts.', grant: ['exams.*', 'dashboard.*'] },
+  { code: 'EXAM_CONTROLLER', name: 'Controller of Examinations', description: 'Exams, results and transcripts.', grant: ['exams.*', 'dashboard.*'], except: ['exams.section-results.approve', 'exams.grade-changes.approve'] },
   { code: 'FINANCE_OFFICER', name: 'Finance Officer', description: 'Fee vouchers, payments at the counter, fines and refund requests (cannot verify or approve).', grant: ['finance.invoices.*', 'finance.payments.create|view', 'finance.challans.*', 'finance.fee-setup.view', 'finance.scholarships.view', 'finance.fines.create|view', 'finance.refunds.create|view', 'finance.reconciliation.view|create', 'finance.reports.view', 'finance.accounts.view', 'dashboard.*'] },
   { code: 'FINANCE_MANAGER', name: 'Finance Manager', description: 'Full finance control including approvals.', grant: ['finance.*', 'students.holds.create|view', 'students.clearance.view|approve', 'dashboard.*'] },
   { code: 'ACCOUNTANT', name: 'Accountant', description: 'Journals, accounts and reports.', grant: ['finance.journals.*', 'finance.accounts.view', 'finance.reports.*', 'dashboard.*'] },
@@ -27,6 +27,9 @@ const ROLES = [
 ];
 
 export const SUPER_ADMIN = 'SUPER_ADMIN';
+
+/** RS1 — roles that are always given for one department or faculty: { HOD: 'department', DEAN: 'faculty' }. */
+export const ROLE_SCOPE = Object.fromEntries(ROLES.filter((role) => role.scope).map((role) => [role.code, role.scope]));
 
 export const SYSTEM_ROLES = ROLES.map((role) => ({
   ...role,

@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { handle, ok } from '../../shared/http/response.js';
+import { facilitiesRouter } from './admin.routes.js';
 import { getCampusStats, listPublicBuildings, roomLookup } from './campus.service.js';
 
 export { getCampusStats, listPublicBuildings };
@@ -21,3 +22,4 @@ adminRouter.get('/lookups/rooms', handle(async (request, response) => {
   const search = z.string().trim().max(60).optional().parse(request.query.search) || undefined;
   ok(response, await roomLookup({ search }));
 }));
+adminRouter.use(facilitiesRouter);

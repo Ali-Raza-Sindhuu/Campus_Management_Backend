@@ -1,6 +1,9 @@
 import { sequelize } from '../../db/connection.js';
 import { audit } from '../identity/index.js';
 import { raiseStudentFine, studentFinanceAccount } from '../finance/index.js';
+import { clearanceBlock as libraryBlock } from '../library/index.js';
+import { clearanceBlock as hostelBlock } from '../hostel/index.js';
+import { clearanceBlock as transportBlock } from '../transport/index.js';
 import { CLEARANCE_OFFICES, assertSod, exec, fail, insertRow, json, mustStudent, notFound, one, publicId, regulations, rows, setStatus, studentForUser, today } from './shared.js';
 
 /** Holds, discipline, ID cards and clearance — docs/13 ST11–ST14. */
@@ -219,6 +222,9 @@ export async function updateClearanceItem(id, { status, remarks }, actor) {
       const account = await studentFinanceAccount(item.studentId).catch(() => null);
       if (account && Number(account.outstanding) > 0) throw fail(409, 'BALANCE_DUE', `Finance cannot clear this student while Rs ${Number(account.outstanding).toLocaleString('en-PK')} is outstanding.`);
     }
+    const blockOf = { library: libraryBlock, hostel: hostelBlock, transport: transportBlock }[item.office];
+    const block = blockOf && status === 'cleared' ? await blockOf(item.studentId, transaction) : null;
+    if (block) throw fail(409, 'OFFICE_DUE', `${block} The ${item.office} office cannot clear this student yet.`);
     await exec('UPDATE clearance_items SET status = :status, remarks = :remarks, cleared_by = :userId WHERE id = :id', { status, remarks: remarks ?? null, userId: actor.userId, id }, transaction);
     const open = await one("SELECT COUNT(*) AS n FROM clearance_items WHERE request_id = :requestId AND status NOT IN ('cleared', 'not_applicable')", { requestId: item.requestId }, transaction, ['n']);
     const completed = Number(open.n) === 0;

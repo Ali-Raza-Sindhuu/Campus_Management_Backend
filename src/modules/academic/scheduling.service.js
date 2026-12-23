@@ -2,7 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
-import { audit } from '../identity/index.js';
+import { audit, inScope } from '../identity/index.js';
 import { teachingLoad } from '../hr/people.service.js';
 
 /*
@@ -57,8 +57,8 @@ const withHours = (row) => {
   return { ...row, requiredMinutes, requiredContactHours: Math.round(requiredMinutes / 6) / 10, scheduledHours: Math.round(row.scheduledMinutes / 6) / 10, underScheduled: row.scheduledMinutes < requiredMinutes };
 };
 
-export async function listClassSections({ search, filters, orderBy, limit, offset }) {
-  const clauses = [];
+export async function listClassSections({ search, filters, orderBy, limit, offset }, scope = null) {
+  const clauses = scope ? [inScope(scope, 'o.department_id')] : [];
   if (filters.termId) clauses.push('o.term_id = :termId');
   if (filters.department) clauses.push('d.code = :department');
   if (filters.instructorId) clauses.push('(s.instructor_employee_id = :instructorId OR s.co_instructor_employee_id = :instructorId)');
@@ -314,16 +314,16 @@ export async function listFacultyEmployees() {
   return select("SELECT e.id, e.employee_no, e.full_name, d.title AS designation_title FROM employees e LEFT JOIN designations d ON d.id = e.designation_id WHERE e.is_faculty = 1 AND e.status = 'active' ORDER BY e.full_name");
 }
 
-export async function workloadSummary(termId) {
+export async function workloadSummary(termId, scope = null) {
   const [instructors, unassigned] = await Promise.all([
     select(`SELECT s.instructor_employee_id AS instructor_id, e.full_name AS instructor_name, e.employee_no, dg.title AS designation_title,
       d.code AS department_code, d.name AS department_name, COUNT(*) AS section_count, SUM(c.credit_hours_theory + c.credit_hours_lab) AS assigned_credit_hours,
       MAX(tl.max_credit_hours) AS max_credit_hours
       FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id JOIN courses c ON c.id = o.course_id JOIN departments d ON d.id = o.department_id
       LEFT JOIN employees e ON e.id = s.instructor_employee_id LEFT JOIN designations dg ON dg.id = e.designation_id LEFT JOIN teaching_load_rules tl ON tl.designation_id = e.designation_id
-      WHERE o.term_id = :termId AND s.instructor_employee_id IS NOT NULL AND s.status <> 'cancelled'
+      WHERE o.term_id = :termId AND s.instructor_employee_id IS NOT NULL AND s.status <> 'cancelled' AND ${inScope(scope, 'o.department_id')}
       GROUP BY s.instructor_employee_id, e.full_name, e.employee_no, dg.title, d.id ORDER BY d.name, e.full_name`, { termId }, ['instructorId', 'sectionCount', 'assignedCreditHours', 'maxCreditHours']),
-    selectOne("SELECT COUNT(*) AS total FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id WHERE o.term_id = :termId AND s.instructor_employee_id IS NULL AND s.status <> 'cancelled'", { termId }, ['total']),
+    selectOne(`SELECT COUNT(*) AS total FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id WHERE o.term_id = :termId AND s.instructor_employee_id IS NULL AND s.status <> 'cancelled' AND ${inScope(scope, 'o.department_id')}`, { termId }, ['total']),
   ]);
   return {
     allowedLoad: DEFAULT_TEACHING_LOAD,

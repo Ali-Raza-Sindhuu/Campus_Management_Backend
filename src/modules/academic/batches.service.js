@@ -2,7 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
-import { audit } from '../identity/index.js';
+import { audit, inScope } from '../identity/index.js';
 
 /*
  * A-223 Batches (docs/13 §5.0, rules B1–B9). A batch is one intake of one programme in one term, studying under one
@@ -55,8 +55,8 @@ const decorate = async (batch) => ({
   currentSemester: await currentSemester(batch),
 });
 
-export async function listBatches({ search, filters, orderBy, limit, offset }) {
-  const clauses = [];
+export async function listBatches({ search, filters, orderBy, limit, offset }, scope = null) {
+  const clauses = scope ? [inScope(scope, 'p.department_id')] : [];
   if (search) clauses.push('(b.code LIKE :search OR b.name LIKE :search OR p.name LIKE :search)');
   if (filters.program) clauses.push('p.code = :program');
   if (filters.status) clauses.push('b.status = :status');
@@ -174,7 +174,7 @@ export async function deleteBatch(id, actor) {
   await audit({ userId: actor.userId, action: 'delete', entityType: 'batch', entityId: id, before: { code: batch.code, name: batch.name }, context: actor.context });
 }
 
-export const batchLookups = async () => select('SELECT id, code, name FROM batches ORDER BY code');
+export const batchLookups = async (scope = null) => select(`SELECT b.id, b.code, b.name FROM batches b JOIN programs p ON p.id = b.program_id WHERE ${inScope(scope, 'p.department_id')} ORDER BY b.code`);
 /** Schemes a batch may use, newest first; `intakeYear` keeps only schemes that already apply to that intake (B4). */
 export const curriculumLookup = (programId, intakeYear) => select(`SELECT c.id, c.code, c.name, c.total_credit_hours, c.status, c.effective_from_batch_year, p.code AS program_code
   FROM curricula c JOIN programs p ON p.id = c.program_id WHERE c.status IN ('approved','active') AND (:programId IS NULL OR c.program_id = :programId)

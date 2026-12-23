@@ -3,6 +3,7 @@ import { sequelize } from '../../db/connection.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/auth.service.js';
+import { inScope } from '../identity/scope.js';
 
 /** Time sub-part of HR — leave and attendance, docs/13 §11.0 rules HR5–HR10. */
 
@@ -49,14 +50,14 @@ export async function ensureLeaveBalances(employeeId, year, transaction = null) 
   { replacements: { employeeId, year, months }, transaction, type: QueryTypes.INSERT });
 }
 
-export async function listLeaveRequests(filters = {}) {
+export async function listLeaveRequests(filters = {}, scope = null) {
   return select(`SELECT r.id, r.employee_id, e.employee_no, e.full_name, e.is_faculty, d.name AS department_name, e.department_id,
       r.leave_type_id, l.code AS leave_code, l.name AS leave_type, r.from_date, r.to_date, r.days, r.reason, r.status, r.review_note,
       r.reviewed_at, u.full_name AS reviewer_name, r.version, r.created_at
     FROM leave_requests r JOIN employees e ON e.id = r.employee_id JOIN departments d ON d.id = e.department_id
     JOIN leave_types l ON l.id = r.leave_type_id LEFT JOIN users u ON u.id = r.reviewed_by
     WHERE (:employeeId IS NULL OR r.employee_id = :employeeId) AND (:status IS NULL OR r.status = :status)
-      AND (:departmentId IS NULL OR e.department_id = :departmentId)
+      AND (:departmentId IS NULL OR e.department_id = :departmentId) AND ${inScope(scope, 'e.department_id')}
     ORDER BY FIELD(r.status, 'submitted') DESC, r.from_date DESC`,
   { employeeId: filters.employeeId ?? null, status: filters.status ?? null, departmentId: filters.departmentId ?? null });
 }
@@ -68,14 +69,14 @@ export async function employeeLeaveBalance(employeeId) {
 }
 
 /** Balances grid (A-708): every current employee × leave type for a year. */
-export async function balanceGrid(year) {
-  const employees = await select("SELECT id FROM employees WHERE status IN ('onboarding','active','on_leave','suspended')");
+export async function balanceGrid(year, scope = null) {
+  const employees = await select(`SELECT id FROM employees WHERE status IN ('onboarding','active','on_leave','suspended') AND ${inScope(scope, 'department_id')}`);
   for (const employee of employees) await ensureLeaveBalances(employee.id, year);
   const [types, rows] = await Promise.all([
     select("SELECT id, code, name, annual_days FROM leave_types WHERE status = 'active' ORDER BY name"),
     select(`SELECT e.id AS employee_id, e.employee_no, e.full_name, d.name AS department_name, b.leave_type_id, b.entitled_days, b.used_days
       FROM employees e JOIN departments d ON d.id = e.department_id JOIN leave_balances b ON b.employee_id = e.id AND b.year = :year
-      WHERE e.status IN ('onboarding','active','on_leave','suspended') ORDER BY e.full_name`, { year }),
+      WHERE e.status IN ('onboarding','active','on_leave','suspended') AND ${inScope(scope, 'e.department_id')} ORDER BY e.full_name`, { year }),
   ]);
   const people = new Map();
   for (const row of rows) {
@@ -99,7 +100,7 @@ async function sectionsMeetingOn(employeeId, dates) {
 
 /** HR8 — what an approver needs to see before deciding. */
 export async function leaveReviewContext(id) {
-  const request = await selectOne(`SELECT r.*, e.full_name, e.employee_no, e.department_id, e.is_faculty, l.name AS leave_type
+  const request = await selectOne(`SELECT r.*, e.user_id AS employee_user_id, e.full_name, e.employee_no, e.department_id, e.is_faculty, l.name AS leave_type
     FROM leave_requests r JOIN employees e ON e.id = r.employee_id JOIN leave_types l ON l.id = r.leave_type_id WHERE r.id = :id`, { id });
   if (!request) throw notFound('Leave request not found');
   const from = parse(request.fromDate); from.setUTCDate(from.getUTCDate() - 7);
@@ -113,7 +114,8 @@ export async function leaveReviewContext(id) {
       ORDER BY r.employee_id = :employeeId DESC, r.from_date`, { departmentId: request.departmentId, employeeId: request.employeeId, from: iso(from), to: iso(to) }),
   ]);
   const sections = request.isFaculty ? await sectionsMeetingOn(request.employeeId, dates) : [];
-  return { request, window: { from: iso(from), to: iso(to) }, workingDates: dates, balance: balances.find((b) => Number(b.leaveTypeId) === Number(request.leaveTypeId)) ?? null, overlaps, sections };
+  const { employeeUserId, ...shown } = request;
+  return { request: shown, employeeUserId, window: { from: iso(from), to: iso(to) }, workingDates: dates, balance: balances.find((b) => Number(b.leaveTypeId) === Number(request.leaveTypeId)) ?? null, overlaps, sections };
 }
 
 /** HR6, HR7 — `days` is always counted here; any client value is ignored. */
@@ -148,8 +150,9 @@ export async function requestLeave(employeeId, input, actor) {
 
 /** HR9 — approval moves balance and register together; rejection needs a note. */
 export async function reviewLeave(id, decision, note, actor) {
-  const request = await selectOne("SELECT * FROM leave_requests WHERE id = :id", { id });
+  const request = await selectOne('SELECT r.*, e.user_id AS employee_user_id FROM leave_requests r JOIN employees e ON e.id = r.employee_id WHERE r.id = :id', { id });
   if (!request) throw notFound('Leave request not found');
+  if (request.employeeUserId && Number(request.employeeUserId) === Number(actor.userId)) throw new AppError(403, 'SELF_APPROVAL', 'This is your own leave, so someone else must decide it (RS8).');
   if (request.status !== 'submitted') throw conflict('This leave request has already been decided.');
   if (decision === 'rejected' && !note?.trim()) throw new AppError(422, 'VALIDATION_FAILED', 'Give a reason for rejecting.', [{ path: 'note', message: 'Give a reason for rejecting.' }]);
   const dates = await workingDates(request.fromDate, request.toDate);

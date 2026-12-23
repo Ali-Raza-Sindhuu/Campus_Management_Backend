@@ -6,7 +6,7 @@ import { exec, fail, insertRow, invalid, notFound, one, rows, studentByUser, tra
 
 /** Change requests — docs/13 RG11 (add / drop / swap in the add-drop window) and RG12 (withdraw, W). */
 
-const REQUEST_SELECT = `SELECT r.id, r.student_id, s.registration_no, s.full_name, b.code AS batch_code, r.term_id, t.code AS term_code, r.action, r.reason, r.status,
+const REQUEST_SELECT = `SELECT r.id, r.student_id, s.registration_no, s.full_name, b.code AS batch_code, r.term_id, t.code AS term_code, r.action, r.reason, r.status, r.advisor_status, r.advisor_note,
     r.class_section_id, c1.code AS course_code, c1.title AS course_title, cs1.code AS section_code,
     r.to_class_section_id, c2.code AS to_course_code, cs2.code AS to_section_code,
     r.review_note, r.reviewed_at, ru.username AS reviewed_by_username, r.created_at
@@ -74,7 +74,7 @@ export async function reviewRequest(id, decision, note, actor) {
         else await insertRow('student_enrollments', { studentId: request.studentId, classSectionId: target, termId: request.termId, enrollmentType: section.type, status: 'registered', registeredAt: new Date(), provisionalPrerequisite: section.provisional ? 1 : 0 }, t);
       }
     }
-    await exec("UPDATE add_drop_requests SET status = :status, advisor_status = :status, reviewed_by = :userId, reviewed_at = NOW(), review_note = :note WHERE id = :id",
+    await exec("UPDATE add_drop_requests SET status = :status, reviewed_by = :userId, reviewed_at = NOW(), review_note = :note WHERE id = :id",
       { status: decision === 'approve' ? 'approved' : 'rejected', userId: actor.userId, note: note ?? null, id }, t);
   });
   await audit({ userId: actor.userId, action: decision, entityType: 'add_drop_request', entityId: id, after: { decision, note }, context: actor.context });

@@ -10,6 +10,9 @@ import { getCatalogueStats, listFaculties, listPrograms } from '../academic/inde
 import { getCampusStats, listPublicBuildings } from '../campus/index.js';
 import { listOpenCycles } from '../admissions/index.js';
 import * as content from './content.service.js';
+import { websiteRouter } from './admin.routes.js';
+
+export const adminRouter = websiteRouter;
 
 const slug = z.string().trim().min(1).max(160).regex(/^[a-z0-9-]+$/);
 

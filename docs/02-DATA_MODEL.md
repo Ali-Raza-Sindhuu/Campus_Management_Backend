@@ -64,10 +64,10 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 | `features` | id, code U (`PROJECTOR`,`AC`,`SMART_BOARD`,`LAB_PC`,`SOUND`), name, icon |
 | `room_features` | room_id FK, feature_id FK, quantity — PK(room_id, feature_id) |
 | `room_bookings` | id, room_id FK, starts_at, ends_at, booking_type, source_type (`timetable_slot`,`exam_session`,`admission_test_session`,`event`,`maintenance`), source_id, title, booked_by, status (`requested`,`confirmed`,`cancelled`), INDEX(room_id, starts_at, ends_at) |
-| `maintenance_requests` [v] | id, ticket_no U, room_id FK, asset_id FK null, category (`electrical`,`plumbing`,`it`,`furniture`,`civil`,`hvac`,`cleaning`), priority, description, reported_by, assigned_to, status (`open`,`in_progress`,`on_hold`,`resolved`,`closed`), resolved_at |
-| `asset_categories` | id, code U, name, depreciation_rate |
-| `assets` [v] | id, asset_tag U, category_id FK, name, make_model, serial_no, room_id FK (current location), custodian_employee_id, purchase_date, purchase_cost, vendor_id, warranty_until, status (`in_use`,`in_store`,`under_repair`,`disposed`) |
-| `asset_movements` | id, asset_id FK, from_room_id, to_room_id, moved_by, moved_at, reason |
+| `maintenance_requests` [v] | id, ticket_no U, building_id FK, room_id FK null, asset_id FK null, category (`electrical`,`plumbing`,`it`,`furniture`,`civil`,`hvac`,`cleaning`,`other`), priority, title, description, blocks_room, assigned_employee_id, status (`open`,`in_progress`,`on_hold`,`resolved`), resolution, reported_by, resolved_at |
+| `asset_categories` | id, code U, name |
+| `assets` [v] | id, asset_tag U, category_id FK, name, make_model, serial_no, room_id FK (current location), custodian_employee_id, purchase_date, purchase_cost, warranty_until, status (`in_use`,`in_store`,`under_repair`,`disposed`) |
+| `asset_movements` | id, asset_id FK, from_room_id, to_room_id, status_after, moved_by, moved_at, reason |
 
 ## M04 Academic Catalogue
 
@@ -184,6 +184,8 @@ Registration windows and all M08 tables are created by migration 0027; student/c
 
 **Registration v3.3 (migration 0047, 2026-12-22, docs/13 §6.0 RG1–RG17).** `student_enrollments` gains `override_reason`, `override_by` (Registrar override of prerequisites / credit load, RG16), `provisional_prerequisite` (prerequisite still in progress, RG4), `status_changed_at`, `status_reason` (drop / withdraw trail), and `condoned_by`, `condoned_at`, `condone_note` (attendance condonation, RG14). `academic.regulations` gains `probationMaxCredits` 15, `minCreditsWarning` 12, `withdrawWeeks` 10, `lateRegistrationFee` 1000. The late fee is a Finance fine with `fine_type` `late_registration`.
 
+**Exams v3.4 (migration 0048, 2026-12-22, docs/13 §9.0 EX1–EX15).** `student_course_results` gains `remark` (`SA` short attendance, `W` withdrawn) and `in_gpa` (0 for W and for attempts superseded by a better attempt of the same course, EX9). `section_results` gains `published_at` (grade-change window, EX12). `transcripts` gains `snapshot` JSON (what was issued, EX13). `academic.regulations` gains `minGraduationCgpa` 2.0, `gradeChangeDays` 30, `maxPapersPerDay` 2. Hold blocks gain `exams` (EX2); active Finance holds get it.
+
 ## M09 Examination & Results
 
 | Table | Key columns |
@@ -283,28 +285,31 @@ Current M11 implementation: employee records and linked faculty accounts, vacanc
 
 | Table | Key columns |
 |---|---|
-| (hostels are `buildings` with `building_type='hostel'`; rooms are `rooms` with `room_type='hostel_room'`) | |
-| `hostel_beds` | id, room_id FK, bed_no, status (`available`,`occupied`,`reserved`,`out_of_service`) |
-| `hostel_applications` [v] | id, student_id, term_id, preferred_building_id, status |
-| `hostel_allocations` [v] | id, student_id FK, bed_id FK, from_date, to_date, status (`active`,`vacated`,`transferred`) |
-| `hostel_fee_plans` | id, building_id, room_type_variant (single/double/triple), amount, basis |
-| `hostel_incidents` / `hostel_visitors` | |
+| (hostels are `buildings` with `building_type='hostel'`; rooms are `rooms` with `room_type='hostel_room'`) | Migration 0054; rules frontend docs/13 §12.2 |
+| `hostel_beds` | id, room_id FK, bed_no, status (`available`,`out_of_service`); U(room_id, bed_no). Taken = has an open allocation |
+| `hostel_charges` | building_id FK, sharing (beds in the room), amount for one term |
+| `hostel_applications` | id, student_id FK, term_id FK, building_id null, sharing null, note, status (`submitted`,`accepted`,`refused`,`withdrawn`), decision_note |
+| `hostel_allocations` | id, student_id FK, bed_id FK, from_date, to_date null; generated `open_student_id` / open bed key U (HS2) |
+| `hostel_incidents` | id, building_id FK, student_id null, category, happened_at, description, action_taken, status |
+| `service_bills` | service (`hostel`,`transport`), term_id, student_id, invoice_id FK; one for each service, term and student (HS6, TP6) |
 
 ## M14 Transport
 
 | Table | Key columns |
 |---|---|
-| `transport_routes` | id, code U, name, start_point, fare_per_term, status |
-| `transport_stops` | id, route_id FK, name, sequence, pickup_time, latitude, longitude |
-| `vehicles` | id, registration_no U, vehicle_type, capacity, driver_employee_id, status |
-| `route_vehicles` | route_id, vehicle_id, shift |
-| `transport_subscriptions` [v] | id, subscriber_type, subscriber_id, route_id, stop_id, term_id, status |
+| `transport_routes` [v] | id, code U, name, fare (a term), status (`active`,`stopped`) |
+| `transport_stops` | id, route_id FK, name, sequence, pickup_time |
+| `vehicles` | id, registration_no U, vehicle_type (`bus`,`coaster`,`van`), seats, driver_name, driver_phone, fitness_until, status (`active`,`in_repair`,`retired`) |
+| `route_vehicles` | route_id, vehicle_id U (TP2) |
+| `transport_subscriptions` | id, student_id FK, term_id FK, route_id FK, stop_id FK, status (`requested`,`active`,`refused`,`ended`,`cancelled`), change_count, decision_note |
 
 ## M15 Content (CMS)
 
 | Table | Key columns |
 |---|---|
 | `cms_pages` [v] | id, slug U, title, subtitle, hero_image_url, sections JSON (block list: text, feature, cards, gallery, list, table, stats, timeline — frontend doc 12), seo_title, seo_description, status (`draft`,`published`), published_at |
+| `cms_page_versions` | id, page_id FK, content JSON, published_by, published_at (migration 0051; `cms_pages` also has `draft`, `draft_at`, `draft_by`; `posts.body_source`; `contact_messages.note/handled_by/handled_at`) |
+| `media_files` | id, url U, title, credit, size_bytes, sha256 U, uploaded_by, created_at |
 | `site_content_log` | item_key PK (`banner:…`, `post:…`, `faq:…`, `leader:…`, `testimonial:…`, `page:…`, `image:<table>:<key>`), applied_at — migration 0043; one row per website-content item placed by `npm run migrate` (doc 04 rule 9a), so deleted or edited items are not restored |
 | `posts` [v] | id, slug U, post_type (`news`,`event`,`notice`,`tender`), title, excerpt, body_html, cover_file_id, event_starts_at, event_ends_at, venue_room_id, audience (`public`,`students`,`staff`), status, published_at |
 | `banners` | id, placement (`home_hero`,`admissions`), title, subtitle, cta_label, cta_url, image_file_id, starts_at, ends_at, sort_order |
@@ -316,10 +321,11 @@ Current M11 implementation: employee records and linked faculty accounts, vacanc
 
 | Table | Key columns |
 |---|---|
-| `notifications` | id, recipient_realm, recipient_id, category, title, body, link, read_at, created_at |
-| `announcements` [v] | id, title, body, audience JSON (roles/programs/batches/departments), channels (`in_app`,`email`), publish_at, status |
-| `email_outbox` | id, to_email, template_code, variables JSON, status, attempts, sent_at, last_error |
-| `support_tickets` / `support_ticket_messages` | id, ticket_no, requester (realm,id), category, assigned_role, status |
+| `notifications` (not built) | id, recipient_realm, recipient_id, category, title, body, link, read_at, created_at |
+| `announcements` [v] | id, title, body (plain text), important, audience (`everyone`,`students`,`teachers`,`employees`), department_id / program_id / batch_id null, status (`draft`,`published`,`withdrawn`), publish_at, expires_at, corrected_at, withdrawn_reason, created_by, published_by — migration 0055, docs/13 §13.1 |
+| `announcement_reads` | announcement_id, user_id PK, read_at |
+| `email_outbox` (not built: no mail service) | id, to_email, template_code, variables JSON, status, attempts, sent_at, last_error |
+| `support_tickets` / `support_ticket_messages` (not built) | id, ticket_no, requester (realm,id), category, assigned_role, status |
 
 ## M17 Reports
 

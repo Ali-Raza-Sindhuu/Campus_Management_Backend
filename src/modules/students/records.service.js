@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { sequelize } from '../../db/connection.js';
 import { encryptField, hashField, maskCnic } from '../../shared/lib/secureField.js';
 import { hashPassword } from '../identity/crypto.js';
-import { audit } from '../identity/index.js';
+import { audit, inScope } from '../identity/index.js';
 import { studentFinanceAccount } from '../finance/index.js';
 import { exec, fail, insertRow, json, mustStudent, notFound, one, publicId, rows, studentForUser, termCounts, today } from './shared.js';
 
@@ -86,8 +86,8 @@ const listSelect = `SELECT s.id, s.public_id, s.registration_no, s.full_name, s.
   (SELECT COUNT(*) FROM student_holds h WHERE h.student_id = s.id AND h.released_at IS NULL) AS active_holds
   FROM students s JOIN programs p ON p.id = s.program_id LEFT JOIN batches b ON b.id = s.batch_id LEFT JOIN batch_sections bs ON bs.id = s.batch_section_id`;
 
-export async function listStudents({ search, status, standing, programId, batchId, holds, page = 1, pageSize = 25 } = {}) {
-  const where = [];
+export async function listStudents({ search, status, standing, programId, batchId, holds, page = 1, pageSize = 25 } = {}, scope = null) {
+  const where = scope ? [`s.program_id IN (SELECT id FROM programs WHERE ${inScope(scope, 'department_id')})`] : [];
   const replacements = { search: `%${search ?? ''}%`, status, standing, programId, batchId };
   if (search) where.push('(s.registration_no LIKE :search OR s.full_name LIKE :search OR s.personal_email LIKE :search OR s.father_name LIKE :search)');
   if (status) where.push('s.status = :status');
@@ -101,9 +101,10 @@ export async function listStudents({ search, status, standing, programId, batchI
   return { rows: list, count: Number(total.n) };
 }
 
-export async function studentKpis() {
+export async function studentKpis(scope = null) {
+  const mine = scope ? `student_id IN (SELECT s.id FROM students s JOIN programs p ON p.id = s.program_id WHERE ${inScope(scope, 'p.department_id')})` : '1 = 1';
   const [kpis] = await rows(`SELECT SUM(status = 'active') AS active, SUM(status = 'on_leave') AS on_leave, SUM(academic_standing IN ('probation', 'dismissal_recommended')) AS probation,
-    (SELECT COUNT(DISTINCT student_id) FROM student_holds WHERE released_at IS NULL) AS with_holds, COUNT(*) AS total FROM students`, {}, undefined, ['active', 'onLeave', 'probation', 'withHolds', 'total']);
+    (SELECT COUNT(DISTINCT student_id) FROM student_holds WHERE released_at IS NULL AND ${mine}) AS with_holds, COUNT(*) AS total FROM students WHERE ${mine.replace('student_id', 'id')}`, {}, undefined, ['active', 'onLeave', 'probation', 'withHolds', 'total']);
   return kpis;
 }
 
@@ -274,10 +275,10 @@ export async function portalDashboard(userId) {
   };
 }
 
-export async function lookups() {
+export async function lookups(scope = null) {
   const [programs, batches, sections, terms] = await Promise.all([
-    rows("SELECT id, code, name, total_semesters FROM programs WHERE deleted_at IS NULL AND status = 'active' ORDER BY code"),
-    rows('SELECT b.id, b.code, b.program_id, b.intake_term_id, t.code AS intake_term_code FROM batches b JOIN terms t ON t.id = b.intake_term_id ORDER BY b.code'),
+    rows(`SELECT id, code, name, total_semesters FROM programs WHERE deleted_at IS NULL AND status = 'active' AND ${inScope(scope, 'department_id')} ORDER BY code`),
+    rows(`SELECT b.id, b.code, b.program_id, b.intake_term_id, t.code AS intake_term_code FROM batches b JOIN terms t ON t.id = b.intake_term_id JOIN programs p ON p.id = b.program_id WHERE ${inScope(scope, 'p.department_id')} ORDER BY b.code`),
     rows('SELECT id, batch_id, code FROM batch_sections ORDER BY code'),
     rows('SELECT id, code, name, status, starts_on, classes_start_on FROM terms ORDER BY starts_on DESC'),
   ]);

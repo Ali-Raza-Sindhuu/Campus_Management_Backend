@@ -102,6 +102,12 @@ after(async () => {
 });
 
 describe('Finance rules', () => {
+  test('open vouchers need a payer or a voucher number', async () => {
+    assert.equal((await call('/open-vouchers')).status, 422);
+    assert.equal((await call('/open-vouchers?payerType=student')).status, 422);
+    assert.equal((await call(`/open-vouchers?payerType=student&payerId=${ids.student}`)).status, 200);
+  });
+
   test('pure helpers: Pakistani amount in words and the capped daily late fee (F10)', () => {
     assert.equal(amountInWords(155650), 'Rupees One Lakh Fifty Five Thousand Six Hundred Fifty Only');
     assert.equal(amountInWords(12500000), 'Rupees One Crore Twenty Five Lakh Only');

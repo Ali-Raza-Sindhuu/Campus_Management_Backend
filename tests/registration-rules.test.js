@@ -233,6 +233,13 @@ describe('Registration rules (docs/13 §6.0)', () => {
     assert.equal(late.body.data.lateFine.amount, 1000);
     const again = await call('/student/registration/enrollments', { method: 'POST', cookie, body: { termId: w.terms.now, sectionIds: [w.sections.F2] } });
     assert.equal(again.status, 201); assert.equal(again.body.data.lateFine, null, 'one fine per term');
+    // RG11a: while the window is open the student removes an own course directly; someone else's is not found.
+    const [own] = await query("SELECT id FROM student_enrollments WHERE student_id = :id AND class_section_id = :section AND status = 'registered'", { id: w.students.good.id, section: w.sections.F2 });
+    const removed = await call(`/student/registration/enrollments/${own.id}`, { method: 'DELETE', cookie });
+    assert.equal(removed.status, 200, JSON.stringify(removed.body)); assert.equal(removed.body.data.status, 'dropped');
+    assert.equal((await call(`/student/registration/enrollments/${own.id}`, { method: 'DELETE', cookie: await studentCookie('strong') })).status, 404);
+    const readd = await call('/student/registration/enrollments', { method: 'POST', cookie, body: { termId: w.terms.now, sectionIds: [w.sections.F2] } });
+    assert.equal(readd.status, 201, JSON.stringify(readd.body));
     const [{ n }] = await query("SELECT COUNT(*) AS n FROM fines WHERE student_id = :id AND fine_type = 'late_registration'", { id: w.students.good.id });
     assert.equal(Number(n), 1);
     const offer = await call(`/student/registration/offerings?termId=${w.terms.now}`, { cookie });
@@ -262,6 +269,9 @@ describe('Registration rules (docs/13 §6.0)', () => {
     assert.equal((await admin(`/enrollments/${enrollment.id}/drop`, { method: 'POST', body: { reason: 'Test' } })).status, 409, 'week 3: only withdraw');
     const withdrawn = await admin(`/enrollments/${enrollment.id}/withdraw`, { method: 'POST', body: { reason: 'Medical reasons' } });
     assert.equal(withdrawn.status, 200); assert.equal(withdrawn.body.data.status, 'withdrawn');
+    const [still] = await query("SELECT id FROM student_enrollments WHERE student_id = :id AND class_section_id = :section AND status = 'registered'", { id: w.students.strong.id, section: w.sections.F4 });
+    const selfDrop = await call(`/student/registration/enrollments/${still.id}`, { method: 'DELETE', cookie: await studentCookie('strong') });
+    assert.equal(selfDrop.status, 409, 'RG11a: classes started, no self-drop'); assert.equal(selfDrop.body.code, 'INVALID_STATE');
     await query('UPDATE terms SET classes_start_on = :start WHERE id = :id', { start: dateNow(-80), id: w.terms.now }, QueryTypes.UPDATE);
     const cookie = await studentCookie('strong');
     const late = await call('/student/add-drop-requests', { method: 'POST', cookie, body: { termId: w.terms.now, action: 'withdraw', classSectionId: w.sections.F4, reason: 'Too late to withdraw now' } });

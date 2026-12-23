@@ -3,7 +3,7 @@ import { json, select, selectOne } from '../../shared/db/query.js';
 export async function getInstitution() {
   const profile = await selectOne('SELECT * FROM institution_profile ORDER BY id LIMIT 1', {}, ['latitude', 'longitude']);
   if (!profile) return null;
-  const { id, createdAt, updatedAt, ...rest } = profile;
+  const { id, version, createdAt, updatedAt, ...rest } = profile;
   return { ...rest, socialLinks: json(profile.socialLinks, {}) };
 }
 

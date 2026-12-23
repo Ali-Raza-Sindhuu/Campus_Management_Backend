@@ -1,6 +1,9 @@
 import { Router } from 'express';
 import { handle, ok } from '../../shared/http/response.js';
+import { settingsRouter } from './admin.routes.js';
 import { getInstitution, getSettings } from './settings.service.js';
+
+export const adminRouter = settingsRouter;
 
 export { getInstitution, getSettings };
 
@@ -15,6 +18,6 @@ publicRouter.get('/institution', handle(async (_request, response) => {
     establishedYear: null,
     socialLinks: {},
   };
-  const settings = await getSettings(['public.stats', 'public.library.hours']);
-  ok(response, { ...institution, stats: settings['public.stats'] ?? {}, libraryHours: settings['public.library.hours'] ?? null });
+  const settings = await getSettings(['public.stats', 'public.library.hours', 'document.texts']);
+  ok(response, { ...institution, stats: settings['public.stats'] ?? {}, libraryHours: settings['public.library.hours'] ?? null, documents: settings['document.texts'] ?? {} });
 }));

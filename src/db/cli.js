@@ -52,6 +52,7 @@ async function migrate() {
   console.log('Migrations are up to date');
   const identity = await bootstrapIdentity();
   console.log(`Access control synced: ${identity.permissions.added} permissions added, ${identity.permissions.removed} removed, ${identity.roles} system roles`);
+  if (identity.withoutScope) console.log(`${identity.withoutScope} HOD or Dean role(s) have no department or faculty and stay closed. Open Users, choose the role and set it.`);
   if (identity.admin) {
     console.log(`Super Admin created: ${identity.admin.username} <${identity.admin.email}> — sign in at /admin/login`);
     if (identity.admin.generatedPassword) console.log(`No ADMIN_PASSWORD was set; one-time password: ${identity.admin.generatedPassword} (you must change it at first sign-in)`);

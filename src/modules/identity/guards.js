@@ -27,13 +27,26 @@ export async function accessOf(request) {
   return request.access;
 }
 
+/** Holds the permission for the whole university. */
 export const can = (access, code) => access.isSuperAdmin || access.permissions.includes(code);
+/** Holds the permission for the whole university or for some departments. */
+export const canSomewhere = (access, code) => can(access, code) || Boolean(access.scopes[code]);
 
-export const requirePermission = (code) => async (request, _response, next) => {
+/**
+ * One permission code, or a list of which any one is enough. RS4: a scoped role passes only where the route says `{ scoped: true }`,
+ * and that route must then use `request.scope` (scope.js) in its query.
+ */
+export const requirePermission = (code, { scoped = false } = {}) => async (request, _response, next) => {
   try {
+    const codes = [code].flat();
     const access = await accessOf(request);
-    next(can(access, code) ? undefined : new AppError(403, 'FORBIDDEN', 'You do not have permission to do this.'));
+    request.scope = null;
+    if (codes.some((item) => can(access, item))) return next();
+    const departments = scoped ? codes.flatMap((item) => access.scopes[item] ?? []) : [];
+    if (!departments.length) return next(new AppError(403, 'FORBIDDEN', 'You do not have permission to do this.'));
+    request.scope = [...new Set(departments)];
+    return next();
   } catch (error) {
-    next(error);
+    return next(error);
   }
 };

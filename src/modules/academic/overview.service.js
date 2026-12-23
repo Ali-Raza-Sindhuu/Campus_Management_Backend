@@ -38,7 +38,7 @@ export async function getAcademicOverview() {
   const coursesByType = await select(`SELECT course_type, COUNT(*) AS total FROM courses
     WHERE status = 'active' AND deleted_at IS NULL GROUP BY course_type ORDER BY total DESC`, {}, ['total']);
 
-  const terms = await select(`SELECT t.code, t.name, t.term_type, t.starts_on, t.ends_on, t.status, y.code AS year_code
+  const terms = await select(`SELECT t.id, t.code, t.name, t.term_type, t.starts_on, t.ends_on, t.status, y.code AS year_code
     FROM terms t JOIN academic_years y ON y.id = t.academic_year_id
     WHERE t.ends_on >= CURDATE() ORDER BY t.starts_on LIMIT 3`);
 

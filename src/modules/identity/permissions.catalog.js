@@ -51,6 +51,15 @@ export const PERMISSIONS = Object.entries(modules).flatMap(([module, resources])
   Object.entries(resources).flatMap(([resource, actions]) =>
     actions.map((action) => ({ code: `${module}.${resource}.${action}`, module, resource, action, description: `${action} ${label(resource)}` }))));
 
+/** RS5 — catalogue data that a scoped role reads for the whole university. */
+export const SHARED_CODES = new Set(['dashboard.overview.view', ...['faculties', 'departments', 'programs', 'courses', 'curricula', 'policies', 'terms', 'calendar', 'timetable'].map((name) => `academic.${name}.view`)]);
+
+/** RS4 — the only other codes a scoped role can use. Add a code here only when each of its scoped routes filters by `request.scope`. */
+export const SCOPED_CODES = new Set([
+  'academic.batches.view', 'academic.course-offerings.view', 'academic.class-sections.view', 'academic.class-sections.update', 'academic.curricula.approve', 'students.students.view',
+  'exams.section-results.view', 'exams.section-results.approve', 'exams.grade-changes.view', 'exams.grade-changes.approve', 'hr.leave-requests.view', 'hr.leave-requests.approve',
+]);
+
 /** Matches a code against a pattern: "*", "finance.*", "*.view", "finance.payments.create|view", "hr.*.view". */
 export function matches(pattern, code) {
   const want = pattern.split('.');

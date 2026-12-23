@@ -75,14 +75,14 @@ export async function sectionRoster(sectionId) {
 export async function myAttendance(userId, termId) {
   const studentId = await studentByUser(userId);
   const rules = await regulations();
-  const list = (await rows(`${ATTENDANCE_SQL} WHERE e.student_id = :studentId AND e.term_id = :termId AND e.status = 'registered' ${GROUP} ORDER BY c.code`, { studentId, termId })).map((row) => classify(row, rules));
+  const list = (await rows(`${ATTENDANCE_SQL} WHERE e.student_id = :studentId AND e.term_id = :termId AND e.status IN ('registered', 'completed') ${GROUP} ORDER BY c.code`, { studentId, termId })).map((row) => classify(row, rules));
   return { rules: { minPercent: rules.attendanceMinPercent, condonePercent: rules.attendanceCondonePercent }, rows: list };
 }
 
 export async function myAttendanceDetail(userId, sectionId) {
   const studentId = await studentByUser(userId);
   return rows(`SELECT a.id, a.session_date, a.start_time, a.end_time, a.topic, a.status, m.status AS attendance_status, m.remarks
-    FROM attendance_sessions a JOIN student_enrollments e ON e.class_section_id = a.class_section_id AND e.student_id = :studentId AND e.status = 'registered'
+    FROM attendance_sessions a JOIN student_enrollments e ON e.class_section_id = a.class_section_id AND e.student_id = :studentId AND e.status IN ('registered', 'completed')
     LEFT JOIN attendance_marks m ON m.attendance_session_id = a.id AND m.student_enrollment_id = e.id
     WHERE a.class_section_id = :sectionId ORDER BY a.session_date DESC`, { studentId, sectionId });
 }
@@ -134,5 +134,5 @@ export async function myTimetable(userId, termId) {
   return rows(`SELECT ts.day_of_week, ts.start_time, ts.end_time, ts.slot_type, r.code AS room_code, cs.id AS class_section_id, cs.code AS section_code, c.code AS course_code, c.title AS course_title
     FROM student_enrollments e JOIN class_sections cs ON cs.id = e.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN courses c ON c.id = o.course_id
     JOIN timetable_slots ts ON ts.class_section_id = cs.id LEFT JOIN rooms r ON r.id = ts.room_id
-    WHERE e.student_id = :studentId AND e.term_id = :termId AND e.status = 'registered' ORDER BY ts.day_of_week, ts.start_time`, { studentId, termId });
+    WHERE e.student_id = :studentId AND e.term_id = :termId AND e.status IN ('registered', 'completed') ORDER BY ts.day_of_week, ts.start_time`, { studentId, termId });
 }

@@ -299,7 +299,7 @@ export async function placeFinanceHolds(studentIds, actor) {
     const row = defaulters.get(Number(studentId));
     if (!row) throw fail(422, 'VALIDATION_FAILED', 'Holds can only be placed on students with overdue fees.', [{ path: 'studentIds', message: `Student ${studentId} has nothing overdue` }]);
     if (Number(row.hasHold)) continue;
-    const id = await insertRow('student_holds', { studentId, holdType: 'FINANCE', blocks: ['registration', 'results', 'transcript'], reason: `Overdue fee Rs ${row.overdue} since ${isoDay(row.oldestDue)} (${row.invoices} invoice(s)).`, placedBy: actor.userId });
+    const id = await insertRow('student_holds', { studentId, holdType: 'FINANCE', blocks: ['registration', 'exams', 'results', 'transcript'], reason: `Overdue fee Rs ${row.overdue} since ${isoDay(row.oldestDue)} (${row.invoices} invoice(s)).`, placedBy: actor.userId });
     placed.push(id);
     await audit({ userId: actor.userId, action: 'place_hold', entityType: 'student', entityId: studentId, after: { holdId: id, overdue: row.overdue }, context: actor.context });
   }

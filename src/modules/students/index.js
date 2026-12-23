@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { created, handle, ok, paginated } from '../../shared/http/response.js';
-import { auditContext, requirePermission, requirePortal } from '../identity/index.js';
+import { auditContext, recordInScope, requirePermission, requirePortal } from '../identity/index.js';
 import { requireSession } from '../identity/guards.js';
 import * as records from './records.service.js';
 import * as lifecycle from './lifecycle.service.js';
@@ -16,6 +16,7 @@ import { HOLD_BLOCKS, HOLD_TYPES, STATUSES } from './shared.js';
 /** For Admissions (enrolment) and Exams (standing after results). */
 export { provisionEnrollment } from './records.service.js';
 export { applyTermStanding } from './lifecycle.service.js';
+export { photoFile } from './photo.service.js';
 
 const id = z.coerce.number().int().positive();
 const version = z.coerce.number().int().positive();
@@ -39,15 +40,17 @@ export const adminRouter = Router();
 const route = (method, path, permission, controller) => adminRouter[method](path, requirePermission(permission), handle(controller));
 
 // Records (ST1–ST3, ST16, ST17)
-route('get', '/students/lookups', 'students.students.view', async (_request, response) => ok(response, await records.lookups()));
-route('get', '/students/summary', 'students.students.view', async (_request, response) => ok(response, await records.studentKpis()));
-route('get', '/students', 'students.students.view', async (request, response) => {
+// Reading students is limited to the departments of a HOD or Dean (docs/13 RS5–RS7).
+const scopedView = requirePermission('students.students.view', { scoped: true });
+adminRouter.get('/students/lookups', scopedView, handle(async (request, response) => ok(response, await records.lookups(request.scope))));
+adminRouter.get('/students/summary', scopedView, handle(async (request, response) => ok(response, await records.studentKpis(request.scope))));
+adminRouter.get('/students', scopedView, handle(async (request, response) => {
   const query = z.object({
     search: z.string().trim().max(100).optional(), status: z.enum(STATUSES).optional(), standing: z.enum(['good', 'probation', 'dismissal_recommended', 'deans_list']).optional(),
     programId: id.optional(), batchId: id.optional(), holds: z.enum(['1', 'true']).optional(), page: z.coerce.number().int().min(1).default(1), pageSize: z.coerce.number().int().min(1).max(200).default(25),
   }).parse(request.query);
-  paginated(response, await records.listStudents(query), query);
-});
+  paginated(response, await records.listStudents(query, request.scope), query);
+}));
 route('post', '/students', 'students.students.create', async (request, response) => created(response, await records.createStudent(z.object({
   ...personal, email: z.email(), programId: id, batchId: id.optional(), batchSectionId: id.optional(), admissionTermId: id,
   registrationNo: z.string().trim().regex(/^NBU-[A-Z0-9]{2,6}-\d{6}$/, 'Use NBU-FA23-000123').optional(), guardianName: optional(text(2, 150)),
@@ -112,10 +115,10 @@ route('post', '/students/imports', 'students.imports.create', async (request, re
 const sendPhoto = (response, file) => response.set({ 'Cache-Control': 'private, no-store', 'Content-Type': file.mime, 'X-Content-Type-Options': 'nosniff' }).sendFile(file.absolute);
 adminRouter.post('/students/:id/photo', requirePermission('students.students.update'), memoryImageUpload.single('photo'), handle(async (request, response) => ok(response, await photos.savePhoto(id.parse(request.params.id), request.file, actor(request)), 'Photo saved')));
 route('delete', '/students/:id/photo', 'students.students.update', async (request, response) => ok(response, await photos.deletePhoto(id.parse(request.params.id), actor(request)), 'Photo removed'));
-route('get', '/students/:id/photo', 'students.students.view', async (request, response) => sendPhoto(response, await photos.photoFile(id.parse(request.params.id))));
+adminRouter.get('/students/:id/photo', scopedView, recordInScope('Student'), handle(async (request, response) => sendPhoto(response, await photos.photoFile(id.parse(request.params.id)))));
 
 // Single student — keep after the fixed paths above
-route('get', '/students/:id', 'students.students.view', async (request, response) => ok(response, await records.getStudent(id.parse(request.params.id))));
+adminRouter.get('/students/:id', scopedView, recordInScope('Student'), handle(async (request, response) => ok(response, await records.getStudent(id.parse(request.params.id)))));
 route('patch', '/students/:id', 'students.students.update', async (request, response) => ok(response, await records.updateStudent(id.parse(request.params.id), z.object({
   ...Object.fromEntries(Object.entries(personal).map(([key, schema]) => [key, schema.optional()])), personalEmail: optional(z.email()), bloodGroup: optional(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
   religion: optional(text(2, 60)), batchSectionId: optional(id), guardians: z.array(guardian).max(5).optional(), version,

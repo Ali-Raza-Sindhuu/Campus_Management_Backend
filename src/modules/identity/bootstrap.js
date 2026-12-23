@@ -3,7 +3,7 @@ import { QueryTypes } from 'sequelize';
 import { config } from '../../config/env.js';
 import { sequelize } from '../../db/connection.js';
 import { PERMISSIONS } from './permissions.catalog.js';
-import { SUPER_ADMIN, SYSTEM_ROLES } from './roles.catalog.js';
+import { ROLE_SCOPE, SUPER_ADMIN, SYSTEM_ROLES } from './roles.catalog.js';
 import { hashPassword, publicId } from './crypto.js';
 
 const query = (sql, replacements = {}, type = QueryTypes.SELECT, transaction) => sequelize.query(sql, { replacements, type, transaction });
@@ -73,6 +73,8 @@ export async function bootstrapIdentity() {
     const permissions = await syncPermissions(transaction);
     await syncSystemRoles(transaction);
     const admin = await ensureSuperAdmin(transaction);
-    return { permissions, roles: SYSTEM_ROLES.length, admin };
+    // RS1: these people keep the role, but it opens nothing until an administrator chooses the department or faculty.
+    const [{ n }] = await query("SELECT COUNT(*) AS n FROM user_roles ur JOIN roles r ON r.id = ur.role_id WHERE r.code IN (:codes) AND ur.scope_type = 'global'", { codes: Object.keys(ROLE_SCOPE) }, QueryTypes.SELECT, transaction);
+    return { permissions, roles: SYSTEM_ROLES.length, admin, withoutScope: Number(n) };
   });
 }

@@ -5,7 +5,7 @@ import { parseListQuery } from '../../shared/http/listQuery.js';
 import { notFound } from '../../shared/errors/AppError.js';
 import * as catalogue from './catalogue.service.js';
 import { getAcademicOverview } from './overview.service.js';
-import { auditContext, requirePermission } from '../identity/index.js';
+import { auditContext, recordInScope, requirePermission } from '../identity/index.js';
 import { memoryImageUpload, storePublicFacultyImage } from '../../shared/files/storage.js';
 import * as structure from './structure.service.js';
 import * as programs from './programs.service.js';
@@ -345,7 +345,8 @@ adminRouter.post('/academic/curricula/:id/clone', requirePermission('academic.cu
 // C9: returning a submitted scheme is a reviewer's act, so it needs the approve permission and a note.
 const PAST = { submit: 'submitted', return: 'returned to draft', approve: 'approved', activate: 'activated', retire: 'retired' };
 for (const [action, permission] of [['submit','academic.curricula.update'],['return','academic.curricula.approve'],['approve','academic.curricula.approve'],['activate','academic.curricula.update'],['retire','academic.curricula.update']]) {
-  adminRouter.post(`/academic/curricula/:id/${action}`, requirePermission(permission), handle(async (request, response) => {
+  // RS5: approving and returning are open to the Dean for the programmes of their faculty; the other steps are not scoped.
+  adminRouter.post(`/academic/curricula/:id/${action}`, requirePermission(permission, { scoped: permission === 'academic.curricula.approve' }), recordInScope('Curriculum'), handle(async (request, response) => {
     const { note } = z.object({ note: z.string().trim().max(500).optional() }).parse(request.body ?? {});
     ok(response, await curricula.transitionCurriculum(idParam.parse(request.params.id), action, actorOf(request), { note }), `Curriculum ${PAST[action]}`);
   }));
@@ -420,17 +421,17 @@ adminRouter.delete('/academic/calendar-events/:id', requirePermission('academic.
 /* ---- A-223 Batches ---- */
 const batchBody = z.object({ code: structureCode, name: z.string().trim().min(2).max(120), programId: idParam, curriculumId: idParam, intakeTermId: idParam, expectedGraduationTermId: roomId.optional() });
 const batchSectionBody = z.object({ code: z.string().trim().min(1).max(10).regex(/^[A-Za-z0-9-]+$/).transform((value) => value.toUpperCase()), capacity: z.coerce.number().int().min(1).max(500), advisorEmployeeId: idParam.nullable().optional(), shift: z.string().trim().max(20).optional().nullable() });
-adminRouter.get('/lookups/batches', requirePermission('academic.batches.view'), handle(async (_request, response) => ok(response, await batches.batchLookups())));
+adminRouter.get('/lookups/batches', requirePermission('academic.batches.view', { scoped: true }), handle(async (request, response) => ok(response, await batches.batchLookups(request.scope))));
 adminRouter.get('/lookups/curricula', requirePermission('academic.curricula.view'), handle(async (request, response) => {
   const { programId, intakeYear } = z.object({ programId: idParam.optional(), intakeYear: z.coerce.number().int().min(2000).max(2200).optional() }).parse(request.query);
   ok(response, await batches.curriculumLookup(programId, intakeYear));
 }));
 adminRouter.get('/lookups/terms', requirePermission('academic.terms.view'), handle(async (_request, response) => ok(response, await batches.termLookup())));
-adminRouter.get('/academic/batches', requirePermission('academic.batches.view'), handle(async (request, response) => {
+adminRouter.get('/academic/batches', requirePermission('academic.batches.view', { scoped: true }), handle(async (request, response) => {
   const query = parseListQuery(request.query, { sorts: batches.BATCH_SORTS, defaultSort: 'intake', filters: { program: structureCode, status: z.string().trim().max(30) } });
-  paginated(response, await batches.listBatches(query), query);
+  paginated(response, await batches.listBatches(query, request.scope), query);
 }));
-adminRouter.get('/academic/batches/:id', requirePermission('academic.batches.view'), handle(async (request, response) => ok(response, await batches.getBatch(idParam.parse(request.params.id)))));
+adminRouter.get('/academic/batches/:id', requirePermission('academic.batches.view', { scoped: true }), recordInScope('Batch'), handle(async (request, response) => ok(response, await batches.getBatch(idParam.parse(request.params.id)))));
 adminRouter.post('/academic/batches', requirePermission('academic.batches.create'), handle(async (request, response) => created(response, await batches.createBatch(batchBody.parse(request.body), actorOf(request)), 'Batch created')));
 adminRouter.patch('/academic/batches/:id', requirePermission('academic.batches.update'), handle(async (request, response) => ok(response, await batches.updateBatch(idParam.parse(request.params.id), batchBody.partial().extend({ version }).parse(request.body), actorOf(request)), 'Batch updated')));
 adminRouter.post('/academic/batches/:id/sections', requirePermission('academic.batches.update'), handle(async (request, response) => created(response, await batches.createBatchSection(idParam.parse(request.params.id), batchSectionBody.parse(request.body), actorOf(request)), 'Batch section created')));
@@ -449,10 +450,10 @@ const offeringCreateBody = z.object({ termId: idParam, courseId: idParam, offere
 // S2: the semester is worked out per batch from its intake; `semesterNumber` only overrides it.
 const generationBody = z.object({ termId: idParam, batchIds: z.array(idParam).min(1).max(100), semesterNumber: z.coerce.number().int().min(1).max(20).optional(),
   createSections: z.boolean().default(false), courseIds: z.array(z.string().regex(/^\d+:\d+$/)).max(500).optional() });
-adminRouter.get('/academic/course-offerings', requirePermission('academic.course-offerings.view'), handle(async (request, response) => {
+adminRouter.get('/academic/course-offerings', requirePermission('academic.course-offerings.view', { scoped: true }), handle(async (request, response) => {
   const { termId } = offeringQuery.parse(request.query);
   const query = parseListQuery(request.query, { sorts: offerings.OFFERING_SORTS, defaultSort: 'course', filters: { termId: idParam, status: offeringStatuses, department: structureCode, batch: structureCode } });
-  paginated(response, await offerings.listOfferings({ ...query, filters: { ...query.filters, termId } }), query);
+  paginated(response, await offerings.listOfferings({ ...query, filters: { ...query.filters, termId } }, request.scope), query);
 }));
 adminRouter.post('/academic/course-offerings/generate/preview', requirePermission('academic.course-offerings.create'), handle(async (request, response) => ok(response, await offerings.previewOfferings(generationBody.parse(request.body)))));
 adminRouter.post('/academic/course-offerings/generate', requirePermission('academic.course-offerings.create'), handle(async (request, response) => created(response, await offerings.generateOfferings(generationBody.parse(request.body), actorOf(request)), 'Course offerings generated')));
@@ -469,15 +470,15 @@ const sectionCode = z.string().trim().min(1).max(10).regex(/^[A-Za-z0-9-]+$/, 'L
 const sectionBody = z.object({ courseOfferingId: idParam, code: sectionCode, batchSectionId: roomId.optional(), maxSeats: z.coerce.number().int().min(1).max(500), instructorEmployeeId: roomId.optional(), coInstructorEmployeeId: roomId.optional(), gradingSchemeId: roomId.optional(), delivery: z.enum(['onsite','online','hybrid']).default('onsite') });
 // S10: status changes only through the offering (open) or cancel; it is not a form field.
 const sectionUpdateBody = z.object({ code: sectionCode.optional(), maxSeats: z.coerce.number().int().min(1).max(500).optional(), instructorEmployeeId: roomId.nullable().optional(), coInstructorEmployeeId: roomId.nullable().optional(), gradingSchemeId: roomId.nullable().optional(), delivery: z.enum(['onsite','online','hybrid']).optional(), version });
-adminRouter.get('/academic/class-sections', requirePermission('academic.class-sections.view'), handle(async (request, response) => {
+adminRouter.get('/academic/class-sections', requirePermission('academic.class-sections.view', { scoped: true }), handle(async (request, response) => {
   const query = parseListQuery(request.query, { sorts: scheduling.SECTION_SORTS, defaultSort: 'course', filters: { termId: idParam, department: structureCode, instructorId: idParam, status: sectionStatuses, unassignedOnly: z.enum(['true','false']).transform((value) => value === 'true'), unscheduledOnly: z.enum(['true','false']).transform((value) => value === 'true') } });
-  paginated(response, await scheduling.listClassSections(query), query);
+  paginated(response, await scheduling.listClassSections(query, request.scope), query);
 }));
-adminRouter.get('/academic/class-sections/lookups/instructors', requirePermission('academic.class-sections.view'), handle(async (_request,response)=>ok(response,await scheduling.listFacultyEmployees())));
+adminRouter.get('/academic/class-sections/lookups/instructors', requirePermission('academic.class-sections.view', { scoped: true }), handle(async (_request,response)=>ok(response,await scheduling.listFacultyEmployees())));
 adminRouter.post('/academic/class-sections', requirePermission('academic.class-sections.create'), handle(async (request, response) => created(response, await scheduling.createClassSection(sectionBody.parse(request.body), actorOf(request)), 'Class section created')));
-adminRouter.patch('/academic/class-sections/:id', requirePermission('academic.class-sections.update'), handle(async (request, response) => ok(response, await scheduling.updateClassSection(idParam.parse(request.params.id), sectionUpdateBody.parse(request.body), actorOf(request)), 'Class section updated')));
-adminRouter.get('/academic/class-sections/:id', requirePermission('academic.class-sections.view'), handle(async (request, response) => ok(response, await scheduling.getClassSection(idParam.parse(request.params.id)))));
-adminRouter.post('/academic/class-sections/:id/cancel', requirePermission('academic.class-sections.update'), handle(async (request, response) => ok(response, await scheduling.cancelClassSection(idParam.parse(request.params.id), actorOf(request)), 'Class section cancelled')));
+adminRouter.patch('/academic/class-sections/:id', requirePermission('academic.class-sections.update', { scoped: true }), recordInScope('Class section'), handle(async (request, response) => ok(response, await scheduling.updateClassSection(idParam.parse(request.params.id), sectionUpdateBody.parse(request.body), actorOf(request)), 'Class section updated')));
+adminRouter.get('/academic/class-sections/:id', requirePermission('academic.class-sections.view', { scoped: true }), recordInScope('Class section'), handle(async (request, response) => ok(response, await scheduling.getClassSection(idParam.parse(request.params.id)))));
+adminRouter.post('/academic/class-sections/:id/cancel', requirePermission('academic.class-sections.update', { scoped: true }), recordInScope('Class section'), handle(async (request, response) => ok(response, await scheduling.cancelClassSection(idParam.parse(request.params.id), actorOf(request)), 'Class section cancelled')));
 adminRouter.delete('/academic/class-sections/:id', requirePermission('academic.class-sections.delete'), handle(async (request, response) => { await scheduling.deleteClassSection(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Class section deleted'); }));
 adminRouter.get('/academic/teaching-periods', requirePermission('academic.timetable.view'), handle(async (_request, response) => ok(response, await scheduling.listTeachingPeriods())));
 adminRouter.post('/academic/teaching-periods', requirePermission('academic.timetable.update'), handle(async (request, response) => created(response, await scheduling.createTeachingPeriod(z.object({ code: structureCode, startTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), endTime: z.string().regex(/^\d{2}:\d{2}(:\d{2})?$/), sortOrder: z.coerce.number().int().min(0).max(999) }).parse(request.body), actorOf(request)), 'Teaching period created')));
@@ -494,4 +495,4 @@ adminRouter.post('/academic/timetable-slots', requirePermission('academic.timeta
 adminRouter.delete('/academic/timetable-slots/:id', requirePermission('academic.timetable.update'), handle(async (request, response) => { await scheduling.deleteTimetableSlot(idParam.parse(request.params.id), actorOf(request)); ok(response, null, 'Timetable slot deleted'); }));
 adminRouter.get('/academic/timetable/validate', requirePermission('academic.timetable.view'), handle(async (request, response) => { const { termId } = z.object({ termId: idParam }).parse(request.query); ok(response, await scheduling.validateTimetable(termId)); }));
 adminRouter.post('/academic/timetable/publish', requirePermission('academic.timetable.publish'), handle(async (request, response) => { const { termId } = z.object({ termId: idParam }).parse(request.body); ok(response, await scheduling.publishTimetable(termId, actorOf(request)), 'Timetable published'); }));
-adminRouter.get('/academic/workload', requirePermission('academic.class-sections.view'), handle(async (request, response) => { const { termId } = z.object({ termId: idParam }).parse(request.query); ok(response, await scheduling.workloadSummary(termId)); }));
+adminRouter.get('/academic/workload', requirePermission('academic.class-sections.view', { scoped: true }), handle(async (request, response) => { const { termId } = z.object({ termId: idParam }).parse(request.query); ok(response, await scheduling.workloadSummary(termId, request.scope)); }));

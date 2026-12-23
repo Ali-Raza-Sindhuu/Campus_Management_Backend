@@ -2,7 +2,7 @@ import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
-import { audit } from '../identity/index.js';
+import { audit, inScope } from '../identity/index.js';
 
 /*
  * A-224 Course offerings (docs/13 §5.1, rules S1–S7). An offering is "course X runs in term T for batch B". Offerings
@@ -35,8 +35,8 @@ export async function semesterForTerm(batchId, term) {
   return row.total || null;
 }
 
-export async function listOfferings({ search, filters, orderBy, limit, offset }) {
-  const clauses = ['o.term_id = :termId'];
+export async function listOfferings({ search, filters, orderBy, limit, offset }, scope = null) {
+  const clauses = ['o.term_id = :termId', inScope(scope, 'o.department_id')];
   if (search) clauses.push('(c.code LIKE :search OR c.title LIKE :search OR b.code LIKE :search)');
   if (filters.status) clauses.push('o.status = :status');
   if (filters.department) clauses.push('d.code = :department');

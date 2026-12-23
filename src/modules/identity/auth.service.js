@@ -4,7 +4,8 @@ import { sequelize } from '../../db/connection.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { DUMMY_HASH, hashPassword, newToken, passwordProblems, sha256, verifyPassword } from './crypto.js';
-import { SUPER_ADMIN } from './roles.catalog.js';
+import { SCOPED_CODES, SHARED_CODES } from './permissions.catalog.js';
+import { ROLE_SCOPE, SUPER_ADMIN } from './roles.catalog.js';
 
 const MAX_FAILURES = 5;
 const LOCK_MINUTES = 15;
@@ -18,18 +19,38 @@ export async function audit({ userId = null, realm = 'member', action, entityTyp
   { userId, realm, action, entityType, entityId: entityId === null ? null : String(entityId), before: before ? JSON.stringify(before) : null, after: after ? JSON.stringify(after) : null, ip: context.ip ?? null, userAgent: context.userAgent ?? null, requestId: context.requestId ?? null }, QueryTypes.INSERT);
 }
 
-/** Roles (with scope) and the flattened permission codes of a user. */
+/**
+ * What a user may do (docs/13 §14.0, RS1–RS4). `permissions` hold for the whole university; `scopes` maps a code to the
+ * department ids it holds for. `heads` and `deans` are the departments reached as HOD and as Dean.
+ */
 export async function loadAccess(userId) {
-  const roles = await select(`SELECT r.code, r.name, ur.scope_type, ur.scope_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
+  const held = await select(`SELECT ur.id, r.code, r.name, ur.scope_type, ur.scope_id FROM user_roles ur JOIN roles r ON r.id = ur.role_id
     WHERE ur.user_id = :userId AND r.status = 'active'
       AND (ur.valid_from IS NULL OR ur.valid_from <= CURDATE()) AND (ur.valid_to IS NULL OR ur.valid_to >= CURDATE())`, { userId });
-  const isSuperAdmin = roles.some((role) => role.code === SUPER_ADMIN);
-  const permissions = roles.length === 0 ? [] : (await select(`SELECT DISTINCT p.code FROM user_roles ur
-      JOIN roles r ON r.id = ur.role_id AND r.status = 'active'
-      JOIN role_permissions rp ON rp.role_id = r.id JOIN permissions p ON p.id = rp.permission_id
-      WHERE ur.user_id = :userId AND (ur.valid_from IS NULL OR ur.valid_from <= CURDATE()) AND (ur.valid_to IS NULL OR ur.valid_to >= CURDATE())
-      ORDER BY p.code`, { userId })).map((row) => row.code);
-  return { roles, permissions, isSuperAdmin };
+  // RS1: a scoped role without its scope opens nothing.
+  const roles = held.filter((role) => role.scopeType === (ROLE_SCOPE[role.code] ?? 'global'));
+  const access = { roles, permissions: [], scopes: {}, heads: [], deans: [], isSuperAdmin: roles.some((role) => role.code === SUPER_ADMIN) };
+  if (!roles.length) return access;
+  const [grants, departments] = await Promise.all([
+    select('SELECT ur.id, p.code FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id JOIN permissions p ON p.id = rp.permission_id WHERE ur.id IN (:ids) ORDER BY p.code', { ids: roles.map((role) => role.id) }),
+    roles.some((role) => role.scopeType !== 'global') ? select('SELECT id, faculty_id FROM departments WHERE deleted_at IS NULL') : [],
+  ]);
+  const everywhere = new Set();
+  const scopes = {};
+  for (const role of roles) {
+    const codes = grants.filter((row) => Number(row.id) === Number(role.id)).map((row) => row.code);
+    if (role.scopeType === 'global') { codes.forEach((code) => everywhere.add(code)); continue; }
+    const key = role.scopeType === 'faculty' ? 'facultyId' : 'id';
+    const ids = departments.filter((row) => Number(row[key]) === Number(role.scopeId)).map((row) => Number(row.id));
+    access[role.scopeType === 'faculty' ? 'deans' : 'heads'].push(...ids);
+    for (const code of codes) {
+      if (SHARED_CODES.has(code)) everywhere.add(code);
+      else if (SCOPED_CODES.has(code)) ids.forEach((id) => (scopes[code] ??= new Set()).add(id));
+    }
+  }
+  access.permissions = [...everywhere].sort();
+  access.scopes = Object.fromEntries(Object.entries(scopes).filter(([code]) => !everywhere.has(code)).map(([code, ids]) => [code, [...ids]]));
+  return access;
 }
 
 /** Portal entitlement — staff access follows the active HR employee record. */
@@ -115,7 +136,9 @@ export async function me(auth) {
     portal: auth.portal,
     portals: await portalsFor(access,auth.userId),
     roles: access.roles.map(({ code, name, scopeType, scopeId }) => ({ code, name, scopeType, scopeId: scopeId || null })),
-    permissions: access.permissions,
+    // The menu and buttons need every usable code; `scopes` says which ones are limited, and to which departments.
+    permissions: [...access.permissions, ...Object.keys(access.scopes)].sort(),
+    scopes: access.scopes,
     isSuperAdmin: access.isSuperAdmin,
     session: { idleMinutes: config.session.idleMinutes[auth.portal] ?? 30 },
   };

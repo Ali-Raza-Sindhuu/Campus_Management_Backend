@@ -111,6 +111,7 @@ own('post', '/registration/enrollments', async (request, response) => {
   const body = z.object({ termId: id, sectionIds: ids }).parse(request.body);
   created(response, await enrollments.registerOwn(request.auth.userId, body.termId, body.sectionIds, actor(request)), 'Courses registered');
 });
+own('delete', '/registration/enrollments/:id', async (request, response) => ok(response, await enrollments.dropOwn(request.auth.userId, id.parse(request.params.id), actor(request)), 'Course removed'));
 own('get', '/timetable', async (request, response) => ok(response, await attendance.myTimetable(request.auth.userId, termQuery(request))));
 own('post', '/add-drop-requests', async (request, response) => {
   const body = z.object({ termId: id, action: z.enum(['add', 'drop', 'swap', 'withdraw']), classSectionId: id, toClassSectionId: id.optional(), reason: z.string().trim().min(5).max(1000) })

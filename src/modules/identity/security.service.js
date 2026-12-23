@@ -12,7 +12,7 @@ import { PASSWORD_RULES } from './crypto.js';
  * docs/03 §7 (security) · docs/13 A-960.
  */
 
-const SECURITY_ACTIONS = ['login', 'login_failed', 'logout', 'password_change', 'session_revoke', 'account_unlock', 'role_assign', 'role_revoke'];
+const SECURITY_ACTIONS = ['login', 'login_failed', 'logout', 'password_change', 'session_revoke', 'account_unlock', 'account_disable', 'account_enable', 'password_reset', 'role_assign'];
 
 const count = async (sql, replacements = {}) => Number((await selectOne(sql, replacements))?.total ?? 0);
 
@@ -28,7 +28,7 @@ function controls() {
     { key: 'mfa', area: 'Authentication', title: 'Two-factor authentication', detail: 'Planned for phase 5 — the users table already stores the MFA flag.', status: 'planned' },
     { key: 'session-cookie', area: 'Sessions', title: 'Session cookie', detail: `HttpOnly, SameSite=Lax${secureCookie ? ', Secure' : ''}; only a SHA-256 hash of the token is stored.`, status: secureCookie ? 'on' : 'warning', hint: secureCookie ? null : 'Secure flag is off (development). It turns on automatically in production.' },
     { key: 'session-timeouts', area: 'Sessions', title: 'Session timeouts', detail: `Idle timeout ${config.session.idleMinutes.admin} min (admin) / ${config.session.idleMinutes.student} min (portals); absolute limit ${config.session.absoluteHours} h.`, status: 'on' },
-    { key: 'rbac', area: 'Access control', title: 'Role-based access', detail: 'Every admin route checks a permission code; scoped roles (faculty / department) limit data.', status: 'on' },
+    { key: 'rbac', area: 'Access control', title: 'Role-based access', detail: 'Every admin route checks a permission code; nobody can give access they do not hold themselves.', status: 'on' },
     { key: 'portal-isolation', area: 'Access control', title: 'Portal isolation', detail: 'Admin, teacher and student portals are separate sessions; the public site never links to them.', status: 'on' },
     { key: 'audit', area: 'Monitoring', title: 'Audit trail', detail: 'Append-only log of sign-ins, changes and approvals with before/after values, IP and request id.', status: 'on' },
     { key: 'headers', area: 'Network', title: 'Security headers', detail: 'Helmet: CSP, HSTS, X-Frame-Options, no-sniff, referrer policy; X-Powered-By removed.', status: 'on' },
@@ -95,13 +95,6 @@ export async function getSecurityOverview() {
     events,
     failedByIp,
   };
-}
-
-export async function revokeSession(id, actor, context) {
-  const session = await selectOne('SELECT id, subject_id FROM auth_sessions WHERE id = :id AND revoked_at IS NULL', { id });
-  if (!session) throw new AppError(404, 'NOT_FOUND', 'Session not found or already ended.');
-  await sequelize.query('UPDATE auth_sessions SET revoked_at = NOW(3) WHERE id = :id', { replacements: { id }, type: QueryTypes.UPDATE });
-  await audit({ userId: actor.userId, action: 'session_revoke', entityType: 'auth_session', entityId: id, after: { subjectId: session.subjectId }, context });
 }
 
 export async function unlockAccount(id, actor, context) {

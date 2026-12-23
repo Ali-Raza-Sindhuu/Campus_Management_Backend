@@ -44,7 +44,7 @@ export const TRANSITIONS = {
   graduated: [],
 };
 export const HOLD_TYPES = ['FINANCE', 'ACADEMIC', 'LIBRARY', 'DISCIPLINE', 'DOCUMENTS', 'HOSTEL'];
-export const HOLD_BLOCKS = ['registration', 'results', 'transcript', 'degree'];
+export const HOLD_BLOCKS = ['registration', 'exams', 'results', 'transcript', 'degree'];
 export const CLEARANCE_OFFICES = ['library', 'finance', 'hostel', 'transport', 'department', 'examinations'];
 
 const DEFAULT_REGULATIONS = {
