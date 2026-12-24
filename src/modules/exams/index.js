@@ -184,5 +184,6 @@ studentRouter.use(requireSession(), requirePortal('student'));
 studentRouter.get('/exams/slip', handle(async (req, res) => ok(res, await exams.studentSlip(req.auth.userId, z.object({ termId: id.optional() }).parse(req.query).termId))));
 studentRouter.get('/assessments/:sectionId', handle(async (req, res) => ok(res, await exams.studentAssessments(req.auth.userId, id.parse(req.params.sectionId)))));
 studentRouter.get('/results', handle(async (req, res) => ok(res, await exams.studentResults(req.auth.userId))));
+studentRouter.get('/results/trend', handle(async (req, res) => ok(res, await exams.studentGpaTrend(req.auth.userId))));
 studentRouter.get('/results/:termId', handle(async (req, res) => ok(res, await exams.studentResults(req.auth.userId, id.parse(req.params.termId)))));
 studentRouter.get('/transcript', handle(async (req, res) => ok(res, await exams.studentTranscript(req.auth.userId))));

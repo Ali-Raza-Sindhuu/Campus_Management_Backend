@@ -4,7 +4,7 @@ import { encryptField, hashField, maskCnic } from '../../shared/lib/secureField.
 import { hashPassword } from '../identity/crypto.js';
 import { audit, inScope } from '../identity/index.js';
 import { studentFinanceAccount } from '../finance/index.js';
-import { exec, fail, insertRow, json, mustStudent, notFound, one, publicId, rows, studentForUser, termCounts, today } from './shared.js';
+import { exec, fail, insertRow, json, mustStudent, notFound, one, publicId, resultsHeld, rows, studentForUser, termCounts, today } from './shared.js';
 
 /** Student records — docs/13 ST1–ST3, ST16–ST18. */
 
@@ -237,8 +237,9 @@ async function saveGuardians(studentId, guardians, transaction) {
 export async function portalProfile(userId) {
   const student = await studentForUser(userId);
   const record = await getStudent(student.id);
-  const { finance, discipline, ...rest } = record;
-  return rest;
+  // Grades and semester results are read at /student/results, which checks the results hold; they are not sent here.
+  const { finance, discipline, terms, standingHistory, ...rest } = record;
+  return resultsHeld(record.holds) ? { ...rest, cgpa: null, academicStanding: null, resultsHeld: true } : { ...rest, resultsHeld: false };
 }
 
 export async function updateOwnContact(userId, input) {
@@ -266,11 +267,13 @@ export async function portalDashboard(userId) {
   const student = await studentForUser(userId);
   const record = await getStudent(student.id);
   const current = record.terms.filter((term) => term.status !== 'frozen').at(-1) ?? null;
+  const held = resultsHeld(record.holds);
+  const curriculum = await one('SELECT cu.total_credit_hours AS required FROM batches b JOIN curricula cu ON cu.id = b.curriculum_id WHERE b.id = :batchId', { batchId: record.batchId ?? 0 });
   return {
     student: { id: record.id, registrationNo: record.registrationNo, fullName: record.fullName, programId: record.programId, programCode: record.programCode, programName: record.programName,
-      batchCode: record.batchCode, admissionTermCode: record.admissionTermCode, status: record.status, academicStanding: record.academicStanding, currentSemester: record.currentSemester, hasPhoto: record.hasPhoto, photoVersion: record.photoVersion, holds: record.holds.filter((hold) => !hold.releasedAt) },
+      batchCode: record.batchCode, admissionTermCode: record.admissionTermCode, status: record.status, academicStanding: held ? null : record.academicStanding, currentSemester: record.currentSemester, hasPhoto: record.hasPhoto, photoVersion: record.photoVersion, holds: record.holds.filter((hold) => !hold.releasedAt) },
     term: current ? { id: current.termId, code: current.termCode, name: current.termName, semesterNo: current.semesterNo } : null,
-    kpis: { cgpa: Number(record.cgpa), earnedCredits: Number(record.earnedCredits), activeHolds: record.holds.filter((hold) => !hold.releasedAt).length, registeredCourses: current?.courses.filter((course) => course.status === 'registered').length ?? 0, outstanding: record.finance?.outstanding ?? 0 },
+    kpis: { cgpa: held ? null : Number(record.cgpa), resultsHeld: held, earnedCredits: Number(record.earnedCredits), requiredCredits: curriculum ? Number(curriculum.required) : null, activeHolds: record.holds.filter((hold) => !hold.releasedAt).length, registeredCourses: current?.courses.filter((course) => course.status === 'registered').length ?? 0, outstanding: record.finance?.outstanding ?? 0 },
     todayClasses: [], deadlines: [], announcements: [],
   };
 }

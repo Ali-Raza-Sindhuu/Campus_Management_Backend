@@ -7,10 +7,8 @@ import { AppError } from '../../shared/errors/AppError.js';
 /** Shared Students helpers — docs/13 §8.0. Every query helper takes an optional transaction. */
 
 export const NUMERIC = ['cgpa', 'earnedCredits', 'sgpa', 'activeHolds', 'semesterNo', 'currentSemester', 'fineAmount', 'creditsTransferred', 'totalItems', 'clearedItems'];
-export const today = () => {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
+/** The date in Pakistan (UTC+5, no daylight saving), whatever the time zone of the server. */
+export const today = () => new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
 export const publicId = () => randomUUID().replaceAll('-', '').slice(0, 26).toUpperCase();
 
 export async function rows(sql, replacements = {}, transaction, numeric = NUMERIC) {
@@ -45,6 +43,8 @@ export const TRANSITIONS = {
 };
 export const HOLD_TYPES = ['FINANCE', 'ACADEMIC', 'LIBRARY', 'DISCIPLINE', 'DOCUMENTS', 'HOSTEL'];
 export const HOLD_BLOCKS = ['registration', 'exams', 'results', 'transcript', 'degree'];
+/** TR16 — an open hold on results also hides the CGPA and the standing that comes from it, on every student page. */
+export const resultsHeld = (holds) => holds.some((hold) => !hold.releasedAt && json(hold.blocks, []).includes('results'));
 export const CLEARANCE_OFFICES = ['library', 'finance', 'hostel', 'transport', 'department', 'examinations'];
 
 const DEFAULT_REGULATIONS = {

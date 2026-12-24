@@ -1,5 +1,5 @@
 import { audit } from '../identity/index.js';
-import { exec, fail, insertRow, invalid, notFound, one, regulations, rows, studentByUser } from './shared.js';
+import { dateInWords, dateOnly, exec, fail, insertRow, invalid, notFound, one, regulations, rows, studentByUser, transaction } from './shared.js';
 
 /** Attendance and exam eligibility — docs/13 RG13 (percentage) and RG14 (eligible / condonable / SA / condoned). */
 
@@ -79,21 +79,32 @@ export async function myAttendance(userId, termId) {
   return { rules: { minPercent: rules.attendanceMinPercent, condonePercent: rules.attendanceCondonePercent }, rows: list };
 }
 
+/** TR12 — only classes the teacher has submitted; one that is open or reopened is not shown. */
 export async function myAttendanceDetail(userId, sectionId) {
   const studentId = await studentByUser(userId);
   return rows(`SELECT a.id, a.session_date, a.start_time, a.end_time, a.topic, a.status, m.status AS attendance_status, m.remarks
     FROM attendance_sessions a JOIN student_enrollments e ON e.class_section_id = a.class_section_id AND e.student_id = :studentId AND e.status IN ('registered', 'completed')
     LEFT JOIN attendance_marks m ON m.attendance_session_id = a.id AND m.student_enrollment_id = e.id
-    WHERE a.class_section_id = :sectionId ORDER BY a.session_date DESC`, { studentId, sectionId });
+    WHERE a.class_section_id = :sectionId AND a.status IN ('submitted', 'locked') ORDER BY a.session_date DESC, a.start_time DESC`, { studentId, sectionId });
 }
 
+/** TR11 — leave is asked for days inside the teaching dates, once for the same days of a course. */
 export async function requestLeave(userId, input) {
   const studentId = await studentByUser(userId);
   if (input.fromDate > input.toDate) throw invalid('toDate', 'End date must be on or after start date.');
-  if (!await one("SELECT id FROM student_enrollments WHERE student_id = :studentId AND class_section_id = :sectionId AND status = 'registered'", { studentId, sectionId: input.classSectionId })) {
-    throw invalid('classSectionId', 'Choose one of your registered courses.');
-  }
-  return { id: await insertRow('attendance_leave_requests', { studentId, ...input, status: 'pending' }) };
+  return transaction(async (t) => {
+    // The row lock makes a double click wait, so the second request sees the first.
+    const course = await one(`SELECT e.id, COALESCE(t.classes_start_on, t.starts_on) AS first_day, COALESCE(t.classes_end_on, t.ends_on) AS last_day
+      FROM student_enrollments e JOIN terms t ON t.id = e.term_id WHERE e.student_id = :studentId AND e.class_section_id = :sectionId AND e.status = 'registered' FOR UPDATE`, { studentId, sectionId: input.classSectionId }, t);
+    if (!course) throw invalid('classSectionId', 'Choose one of your registered courses.');
+    const [first, last] = [dateOnly(course.firstDay), dateOnly(course.lastDay)];
+    if (input.fromDate < first) throw invalid('fromDate', `Classes of this term start on ${dateInWords(first)}.`);
+    if (input.toDate > last) throw invalid('toDate', `Classes of this term end on ${dateInWords(last)}.`);
+    const same = await one(`SELECT from_date, to_date, status FROM attendance_leave_requests WHERE student_id = :studentId AND class_section_id = :sectionId AND status IN ('pending', 'approved')
+      AND from_date <= :toDate AND to_date >= :fromDate LIMIT 1`, { studentId, sectionId: input.classSectionId, fromDate: input.fromDate, toDate: input.toDate }, t);
+    if (same) throw fail(409, 'DUPLICATE_REQUEST', `You already asked for leave in this course from ${dateInWords(same.fromDate)} to ${dateInWords(same.toDate)}.`);
+    return { id: await insertRow('attendance_leave_requests', { studentId, ...input, status: 'pending' }, t) };
+  });
 }
 
 // Session marking (Registrar / instructor) — unchanged behaviour from v2
@@ -131,8 +142,9 @@ export async function setSessionStatus(sessionId, nextStatus, actor) {
 /** Student timetable (S-03). */
 export async function myTimetable(userId, termId) {
   const studentId = await studentByUser(userId);
-  return rows(`SELECT ts.day_of_week, ts.start_time, ts.end_time, ts.slot_type, r.code AS room_code, cs.id AS class_section_id, cs.code AS section_code, c.code AS course_code, c.title AS course_title
+  return rows(`SELECT ts.day_of_week, ts.start_time, ts.end_time, ts.slot_type, r.code AS room_code, cs.id AS class_section_id, cs.code AS section_code, c.code AS course_code, c.title AS course_title,
+      c.credit_hours_theory + c.credit_hours_lab AS credits, emp.full_name AS instructor_name
     FROM student_enrollments e JOIN class_sections cs ON cs.id = e.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN courses c ON c.id = o.course_id
-    JOIN timetable_slots ts ON ts.class_section_id = cs.id LEFT JOIN rooms r ON r.id = ts.room_id
+    JOIN timetable_slots ts ON ts.class_section_id = cs.id LEFT JOIN rooms r ON r.id = ts.room_id LEFT JOIN employees emp ON emp.id = cs.instructor_employee_id
     WHERE e.student_id = :studentId AND e.term_id = :termId AND e.status IN ('registered', 'completed') ORDER BY ts.day_of_week, ts.start_time`, { studentId, termId });
 }

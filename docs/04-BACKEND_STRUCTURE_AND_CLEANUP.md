@@ -1,6 +1,6 @@
 # 04 — Backend Structure, Rules & Cleanup Plan
 
-> Status: **FINAL v1.0** — 2026-12-13. Supersedes `agent.md`, `refactor_plan.md`, `academic_report.md`, `admission_report.md`, `*_FRONTEND_HANDOFF.md` (moved to `docs/archive/`).
+> Status: **FINAL v1.0** — 2026-12-13. Supersedes `agent.md`, `refactor_plan.md`, `academic_report.md`, `admission_report.md`, `*_FRONTEND_HANDOFF.md` (removed; see git history).
 
 ## 1. Stack (locked)
 

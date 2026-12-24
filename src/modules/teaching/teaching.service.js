@@ -1,7 +1,7 @@
 import { audit } from '../identity/index.js';
 import { sectionResultDetail } from '../exams/exams.service.js';
 import * as attendance from './attendance.service.js';
-import { addDays, asDate, currentTerm, dateOnly, exec, fail, fromLocal, hhmm, insertRow, invalid, me, mySection, myTerms, notFound, number, one, rows, today, utc, weekday, transaction } from './shared.js';
+import { addDays, asDate, currentTerm, dateOnly, exec, fail, fromLocal, hhmm, insertRow, invalid, me, mySection, myTerms, notFound, number, one, regulations, rows, today, utc, weekday, transaction } from './shared.js';
 
 /** Teacher portal — docs/14 §Teacher (T-01 … T-15), rules TR1–TR10. */
 export { me, myTerms };
@@ -26,9 +26,10 @@ const slotsOf = (employeeId, termId) => rows(`SELECT ts.id, ts.class_section_id,
 
 export async function sections(employeeId, termId) {
   const term = await currentTerm(employeeId, termId);
-  if (!term) return { term: null, sections: [] };
+  const minPercent = (await regulations()).attendanceMinPercent;
+  if (!term) return { term: null, minPercent, sections: [] };
   const [list, slots] = await Promise.all([rows(`${SECTION_SQL} AND o.term_id = :termId ORDER BY c.code, cs.code`, { employeeId, termId: term.id }, undefined, COUNTS), slotsOf(employeeId, term.id)]);
-  return { term, sections: list.map((row) => ({ ...row, slots: slots.filter((slot) => Number(slot.classSectionId) === Number(row.id)) })) };
+  return { term, minPercent, sections: list.map((row) => ({ ...row, slots: slots.filter((slot) => Number(slot.classSectionId) === Number(row.id)) })) };
 }
 
 export async function timetable(employeeId, termId) {
@@ -45,36 +46,47 @@ export async function duties(employeeId) {
     JOIN employees e ON e.user_id = d.user_id WHERE e.id = :employeeId AND x.status <> 'cancelled' AND x.starts_at >= :from ORDER BY x.starts_at`, { employeeId, from: fromLocal(today(), '00:00') });
 }
 
+/** T-01 chart — attendance of the teacher's own sections per week (Monday to Sunday), oldest first. */
+const weeklyAttendance = (employeeId, termId) => rows(`SELECT DATE_FORMAT(DATE_SUB(a.session_date, INTERVAL WEEKDAY(a.session_date) DAY), '%Y-%m-%d') AS week_start,
+    COUNT(DISTINCT a.id) AS classes, ROUND(100 * SUM(m.status IN ('present', 'late')) / NULLIF(SUM(m.status <> 'leave'), 0), 1) AS percent
+  FROM attendance_sessions a JOIN class_sections cs ON cs.id = a.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN attendance_marks m ON m.attendance_session_id = a.id
+  WHERE o.term_id = :termId AND (cs.instructor_employee_id = :employeeId OR cs.co_instructor_employee_id = :employeeId) AND a.status IN ('submitted', 'locked') GROUP BY week_start ORDER BY week_start`, { employeeId, termId }, undefined, ['classes', 'percent']);
+
 /** T-01 — everything the teacher must act on today. */
 export async function dashboard(employee) {
-  const { term, sections: mine } = await sections(employee.id);
-  if (!term) return { employee, term: null, kpis: { sections: 0, students: 0, credits: 0, attendanceAverage: null }, today: [], sections: [], unmarked: { total: 0, rows: [] }, duties: [], tasks: [], limits: null };
+  const { term, minPercent, sections: mine } = await sections(employee.id);
+  if (!term) return { employee, term: null, minPercent, kpis: { sections: 0, students: 0, credits: 0, attendanceAverage: null, classesMarked: 0, classesHeld: 0, resultsSubmitted: 0, resultsTotal: 0 }, today: [], slots: [], weekly: [], sections: [], unmarked: { total: 0, rows: [] }, duties: [], tasks: [], limits: null };
   const now = today();
-  const slots = (await slotsOf(employee.id, term.id)).filter((slot) => slot.dayOfWeek === weekday(now));
+  const week = await slotsOf(employee.id, term.id);
+  const slots = week.filter((slot) => slot.dayOfWeek === weekday(now));
   const bounds = await one('SELECT COALESCE(classes_start_on, starts_on) AS start_date, COALESCE(classes_end_on, ends_on) AS end_date, result_publish_on, final_start, final_end FROM terms WHERE id = :id', { id: term.id });
   const inClasses = dateOnly(bounds.startDate) <= now && dateOnly(bounds.endDate) >= now;
   const sessionsToday = inClasses && slots.length ? await rows('SELECT id, class_section_id, start_time, status FROM attendance_sessions WHERE session_date = :now AND class_section_id IN (:ids)', { now, ids: slots.map((slot) => slot.classSectionId) }) : [];
-  const [unmarked, leave, advising, upcoming, load] = await Promise.all([
-    attendance.unmarked(employee.id, term.id, { limit: 60 }),
+  const [unmarked, leave, advising, upcoming, load, weekly] = await Promise.all([
+    attendance.unmarked(employee.id, term.id, { limit: 1000 }),
     attendance.studentLeave(employee.id, 'pending'),
     advisingRequests(employee.id, 'pending'),
     duties(employee.id),
     one('SELECT r.max_credit_hours FROM teaching_load_rules r JOIN employees e ON e.designation_id = r.designation_id WHERE e.id = :id LIMIT 1', { id: employee.id }),
+    weeklyAttendance(employee.id, term.id),
   ]);
   const measured = mine.filter((row) => row.attendanceAverage !== null);
-  const toGrade = mine.filter((row) => row.resultStatus === 'draft' && row.students > 0);
+  const graded = mine.filter((row) => row.students > 0);
+  const toGrade = graded.filter((row) => row.resultStatus === 'draft');
+  const marked = mine.reduce((sum, row) => sum + row.sessionsHeld, 0);
   const tasks = [
-    unmarked.length && { key: 'attendance', count: unmarked.length, label: 'classes without attendance', to: '/teacher/attendance' },
-    leave.length && { key: 'leave', count: leave.length, label: 'student leave requests', to: '/teacher/attendance?view=leave' },
-    advising.length && { key: 'advising', count: advising.length, label: 'course change requests from advisees', to: '/teacher/advisees?view=requests' },
-    toGrade.length && ['exams', 'closed'].includes(term.status) && { key: 'results', count: toGrade.length, label: 'results to submit', to: '/teacher/results' },
+    unmarked.length && { key: 'attendance', count: unmarked.length, label: unmarked.length === 1 ? 'class without attendance' : 'classes without attendance', to: '/teacher/attendance' },
+    leave.length && { key: 'leave', count: leave.length, label: leave.length === 1 ? 'student leave request' : 'student leave requests', to: '/teacher/attendance?view=leave' },
+    advising.length && { key: 'advising', count: advising.length, label: advising.length === 1 ? 'course change request from an advisee' : 'course change requests from advisees', to: '/teacher/advisees?view=requests' },
+    toGrade.length && ['exams', 'closed'].includes(term.status) && { key: 'results', count: toGrade.length, label: toGrade.length === 1 ? 'result to submit' : 'results to submit', to: '/teacher/results' },
   ].filter(Boolean);
   return {
-    employee, term: { ...term, ...bounds },
+    employee, term: { ...term, ...bounds }, minPercent, inClasses,
     kpis: { sections: mine.length, students: mine.reduce((sum, row) => sum + row.students, 0), credits: mine.reduce((sum, row) => sum + row.credits, 0), maxCredits: number(load?.maxCreditHours),
+      classesMarked: marked, classesHeld: marked + unmarked.length, resultsSubmitted: graded.length - toGrade.length, resultsTotal: graded.length,
       attendanceAverage: measured.length ? Math.round((measured.reduce((sum, row) => sum + row.attendanceAverage, 0) / measured.length) * 10) / 10 : null },
     today: inClasses ? slots.map((slot) => { const session = sessionsToday.find((row) => Number(row.classSectionId) === Number(slot.classSectionId) && hhmm(row.startTime) === slot.startTime); return { ...slot, sessionId: session?.id ?? null, sessionStatus: session?.status ?? null }; }) : [],
-    sections: mine, unmarked: { total: unmarked.length, rows: unmarked.slice(0, 5) }, duties: upcoming, tasks,
+    slots: week, weekly, sections: mine, unmarked: { total: unmarked.length, rows: unmarked.slice(0, 5) }, duties: upcoming, tasks,
   };
 }
 
@@ -83,7 +95,7 @@ export async function sectionDetail(employeeId, sectionId) {
   const section = await mySection(employeeId, sectionId);
   const [roster, result, slots] = await Promise.all([attendance.roster(sectionId), sectionResultDetail(sectionId), slotsOf(employeeId, section.termId)]);
   const marks = new Map(result.students.map((row) => [Number(row.enrollmentId), row]));
-  return { ...section, schemeStatus: result.schemeStatus, slots: slots.filter((slot) => Number(slot.classSectionId) === Number(sectionId)),
+  return { ...section, minPercent: (await regulations()).attendanceMinPercent, schemeStatus: result.schemeStatus, slots: slots.filter((slot) => Number(slot.classSectionId) === Number(sectionId)),
     roster: roster.map((row) => { const mark = marks.get(Number(row.enrollmentId)); return { ...row, totalPercent: mark?.totalPercent ?? null, missing: mark?.missing ?? null }; }) };
 }
 
@@ -136,7 +148,7 @@ export async function advisee(employeeId, studentId) {
       WHERE e.student_id = :studentId AND e.status = 'registered' GROUP BY e.id ORDER BY t.starts_on, c.code`, { studentId }),
     rows('SELECT hold_type, reason, placed_at FROM student_holds WHERE student_id = :studentId AND released_at IS NULL', { studentId }),
   ]);
-  return { ...student, terms, courses, activeHolds: holds };
+  return { ...student, minPercent: (await regulations()).attendanceMinPercent, terms, courses, activeHolds: holds };
 }
 
 export const advisingRequests = (employeeId, status) => rows(`SELECT q.id, q.action, q.reason, q.status, q.advisor_status, q.advisor_note, q.review_note, q.created_at, s.id AS student_id, s.registration_no, s.full_name, s.cgpa, t.code AS term_code,

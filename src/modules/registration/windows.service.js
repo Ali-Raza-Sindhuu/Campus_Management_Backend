@@ -27,15 +27,25 @@ export async function saveWindow(input, actor, id = null) {
   return (await listWindows()).find((item) => Number(item.id) === Number(newId));
 }
 
+function appliesToStudent(row, student) {
+  const applies = json(row.appliesTo, null);
+  if (!applies) return true;
+  const programs = (applies.programIds ?? []).map(String);
+  const batches = (applies.batchIds ?? []).map(String);
+  return (!programs.length || programs.includes(String(student.programId))) && (!batches.length || batches.includes(String(student.batchId)));
+}
+
 /** The open window of a type that applies to this student's programme and batch, or null. */
 export async function openWindow(termId, types, student, transaction) {
   const list = await rows(`SELECT id, window_type, opens_at, closes_at, applies_to FROM registration_windows
     WHERE term_id = :termId AND window_type IN (:types) AND status <> 'closed' AND opens_at <= NOW() AND closes_at >= NOW() ORDER BY opens_at DESC`, { termId, types }, transaction);
-  return list.find((row) => {
-    const applies = json(row.appliesTo, null);
-    if (!applies) return true;
-    const programs = (applies.programIds ?? []).map(String);
-    const batches = (applies.batchIds ?? []).map(String);
-    return (!programs.length || programs.includes(String(student.programId))) && (!batches.length || batches.includes(String(student.batchId)));
-  }) ?? null;
+  return list.find((row) => appliesToStudent(row, student)) ?? null;
+}
+
+/** The next window that has not opened yet, so a closed registration page can say when it opens (S-04). */
+export async function nextWindow(termId, types, student, transaction) {
+  const list = await rows(`SELECT id, window_type, opens_at, closes_at, applies_to FROM registration_windows
+    WHERE term_id = :termId AND window_type IN (:types) AND status <> 'closed' AND opens_at > NOW() ORDER BY opens_at`, { termId, types }, transaction);
+  const next = list.find((row) => appliesToStudent(row, student));
+  return next ? { windowType: next.windowType, opensAt: next.opensAt, closesAt: next.closesAt } : null;
 }

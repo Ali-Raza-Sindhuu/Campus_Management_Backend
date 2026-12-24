@@ -163,3 +163,20 @@ export async function conferDegree(convocationId, studentId, degreeNo, actor) {
   await audit({ userId: actor.userId, action: 'confer', entityType: 'degree_conferral', entityId: result.id, after: { studentId, convocationId, degreeNo: result.degreeNo }, context: actor.context });
   return result;
 }
+
+// ── TR13 GPA by term ───────────────────────────────────────────────────
+
+/** TR13 — the student's GPA per term beside the average of their batch, oldest first. The average needs at least this many results. */
+const MIN_CLASS_RESULTS = 5;
+export async function studentGpaTrend(userId) {
+  const studentId = await studentByUser(userId);
+  await assertNoHold(studentId, 'results');
+  const list = await rows(`SELECT tr.term_id, t.code AS term_code, t.name AS term_name, tr.sgpa, tr.cgpa, tr.earned_credits, c.results AS class_results, c.class_sgpa, c.class_cgpa,
+      (SELECT ROUND(100 * SUM(m.status IN ('present', 'late')) / NULLIF(SUM(m.status <> 'leave'), 0), 1) FROM student_enrollments e JOIN attendance_sessions a ON a.class_section_id = e.class_section_id AND a.status IN ('submitted', 'locked')
+        JOIN attendance_marks m ON m.attendance_session_id = a.id AND m.student_enrollment_id = e.id WHERE e.student_id = tr.student_id AND e.term_id = tr.term_id) AS attendance_percent
+    FROM term_results tr JOIN terms t ON t.id = tr.term_id JOIN students s ON s.id = tr.student_id
+    LEFT JOIN (SELECT x.term_id, y.batch_id, COUNT(*) AS results, ROUND(AVG(x.sgpa), 2) AS class_sgpa, ROUND(AVG(x.cgpa), 2) AS class_cgpa FROM term_results x JOIN students y ON y.id = x.student_id GROUP BY x.term_id, y.batch_id) c
+      ON c.term_id = tr.term_id AND c.batch_id = s.batch_id
+    WHERE tr.student_id = :studentId ORDER BY t.starts_on`, { studentId }, undefined, ['sgpa', 'cgpa', 'earnedCredits', 'classResults', 'classSgpa', 'classCgpa', 'attendancePercent']);
+  return list.map(({ classResults, ...row }) => (Number(classResults) >= MIN_CLASS_RESULTS ? row : { ...row, classSgpa: null, classCgpa: null }));
+}

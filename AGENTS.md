@@ -10,7 +10,7 @@
 
 Hard rules:
 - If the code or your task disagrees with `docs/`, stop and update the doc first (in the same change, explained in the commit). Never invent tables, routes, statuses or permission codes that are not in the docs.
-- Do not create new report/handoff/plan markdown files in the repo root. Progress notes go in the PR description. `docs/archive/` is history only — do not follow it.
+- Do not create new report/handoff/plan markdown files in the repo root. Progress notes go in the PR description.
 - One DB connection, one migration runner, one session table, one RBAC system.
 - Plain JavaScript only (ES modules). No TypeScript files.
 - Before finishing: `npm test` and `npm run check` (syntax check of every file).

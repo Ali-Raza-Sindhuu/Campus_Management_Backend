@@ -63,8 +63,8 @@ export async function mustTerm(termId, transaction) {
 }
 
 export const dateOnly = (value) => (value instanceof Date ? value.toISOString() : String(value ?? '')).slice(0, 10);
-export const today = () => {
-  const now = new Date();
-  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10);
-};
+/** A date as people read it in a message: 31 Dec 2026. */
+export const dateInWords = (value) => new Date(`${dateOnly(value)}T00:00:00Z`).toLocaleDateString('en-GB', { day: '2-digit', month: 'short', year: 'numeric', timeZone: 'UTC' });
+/** The date in Pakistan (UTC+5, no daylight saving), whatever the time zone of the server. */
+export const today = () => new Date(Date.now() + 5 * 3_600_000).toISOString().slice(0, 10);
 export const addDays = (date, days) => new Date(new Date(`${dateOnly(date)}T00:00:00Z`).getTime() + days * 86_400_000).toISOString().slice(0, 10);

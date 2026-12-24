@@ -259,6 +259,12 @@ describe('Registration rules (docs/13 §6.0)', () => {
     assert.equal(approved.status, 200, JSON.stringify(approved.body));
     const [row] = await query('SELECT class_section_id FROM student_enrollments WHERE student_id = :id AND term_id = :term AND status = \'registered\' AND class_section_id IN (:b, :b2)', { id: w.students.good.id, term: w.terms.now, b: w.sections.B, b2: w.sections.B2 });
     assert.equal(row.class_section_id, w.sections.B2);
+    // A course is added the same way: nothing is registered before the approval.
+    const has = async () => (await query("SELECT id FROM student_enrollments WHERE student_id = :id AND class_section_id = :section AND status = 'registered'", { id: w.students.good.id, section: w.sections.F3 })).length;
+    const add = await call('/student/add-drop-requests', { method: 'POST', cookie, body: { termId: w.terms.now, action: 'add', classSectionId: w.sections.F3, reason: 'I have room for one more course' } });
+    assert.equal(add.status, 201, JSON.stringify(add.body)); assert.equal(await has(), 0);
+    const added = await admin(`/add-drop-requests/${add.body.data.id}/approve`, { method: 'POST', body: {} });
+    assert.equal(added.status, 200, JSON.stringify(added.body)); assert.equal(await has(), 1);
   });
 
   test('RG12 drop before classes, withdraw (W) until week 10, then closed', async () => {

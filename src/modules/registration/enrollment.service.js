@@ -1,7 +1,8 @@
 import { audit } from '../identity/index.js';
 import { raiseStudentFine } from '../finance/index.js';
 import { assertOk, evaluate, loadStudent } from './rules.service.js';
-import { openWindow } from './windows.service.js';
+import { nextWindow, openWindow } from './windows.service.js';
+import { resultsHeld } from '../students/shared.js';
 import { addDays, exec, fail, insertRow, mustTerm, notFound, one, regulations, rows, studentByUser, today, transaction } from './shared.js';
 
 /** Enrolments — docs/13 RG1, RG5–RG10, RG12, RG15–RG17. All writes go through the rule engine (rules.service.js). */
@@ -202,8 +203,9 @@ export async function myOffer(userId, termId) {
   const offered = evaluation.sections.filter((row) => !row.alreadyRegistered && !row.checks.some((item) => item.code === 'ALREADY_PASSED' && !item.ok)
     && !row.checks.some((item) => item.code === 'NOT_OFFERED' && !item.ok));
   const window = await openWindow(termId, ['regular', 'late'], student);
+  const held = resultsHeld(await rows('SELECT blocks, released_at FROM student_holds WHERE student_id = :studentId AND released_at IS NULL', { studentId }));
   return {
-    term: evaluation.term, student: evaluation.student, eligibility: evaluation.eligibility, load: evaluation.load, window, change: await changeMode(termId),
+    term: evaluation.term, student: held ? { ...evaluation.student, cgpa: null, standing: null } : evaluation.student, eligibility: evaluation.eligibility, load: evaluation.load, window, nextWindow: window ? null : await nextWindow(termId, ['regular', 'late'], student), change: await changeMode(termId),
     registrationOpen: Boolean(window) && evaluation.eligibility.every((item) => item.ok),
     offered: offered.map((row) => ({ ...row, forMyBatch: Number(row.offeredForBatchId) === Number(student.batchId) }))
       // Other batches' sections only when they are a repeat, an improvement or a backlog course from an earlier semester (S-04).
@@ -223,7 +225,7 @@ export async function myEnrollments(userId, termId) {
 
 export async function myTerms(userId) {
   const studentId = await studentByUser(userId);
-  return rows(`SELECT DISTINCT t.id, t.code, t.name, t.term_type, t.starts_on, t.ends_on, t.status, st.status AS activation, st.semester_no
+  return rows(`SELECT DISTINCT t.id, t.code, t.name, t.term_type, t.starts_on, t.ends_on, COALESCE(t.classes_start_on, t.starts_on) AS classes_start_on, COALESCE(t.classes_end_on, t.ends_on) AS classes_end_on, t.status, st.status AS activation, st.semester_no
     FROM terms t LEFT JOIN student_terms st ON st.term_id = t.id AND st.student_id = :studentId
     WHERE t.status IN ('planned', 'registration', 'in_progress', 'exams') OR st.id IS NOT NULL OR EXISTS (SELECT 1 FROM student_enrollments e WHERE e.student_id = :studentId AND e.term_id = t.id)
     ORDER BY t.starts_on DESC`, { studentId });

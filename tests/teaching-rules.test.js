@@ -7,7 +7,7 @@ import { connectDatabase, sequelize } from '../src/db/connection.js';
 import { publicId } from '../src/modules/identity/crypto.js';
 
 /**
- * Teacher portal rules TR1–TR10 (docs/14) through the API, in a world of its own: one term that is teaching now, two teachers,
+ * Portal rules TR1–TR13 (docs/14) through the API, in a world of its own: one term that is teaching now, two teachers,
  * three students, one course with a section for each teacher. Everything is removed afterwards.
  */
 const suffix = Date.now().toString(36).slice(-5).toLowerCase();
@@ -70,6 +70,7 @@ after(async () => {
   for (const table of ['attendance_sessions', 'attendance_leave_requests', 'section_posts', 'timetable_slots', 'section_results', 'add_drop_requests']) await remove(`DELETE FROM ${table} WHERE class_section_id IN (:sections)`, { sections });
   await remove("DELETE FROM room_bookings WHERE source_type = 'employee' AND source_id IN (:employees)", { employees });
   if (w.payslip) await remove('DELETE FROM payslips WHERE id = :id', { id: w.payslip });
+  for (const table of ['term_results', 'student_holds']) await remove(`DELETE FROM ${table} WHERE student_id IN (:students)`, { students });
   await remove('DELETE FROM student_enrollments WHERE student_id IN (:students)', { students });
   await remove('DELETE FROM students WHERE id IN (:students)', { students });
   await remove('DELETE FROM class_sections WHERE id IN (:sections)', { sections });
@@ -186,6 +187,72 @@ describe('Teacher portal', { concurrency: false }, () => {
     assert.equal((await call('c', '/student/course-posts')).data.length, 0);
     assert.equal((await call('other', `/teacher/posts/${post.data.id}`, { method: 'DELETE' })).status, 403);
     assert.equal((await call('mine', `/teacher/posts/${post.data.id}`, { method: 'DELETE' })).status, 200);
+  });
+
+  test('TR11 leave stays inside the teaching dates and is asked once for the same days', async () => {
+    const ask = (from, to, section = 'mine') => call('a', '/student/attendance/leave-requests', { method: 'POST', body: { classSectionId: w.sections[section], fromDate: day(from), toDate: day(to), reason: 'Family wedding' } });
+    assert.equal((await ask(-400, 1)).status, 422);
+    assert.equal((await ask(1, 4000)).status, 422);
+    assert.equal((await ask(2, 1)).status, 422);
+    assert.equal((await ask(1, 2, 'other')).status, 422);
+    const both = await Promise.all([ask(1, 3), ask(1, 3)]); // a double click
+    assert.deepEqual(both.map((row) => row.status).sort(), [201, 409]);
+    assert.equal((await ask(3, 4)).status, 409);
+    await query("UPDATE attendance_leave_requests SET status = 'rejected' WHERE student_id = :id", { id: w.students.a.id }, QueryTypes.UPDATE);
+    assert.equal((await ask(3, 4)).status, 201);
+  });
+
+  test('TR12 a student sees a class only after the teacher has submitted it', async () => {
+    const seen = async () => (await call('a', `/student/attendance/${w.sections.mine}`)).data.length;
+    const before = await seen();
+    const sheet = await open('mine', 'mine', { sessionDate: day(-1), startTime: '14:00', endTime: '15:00' });
+    assert.equal(await seen(), before);
+    await call('mine', `/teacher/attendance/${sheet.data.id}`, { method: 'PUT', body: { submit: true, marks: [{ enrollmentId: w.enrollments.a, status: 'present' }] } });
+    assert.equal(await seen(), before + 1);
+    await call('mine', `/teacher/attendance/${sheet.data.id}/reopen`, { method: 'POST' });
+    assert.equal(await seen(), before);
+    await call('mine', `/teacher/attendance/${sheet.data.id}`, { method: 'PUT', body: { submit: true, marks: [{ enrollmentId: w.enrollments.a, status: 'present' }] } });
+  });
+
+  test('TR13 the class average needs five results and a results hold hides it', async () => {
+    const result = (student, sgpa) => insert('INSERT INTO term_results (student_id, term_id, attempted_credits, earned_credits, sgpa, cgpa) VALUES (:student, :term, 3, 3, :sgpa, :sgpa)', { student, term: w.term, sgpa });
+    for (const [key, sgpa] of [['a', 4], ['b', 3], ['c', 2]]) await result(w.students[key].id, sgpa);
+    const [few] = (await call('a', '/student/results/trend')).data;
+    assert.deepEqual([few.sgpa, few.classSgpa, few.classCgpa], [4, null, null]);
+    for (const n of [1, 2]) {
+      const mate = await person(`mate${n}`, 'student');
+      const id = await insert(`INSERT INTO students (public_id, user_id, registration_no, admission_source, program_id, batch_id, admission_term_id, full_name, status)
+        SELECT :p, :user, :reg, 'import', program_id, batch_id, admission_term_id, 'Batch mate', 'active' FROM students WHERE id = :like`, { p: publicId(), user: mate.userId, reg: `T-MATE${n}-${suffix}`, like: w.students.a.id });
+      w.ids.students.push(id); await result(id, 1);
+    }
+    const [row] = (await call('a', '/student/results/trend')).data;
+    assert.deepEqual([row.sgpa, row.classSgpa], [4, 2.2]);
+    await query("INSERT INTO student_holds (student_id, hold_type, blocks, reason, placed_at) VALUES (:id, 'FINANCE', JSON_ARRAY('results'), 'Test', NOW(3))", { id: w.students.a.id }, QueryTypes.INSERT);
+    assert.equal((await call('a', '/student/results/trend')).status, 423);
+  });
+
+  test('TR16 a results hold hides the CGPA on every student page; without it the CGPA is back', async () => {
+    const seen = async () => {
+      const home = (await call('a', '/student/dashboard')).data; const profile = (await call('a', '/student/profile')).data;
+      assert.equal(profile.terms, undefined); assert.equal(profile.standingHistory, undefined);
+      const offer = (await call('a', `/student/registration/offerings?termId=${w.term}`)).data;
+      return [home.kpis.cgpa, home.student.academicStanding, profile.cgpa, profile.academicStanding, offer.student.cgpa, offer.student.standing];
+    };
+    assert.deepEqual(await seen(), [null, null, null, null, null, null]);
+    await query('UPDATE student_holds SET released_at = NOW(3) WHERE student_id = :id', { id: w.students.a.id }, QueryTypes.UPDATE);
+    assert.ok((await seen()).every((value) => value !== null));
+  });
+
+  test('TR15 a sheet that was opened but not submitted stays on the list of classes to mark', async () => {
+    const waiting = async () => (await call('mine', '/teacher/attendance/unmarked')).data.filter((row) => row.date === day(-2) && row.startTime === '16:00');
+    const sheet = await open('mine', 'mine', { sessionDate: day(-2), startTime: '16:00', endTime: '17:00' });
+    const marks = [{ enrollmentId: w.enrollments.a, status: 'absent' }];
+    await call('mine', `/teacher/attendance/${sheet.data.id}`, { method: 'PUT', body: { marks } });
+    const [row, ...more] = await waiting();
+    assert.equal(Number(row.sessionId), Number(sheet.data.id)); assert.equal(more.length, 0);
+    assert.equal((await call('other', '/teacher/attendance/unmarked')).data.some((item) => Number(item.sessionId) === Number(sheet.data.id)), false);
+    await call('mine', `/teacher/attendance/${sheet.data.id}`, { method: 'PUT', body: { submit: true, marks } });
+    assert.equal((await waiting()).length, 0);
   });
 
   test('Attendance is read-only once the result is submitted, and the class is no longer listed as unmarked', async () => {

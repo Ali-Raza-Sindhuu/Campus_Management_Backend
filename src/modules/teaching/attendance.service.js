@@ -1,5 +1,5 @@
 import { audit } from '../identity/index.js';
-import { addDays, asDate, dateOnly, exec, fail, hhmm, insertRow, invalid, mySection, notFound, number, one, regulations, rows, today, transaction, weekday } from './shared.js';
+import { addDays, asDate, dateInWords, dateOnly, exec, fail, hhmm, insertRow, invalid, mySection, notFound, number, one, regulations, rows, today, transaction, weekday } from './shared.js';
 
 /** Class attendance by the teacher — docs/14 TR2–TR5. Percentages follow docs/13 RG13: (present + late) ÷ (submitted − leave). */
 const CORRECTION_HOURS = 48;
@@ -34,7 +34,7 @@ export async function listSessions(employeeId, sectionId) {
 }
 const canReopen = (row) => row.status === 'submitted' && Boolean(row.submittedAt) && Date.now() - asDate(row.submittedAt).getTime() < CORRECTION_HOURS * 3_600_000;
 
-/** Timetabled classes from `from` to today that have no attendance session yet (newest first). */
+/** TR15 — classes still to mark, newest first: timetabled ones up to today without a sheet, and sheets that were opened but not submitted (`sessionId`). */
 export async function unmarked(employeeId, termId, { limit = 100, sectionId } = {}) {
   const slots = await rows(`SELECT ts.class_section_id, ts.day_of_week, ts.start_time, ts.end_time, r.code AS room_code, cs.code AS section_code, c.code AS course_code, c.title AS course_title,
       COALESCE(t.classes_start_on, t.starts_on) AS classes_start_on, COALESCE(t.classes_end_on, t.ends_on) AS classes_end_on
@@ -42,7 +42,13 @@ export async function unmarked(employeeId, termId, { limit = 100, sectionId } = 
     LEFT JOIN rooms r ON r.id = ts.room_id WHERE o.term_id = :termId AND (cs.instructor_employee_id = :employeeId OR cs.co_instructor_employee_id = :employeeId)
       AND NOT EXISTS (SELECT 1 FROM section_results sr WHERE sr.class_section_id = cs.id AND sr.status <> 'draft') AND EXISTS (SELECT 1 FROM student_enrollments e WHERE e.class_section_id = cs.id AND e.status = 'registered')
       ${sectionId ? 'AND cs.id = :sectionId' : ''}`, { termId, employeeId, sectionId });
-  if (!slots.length) return [];
+  const open = (await rows(`SELECT a.id AS session_id, a.class_section_id, a.session_date AS date, a.start_time, a.end_time, r.code AS room_code, cs.code AS section_code, c.code AS course_code, c.title AS course_title
+    FROM attendance_sessions a JOIN class_sections cs ON cs.id = a.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN courses c ON c.id = o.course_id LEFT JOIN rooms r ON r.id = a.room_id
+    WHERE a.status = 'open' AND o.term_id = :termId AND (cs.instructor_employee_id = :employeeId OR cs.co_instructor_employee_id = :employeeId)
+      AND NOT EXISTS (SELECT 1 FROM section_results sr WHERE sr.class_section_id = cs.id AND sr.status <> 'draft') ${sectionId ? 'AND cs.id = :sectionId' : ''}`, { termId, employeeId, sectionId }))
+    .map((row) => ({ ...row, date: dateOnly(row.date), startTime: hhmm(row.startTime), endTime: hhmm(row.endTime) }));
+  const newestFirst = (list) => list.sort((a, b) => b.date.localeCompare(a.date) || String(b.startTime).localeCompare(String(a.startTime))).slice(0, limit);
+  if (!slots.length) return newestFirst(open);
   const from = dateOnly(slots[0].classesStartOn); const end = dateOnly(slots[0].classesEndOn); const now = today();
   const to = end < now ? end : now;
   const done = new Set((await rows(`SELECT class_section_id, session_date, start_time FROM attendance_sessions WHERE class_section_id IN (:ids)`, { ids: [...new Set(slots.map((slot) => slot.classSectionId))] }))
@@ -60,7 +66,7 @@ export async function unmarked(employeeId, termId, { limit = 100, sectionId } = 
       if (!done.has(`${slot.classSectionId}|${day}|${hhmm(slot.startTime)}`)) found.push({ classSectionId: slot.classSectionId, courseCode: slot.courseCode, courseTitle: slot.courseTitle, sectionCode: slot.sectionCode, date: day, startTime: hhmm(slot.startTime), endTime: hhmm(slot.endTime), roomCode: slot.roomCode });
     }
   }
-  return found.slice(0, limit);
+  return newestFirst([...open, ...found]);
 }
 
 /** TR2, TR3 — opens a class: not in the future, inside the teaching dates, once per date and time; everyone starts present, approved leave as leave. */
@@ -69,7 +75,7 @@ export async function openSession(employeeId, sectionId, input, actor) {
   if (CLOSED_TERMS.includes(section.termStatus)) throw fail(423, 'TERM_CLOSED', `${section.termCode} is closed. Attendance is read-only.`);
   if (section.resultStatus !== 'draft') throw fail(423, 'RESULT_SUBMITTED', 'The result of this section is already submitted, so attendance is read-only.');
   if (input.sessionDate > today()) throw invalid('sessionDate', 'Attendance cannot be marked for a future date.');
-  if (input.sessionDate < dateOnly(section.classesStartOn) || input.sessionDate > dateOnly(section.classesEndOn)) throw invalid('sessionDate', `Classes of ${section.termCode} run from ${dateOnly(section.classesStartOn)} to ${dateOnly(section.classesEndOn)}.`);
+  if (input.sessionDate < dateOnly(section.classesStartOn) || input.sessionDate > dateOnly(section.classesEndOn)) throw invalid('sessionDate', `Classes of ${section.termCode} run from ${dateInWords(section.classesStartOn)} to ${dateInWords(section.classesEndOn)}.`);
   if (input.endTime && input.startTime && input.endTime <= input.startTime) throw invalid('endTime', 'End time must be after the start time.');
   const same = await one('SELECT id FROM attendance_sessions WHERE class_section_id = :sectionId AND session_date = :date AND start_time <=> :time', { sectionId, date: input.sessionDate, time: input.startTime ?? null });
   if (same) throw fail(409, 'ALREADY_MARKED', 'Attendance for this class is already started.');

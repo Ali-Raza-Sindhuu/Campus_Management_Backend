@@ -1,8 +1,10 @@
+import { dateInWords } from '../registration/shared.js';
 import { exec, fail, insertRow, invalid, notFound, one, rows, today, transaction, utc, asDate, fromLocal, regulations } from '../exams/shared.js';
 
 /** Shared Teacher-portal helpers — docs/14 §Teacher rules TR1–TR10. */
 export { exec, fail, insertRow, invalid, notFound, one, rows, today, transaction, utc, asDate, fromLocal, regulations };
 
+export { dateInWords };
 export const dateOnly = (value) => (value instanceof Date ? value.toISOString() : String(value ?? '')).slice(0, 10);
 /** 1 = Monday … 7 = Sunday, like timetable_slots.day_of_week. */
 export const weekday = (date) => ((new Date(`${dateOnly(date)}T00:00:00Z`).getUTCDay() + 6) % 7) + 1;
