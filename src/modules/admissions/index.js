@@ -117,7 +117,7 @@ adminRouter.put('/admissions/cycles/:id/programs', requirePermission('admissions
   ok(response, await admin.replaceCyclePrograms(idParam.parse(request.params.id), body.programs, actorOf(request)), 'Programme seats saved');
 }));
 for (const action of ['open','close','archive']) adminRouter.post(`/admissions/cycles/:id/${action}`, requirePermission('admissions.cycles.update'), handle(async (request, response) => {
-  ok(response, await admin.transitionCycle(idParam.parse(request.params.id), action, actorOf(request)), `Admission cycle ${action}d`);
+  ok(response, await admin.transitionCycle(idParam.parse(request.params.id), action, actorOf(request)), `Admission cycle ${action === 'open' ? 'opened' : `${action}d`}`);
 }));
 
 const setupResource = z.enum(['quota-types','eligibility-rule-sets','merit-formulas','document-types']);
@@ -159,7 +159,7 @@ adminRouter.patch('/admissions/leads/:id', requirePermission('admissions.leads.u
   ok(response, await admin.updateLead(idParam.parse(request.params.id), body, actorOf(request)), 'Lead updated');
 }));
 
-const applicationStatus = z.enum(['draft','submitted','under_scrutiny','correction_requested','eligible','ineligible','offered','offer_accepted','offer_declined','enrolled','withdrawn']);
+const applicationStatus = z.enum(['draft','submitted','under_scrutiny','correction_requested','eligible','ineligible','offered','offer_accepted','offer_declined','offer_expired','enrolled','withdrawn']);
 const applicationListQuery = (request) => parseListQuery(request.query, { sorts: { application: 'a.application_no', applicant: 'applicant_name', submitted: 'a.submitted_at', status: 'a.status', program: 'first_program.name' }, defaultSort: '-submitted', filters: {
   cycleId: idParam, status: applicationStatus, program: z.string().trim().max(20), quotaId: idParam,
   feeStatus: z.enum(['unpaid','pending','paid','waived']), international: z.enum(['true','false']).transform((value) => value === 'true'),
