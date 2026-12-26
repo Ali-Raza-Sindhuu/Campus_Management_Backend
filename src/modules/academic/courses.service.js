@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
@@ -171,7 +172,7 @@ export async function updateCourse(id, { version, clos, prerequisites, equivalen
   if (creditChange) {
     const locked = await select(`SELECT DISTINCT cu.code FROM curriculum_courses cc JOIN curricula cu ON cu.id = cc.curriculum_id
       WHERE cc.course_id = :id AND cu.status IN ${LOCKED_SCHEMES} ORDER BY cu.code`, { id });
-    if (locked.length) throw invalid('creditHoursTheory', `Credit hours are fixed: ${before.code} is in approved scheme(s) ${locked.map((row) => row.code).join(', ')}. Create a new course code for a changed course.`);
+    if (locked.length) throw invalid('creditHoursTheory', `Credit hours are fixed: ${plural(before.code, 'is in approved scheme')} ${locked.map((row) => row.code).join(', ')}. Create a new course code for a changed course.`);
   }
   const keys = Object.keys(changes).filter((key) => key in COLUMNS);
   if (keys.length) {
@@ -199,11 +200,11 @@ export async function setCourseStatus(id, status, actor) {
 }
 export async function deleteCourse(id, actor) {
   const course = await getCourse(id);
-  if (course.curriculumCount) throw inUse(`Cannot delete ${course.code}: it is used in ${course.curriculumCount} curriculum record(s).`);
+  if (course.curriculumCount) throw inUse(`Cannot delete ${course.code}: it is used in ${plural(course.curriculumCount, 'curriculum record')}.`);
   const usage = await selectOne(`SELECT (SELECT COUNT(*) FROM course_offerings o WHERE o.course_id = :id) AS offerings,
       (SELECT COUNT(*) FROM course_prerequisites p WHERE p.prerequisite_course_id = :id) AS dependants`, { id }, ['offerings', 'dependants']);
-  if (usage.offerings) throw inUse(`Cannot delete ${course.code}: it has been offered in ${usage.offerings} term(s). Deactivate it instead.`);
-  if (usage.dependants) throw inUse(`Cannot delete ${course.code}: ${usage.dependants} course(s) list it as a prerequisite.`);
+  if (usage.offerings) throw inUse(`Cannot delete ${course.code}: it has been offered in ${plural(usage.offerings, 'term')}. Deactivate it instead.`);
+  if (usage.dependants) throw inUse(`Cannot delete ${course.code}: ${plural(usage.dependants, 'course')} list it as a prerequisite.`);
   await sequelize.query('UPDATE courses SET deleted_at = NOW(3), version = version + 1 WHERE id = :id', { replacements: { id }, type: QueryTypes.BULKUPDATE });
   await audit({ userId: actor.userId, action: 'delete', entityType: 'course', entityId: id, before: pick(course, ['code','title','status']), context: actor.context });
 }

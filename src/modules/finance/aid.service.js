@@ -170,7 +170,7 @@ export const listRefunds = () => rows(`SELECT r.id, r.refund_no, r.payer_type, r
 export async function requestRefund(data, actor) {
   const created = await sequelize.transaction(async (transaction) => {
     const quote = await refundQuote(data.invoiceId, isoDay(), transaction);
-    if (data.amount > quote.refundable + 0.005) throw fail(422, 'VALIDATION_FAILED', `At most Rs ${quote.refundable} can be refunded on this invoice (${quote.note}).`, [{ path: 'amount', message: `Maximum Rs ${quote.refundable}` }]);
+    if (data.amount > quote.refundable + 0.005) throw fail(422, 'VALIDATION_FAILED', `At most PKR ${quote.refundable} can be refunded on this invoice (${quote.note}).`, [{ path: 'amount', message: `Maximum PKR ${quote.refundable}` }]);
     const refundNo = await nextNumber('REF', isoDay(), transaction);
     const id = await insertRow('refunds', { refundNo, payerType: quote.payerType, payerId: quote.payerId, invoiceId: data.invoiceId, amount: data.amount, refundPercent: quote.percent, scheduleNote: quote.note,
       reason: data.reason, status: 'requested', requestedBy: actor.userId, version: 1 }, transaction);

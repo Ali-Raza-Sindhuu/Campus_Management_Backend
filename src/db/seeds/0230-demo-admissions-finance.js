@@ -47,7 +47,8 @@ export async function run(sequelize) {
   }[code] ?? 'UG_GENERAL');
 
   const cycleId = await insert(sequelize, 'admission_cycles', {
-    code: 'SP27', name: 'Spring 2027 Admissions', intakeTermId: spring.id, opensAt: '2026-12-01 00:00:00', closesAt: '2027-01-20 23:59:59',
+    code: 'SP27', name: 'Spring 2027 Admissions', intakeTermId: spring.id, opensAt: '2026-11-30 19:00:00', closesAt: '2027-01-20 18:59:59', // 1 Dec 00:00 to 20 Jan 23:59 in Asia/Karachi (stored as UTC)
+   
     testDate: '2027-01-24', meritListDate: '2027-01-30', classesStartOn: '2027-02-08', applicationFee: 3000, status: 'open',
   });
   for (const [code, programId] of Object.entries(programIds)) {

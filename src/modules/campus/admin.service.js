@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { audit } from '../identity/index.js';
 import { addDays, exec, fail, fromLocal, hhmm, insertRow, invalid, notFound, one, rows, today, transaction, weekday } from '../teaching/shared.js';
 
@@ -11,7 +12,7 @@ export const BUILDING_TYPES = ['academic', 'administrative', 'library', 'hostel'
 export const BUILDING_STATUSES = ['planned', 'under_construction', 'active', 'under_renovation', 'closed'];
 export const ROOM_TYPES = ['classroom', 'lecture_hall', 'lab', 'computer_lab', 'seminar_room', 'meeting_room', 'auditorium', 'exam_hall', 'admin_office', 'faculty_office', 'library_space', 'hostel_room', 'sports', 'cafeteria', 'prayer_room', 'store'];
 export const ROOM_STATUSES = ['active', 'under_maintenance', 'closed'];
-const TEACHING = "('classroom','lecture_hall','lab','computer_lab','seminar_room')";
+export const TEACHING = "('classroom','lecture_hall','lab','computer_lab','seminar_room')";
 /** Share of use: weekly class hours against six days of eight hours. */
 const WEEK_HOURS = 48;
 const LIVE_TERM = "t.status NOT IN ('closed','archived','cancelled')";
@@ -118,7 +119,7 @@ export async function setBuildingStatus(id, status, actor) {
   if (status !== 'active') {
     const { upcoming } = await get(`SELECT (SELECT COUNT(*) FROM room_bookings k JOIN rooms r ON r.id = k.room_id WHERE r.building_id = :id AND k.status = 'confirmed' AND k.ends_at > UTC_TIMESTAMP())
       + (SELECT COUNT(DISTINCT s.class_section_id) FROM timetable_slots s JOIN rooms r ON r.id = s.room_id JOIN class_sections cs ON cs.id = s.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN terms t ON t.id = o.term_id WHERE r.building_id = :id AND ${LIVE_TERM} AND COALESCE(t.classes_end_on, t.ends_on) >= CURDATE()) AS upcoming`, { id });
-    if (upcoming) throw fail(409, 'IN_USE', `${upcoming} class(es) and booking(s) still use rooms of this building. Move them first.`);
+    if (upcoming) throw fail(409, 'IN_USE', `${plural(upcoming, 'class', 'classes')} and bookings still use rooms of this building. Move them first.`);
   }
   await exec('UPDATE buildings SET status = :status, version = version + 1 WHERE id = :id', { status, id });
   await log(actor, 'status_change', 'building', id, { before: { status: building.status }, after: { status } });
@@ -259,7 +260,7 @@ export async function setRoomStatus(id, { status, confirm }, actor, t) {
   if (status === 'active' && await get("SELECT id FROM maintenance_requests WHERE room_id = :id AND blocks_room = 1 AND status <> 'resolved' LIMIT 1", { id }, t)) throw fail(409, 'INVALID_STATE', 'A maintenance request keeps this room closed. Resolve it first.');
   if (status !== 'active' && !confirm) {
     const { classes, bookings } = await roomImpact(id);
-    if (classes.length || bookings.length) throw fail(409, 'ROOM_IN_USE', `${classes.length} weekly class(es) and ${bookings.length} booking(s) use this room.`);
+    if (classes.length || bookings.length) throw fail(409, 'ROOM_IN_USE', `${plural(classes.length, 'weekly class', 'weekly classes')} and ${plural(bookings.length, 'booking')} use this room.`);
   }
   await exec('UPDATE rooms SET status = :status, version = version + 1 WHERE id = :id', { status, id }, t);
   await log(actor, 'status_change', 'room', id, { before: { status: room.status }, after: { status } });

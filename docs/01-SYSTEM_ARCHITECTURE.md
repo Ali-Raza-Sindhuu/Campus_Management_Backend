@@ -144,6 +144,7 @@ Each module **owns** its tables (see doc 02). "Uses" means read through the owne
 | M15 | **Content (CMS)** | pages, posts (news/events/notices), media, banners, faqs | all (read) | Website |
 | M16 | **Communications** | notifications, outbox_emails, announcements, support tickets | all | Communications |
 | M17 | **Reports & Analytics** | report_definitions, saved exports (read-only queries over all modules) | all | Reports |
+| M18 | **User Manual** | no tables: written content in `src/modules/manual/content/` (one file per admin module) | — | User manual |
 
 Cross-module integration happens through these **domain events** (table `outbox_events`, processed by an in-process worker, idempotent consumers):
 

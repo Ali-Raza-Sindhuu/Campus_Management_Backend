@@ -85,7 +85,7 @@ async function billFor(student, term, settings, heads, transaction) {
       if (billed) continue;
     }
     const perCredit = structure.basis === 'per_credit_hour' && line.code === 'TUITION';
-    lines.push({ feeHeadId: line.feeHeadId, code: line.code, refundable: line.isRefundable, description: perCredit ? `${line.name} — ${credits} cr × Rs ${line.amount}` : line.name, amount: perCredit ? round2(line.amount * credits) : line.amount, sourceType: 'fee_structure', sourceId: structure.id });
+    lines.push({ feeHeadId: line.feeHeadId, code: line.code, refundable: line.isRefundable, description: perCredit ? `${line.name} — ${credits} cr × PKR ${line.amount}` : line.name, amount: perCredit ? round2(line.amount * credits) : line.amount, sourceType: 'fee_structure', sourceId: structure.id });
   }
   // F6 concessions from active awards covering this term.
   const tuition = lines.filter((line) => line.code === 'TUITION').reduce((sum, line) => sum + line.amount, 0);
@@ -233,7 +233,7 @@ export async function splitInstallments(invoiceId, data, actor) {
     if (invoice.status !== 'issued' || invoice.paid > 0) throw fail(409, 'INVALID_STATE', 'Instalments can be set only before any payment is received.');
     const parts = data.installments;
     const sum = round2(parts.reduce((total, part) => total + part.amount, 0));
-    if (Math.abs(sum - invoice.balance) > 0.005) throw fail(422, 'VALIDATION_FAILED', `Instalments must add up to the balance (Rs ${invoice.balance}); they add up to Rs ${sum}.`, [{ path: 'installments', message: 'Amounts must total the balance' }]);
+    if (Math.abs(sum - invoice.balance) > 0.005) throw fail(422, 'VALIDATION_FAILED', `Instalments must add up to the balance (PKR ${invoice.balance}); they add up to PKR ${sum}.`, [{ path: 'installments', message: 'Amounts must total the balance' }]);
     if (parts.some((part, index) => index > 0 && part.dueDate <= parts[index - 1].dueDate)) throw fail(422, 'VALIDATION_FAILED', 'Each instalment must be due after the previous one.', [{ path: 'installments', message: 'Due dates must go up' }]);
     if (parts[0].dueDate < isoDay(invoice.issueDate)) throw fail(422, 'VALIDATION_FAILED', 'The first instalment cannot be due before the issue date.');
     await exec("UPDATE challans SET status = 'void' WHERE invoice_id = :invoiceId AND status IN ('unpaid','partially_paid')", { invoiceId }, transaction);

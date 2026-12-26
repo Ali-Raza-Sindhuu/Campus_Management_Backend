@@ -71,7 +71,7 @@ describe('Library rules', () => {
     assert.match((await lend('c', book.codes[4])).message, /overdue/);
     const back = await post('/return', { code: book.codes[0] });
     assert.equal(back.data.daysLate, 30); assert.equal(back.data.fine, 600);
-    assert.match((await lend('c', book.codes[4])).message, /fines of Rs 600/);
+    assert.match((await lend('c', book.codes[4])).message, /fines of PKR 600/);
     const [fine] = await query('SELECT fine_type, status, amount FROM fines WHERE student_id = :id', { id: w.cId });
     assert.equal(fine.fine_type, 'library'); assert.equal(Number(fine.amount), 600);
     await query("UPDATE fines SET status = 'waived' WHERE student_id = :id", { id: w.cId }, QueryTypes.UPDATE);
@@ -103,7 +103,7 @@ describe('Library rules', () => {
     assert.deepEqual((await post('/return', { code, condition: 'lost' })).paths, ['charge']);
     assert.equal((await post('/return', { code, condition: 'lost', charge: 900 })).data.fine, 900);
     assert.equal((await call(`/items/${book.id}`)).data.copies[0].status, 'lost');
-    assert.match(await clearanceBlock(w.bId), /Rs 900/);
+    assert.match(await clearanceBlock(w.bId), /PKR 900/);
     await query("UPDATE fines SET status = 'waived' WHERE student_id = :id", { id: w.bId }, QueryTypes.UPDATE);
     assert.equal(await clearanceBlock(w.bId), null);
   });

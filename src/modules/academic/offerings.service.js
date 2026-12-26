@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
@@ -168,7 +169,7 @@ export async function setOfferingStatus(id, action, actor) {
   const moves = { open: ['planned', 'closed'], close: ['open'], cancel: ['planned', 'open', 'closed'] };
   if (!moves[action]?.includes(row.status)) throw blocked(`Cannot ${action} a ${row.status} offering.`);
   if (action === 'open' && !row.sections) throw blocked(`${row.courseCode} has no class section yet. Add one before opening it.`);
-  if (action === 'cancel' && row.enrolled) throw blocked(`${row.enrolled} student(s) are registered in ${row.courseCode}. Drop them first.`);
+  if (action === 'cancel' && row.enrolled) throw blocked(`${plural(row.enrolled, 'student')} registered in ${row.courseCode}. Drop them first.`);
   const status = { open: 'open', close: 'closed', cancel: 'cancelled' }[action];
   const transaction = await sequelize.transaction();
   try {

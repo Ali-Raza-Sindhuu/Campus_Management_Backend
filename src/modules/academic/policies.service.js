@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, json, select, selectOne } from '../../shared/db/query.js';
@@ -40,7 +41,7 @@ export function checkBands(bands) {
 async function assertBandsEditable(id) {
   const used = await selectOne(`SELECT COUNT(*) AS total FROM section_results sr JOIN class_sections cs ON cs.id = sr.class_section_id
     WHERE cs.grading_scheme_id = :id`, { id }, ['total']);
-  if (used.total) throw blocked(`Results have been graded with this scheme (${used.total} section(s)). Create a new scheme for different bands.`);
+  if (used.total) throw blocked(`Results have been graded with this scheme (${plural(used.total, 'section')}). Create a new scheme for different bands.`);
 }
 
 const sameBands = (a, b) => JSON.stringify(a.map((x) => [x.letter, Number(x.minPercent), Number(x.maxPercent), Number(x.gradePoint), Boolean(x.isPassing)]))

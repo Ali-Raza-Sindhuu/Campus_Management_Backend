@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
@@ -135,7 +136,7 @@ export async function updateClassSection(id, { version, ...changes }, actor) {
   if (!keys.length) return before;
   if (changes.code && changes.code !== before.code && await selectOne('SELECT id FROM class_sections WHERE course_offering_id = :offeringId AND code = :code AND id <> :id', { offeringId: before.offeringId, code: changes.code, id })) throw invalid('code', `Section ${changes.code} already exists for this offering.`);
   if (changes.maxSeats !== undefined) {
-    if (changes.maxSeats < before.enrolledCount) throw invalid('maxSeats', `${before.enrolledCount} students are registered; seats cannot go below that.`);
+    if (changes.maxSeats < before.enrolledCount) throw invalid('maxSeats', `${before.enrolledCount} registered; seats cannot go below that.`);
     if (before.smallestRoom && changes.maxSeats > before.smallestRoom && (changes.delivery ?? before.delivery) !== 'online') throw invalid('maxSeats', `Its smallest scheduled room seats ${before.smallestRoom}.`);
   }
   await assertInstructor(changes.instructorEmployeeId, 'instructorEmployeeId');
@@ -165,7 +166,7 @@ export async function updateClassSection(id, { version, ...changes }, actor) {
 export async function cancelClassSection(id, actor) {
   const section = await getClassSection(id);
   if (section.status === 'cancelled') return section;
-  if (section.enrolledCount) throw blocked(`${section.enrolledCount} student(s) are registered in ${section.courseCode} ${section.code}.`);
+  if (section.enrolledCount) throw blocked(`${plural(section.enrolledCount, 'student')} registered in ${section.courseCode} ${section.code}.`);
   await sequelize.query('DELETE FROM timetable_slots WHERE class_section_id = :id', { replacements: { id }, type: QueryTypes.BULKDELETE });
   await sequelize.query("UPDATE class_sections SET status = 'cancelled', version = version + 1 WHERE id = :id", { replacements: { id }, type: QueryTypes.BULKUPDATE });
   await audit({ userId: actor.userId, action: 'cancel', entityType: 'class_section', entityId: id, before: { status: section.status }, after: { status: 'cancelled' }, context: actor.context });

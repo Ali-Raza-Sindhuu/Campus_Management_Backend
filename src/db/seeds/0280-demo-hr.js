@@ -34,7 +34,7 @@ const SCALES = [
   ['BPS-20', 'Basic Pay Scale 20', 123090, 8040, 235650],
   ['BPS-21', 'Basic Pay Scale 21', 136680, 8920, 261560],
 ];
-// TY2027 salaried slabs; fixed amounts follow from the published rates (Rs 1,424,000 at Rs 7,000,000).
+// TY2027 salaried slabs; fixed amounts follow from the published rates (PKR 1,424,000 at PKR 7,000,000).
 const SLABS = [[0, 600000, 0, 0], [600000, 1200000, 0, 0.01], [1200000, 2200000, 6000, 0.11], [2200000, 3200000, 116000, 0.20],
   [3200000, 4100000, 316000, 0.25], [4100000, 5600000, 541000, 0.29], [5600000, 7000000, 976000, 0.32], [7000000, null, 1424000, 0.35]];
 const COMPONENTS = [

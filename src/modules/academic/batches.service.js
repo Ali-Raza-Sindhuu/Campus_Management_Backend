@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
@@ -159,7 +160,7 @@ export async function updateBatchSection(batchId, sectionId, input, actor) {
 
 export async function deleteBatchSection(batchId, sectionId, actor) {
   const section = await getSection(batchId, sectionId);
-  if (section.studentCount) throw inUse(`Section ${section.code} has ${section.studentCount} student(s). Move them first.`);
+  if (section.studentCount) throw inUse(`Section ${section.code} has ${plural(section.studentCount, 'student')}. Move them first.`);
   if (await selectOne('SELECT id FROM class_sections WHERE batch_section_id = :sectionId LIMIT 1', { sectionId })) throw inUse(`Section ${section.code} is used by class sections in Scheduling.`);
   await sequelize.query('DELETE FROM batch_sections WHERE id = :sectionId', { replacements: { sectionId }, type: QueryTypes.BULKDELETE });
   await audit({ userId: actor.userId, action: 'delete', entityType: 'batch_section', entityId: sectionId, before: section, context: actor.context });
@@ -167,7 +168,7 @@ export async function deleteBatchSection(batchId, sectionId, actor) {
 
 export async function deleteBatch(id, actor) {
   const batch = await getBatch(id);
-  if (batch.studentCount) throw inUse(`${batch.code} has ${batch.studentCount} student(s).`);
+  if (batch.studentCount) throw inUse(`${batch.code} has ${plural(batch.studentCount, 'student')}.`);
   if (batch.sections.length) throw inUse('Remove batch sections before deleting this batch.');
   if (await selectOne('SELECT id FROM course_offerings WHERE offered_for_batch_id = :id LIMIT 1', { id })) throw inUse('Cancel or remove this batch’s course offerings before deleting it.');
   await sequelize.query('DELETE FROM batches WHERE id = :id', { replacements: { id }, type: QueryTypes.BULKDELETE });

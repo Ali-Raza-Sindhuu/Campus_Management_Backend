@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { randomUUID } from 'node:crypto';
 import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../../shared/db/query.js';
@@ -46,7 +47,7 @@ async function checkAllocations(data, transaction) {
     if (payer && (payer.type !== voucher.payerType || Number(payer.id) !== Number(voucher.payerId))) throw fail(422, 'VALIDATION_FAILED', 'One payment can only settle vouchers of the same student or applicant.');
     payer = { type: voucher.payerType, id: voucher.payerId };
     const open = round2(voucher.amount - voucher.paid);
-    if (item.amount > open + 0.005) throw fail(422, 'VALIDATION_FAILED', `Rs ${item.amount} is more than the Rs ${open} open on voucher ${voucher.challanNo}.`, [{ path: 'allocations', message: 'Amount exceeds the voucher balance' }]);
+    if (item.amount > open + 0.005) throw fail(422, 'VALIDATION_FAILED', `PKR ${item.amount} is more than the PKR ${open} open on voucher ${voucher.challanNo}.`, [{ path: 'allocations', message: 'Amount exceeds the voucher balance' }]);
     const lateFee = voucher.payerType === 'student' && !data.waiveLateFee ? lateFeeFor(voucher.dueDate, data.paidOn, settings.lateFee) : 0;
     checked.push({ ...item, invoiceId: voucher.invoiceId, voucher, lateFee });
   }
@@ -64,7 +65,7 @@ export async function recordPayment(data, idempotencyKey, actor) {
     const { payer, allocations, lateFee } = await checkAllocations(data, transaction);
     const allocated = round2(allocations.reduce((sum, item) => sum + item.amount, 0));
     const amount = round2(allocated + lateFee);
-    if (data.amount !== undefined && Math.abs(data.amount - amount) > 0.005) throw fail(422, 'VALIDATION_FAILED', `The amount received must be Rs ${amount} (vouchers Rs ${allocated}${lateFee ? ` + late fee Rs ${lateFee}` : ''}).`, [{ path: 'amount', message: `Expected Rs ${amount}` }]);
+    if (data.amount !== undefined && Math.abs(data.amount - amount) > 0.005) throw fail(422, 'VALIDATION_FAILED', `The amount received must be PKR ${amount} (vouchers PKR ${allocated}${lateFee ? ` + late fee PKR ${lateFee}` : ''}).`, [{ path: 'amount', message: `Expected PKR ${amount}` }]);
     const receiptNo = await nextNumber('RCP', data.paidOn, transaction);
     const paymentId = await insertRow('payments', { receiptNo, payerType: payer.type, payerId: payer.id, amount, lateFee, method: data.method, bankReference: data.bankReference ?? null,
       bankAccountId: data.bankAccountId ?? null, paidOn: data.paidOn, status: 'pending_verification', notes: data.notes ?? null, idempotencyKey, createdBy: actor.userId }, transaction);
@@ -272,7 +273,7 @@ export async function matchStatementLine(id, data, actor) {
       const voucher = await one(`SELECT c.id, c.amount, c.paid FROM challans c JOIN invoices i ON i.id = c.invoice_id WHERE c.id = :voucherId AND c.status IN ('unpaid','partially_paid')`, { voucherId: data.voucherId }, transaction);
       if (!voucher) throw fail(409, 'INVALID_STATE', 'That voucher is not open.');
       const open = round2(voucher.amount - voucher.paid);
-      if (line.amount < open - 0.005) throw fail(422, 'VALIDATION_FAILED', `The statement amount Rs ${line.amount} is less than the Rs ${open} open on the voucher.`);
+      if (line.amount < open - 0.005) throw fail(422, 'VALIDATION_FAILED', `The statement amount PKR ${line.amount} is less than the PKR ${open} open on the voucher.`);
       paymentId = await createBankPayment({ voucherId: voucher.id, open, lateFee: round2(line.amount - open), date: line.transactionDate, reference: line.bankReference ?? `STMT-${id}`, method: 'bank_challan' }, actor, transaction);
     }
     await exec("UPDATE bank_statement_lines SET payment_id = :paymentId, match_status = 'matched' WHERE id = :id", { id, paymentId }, transaction);
@@ -299,7 +300,7 @@ export async function placeFinanceHolds(studentIds, actor) {
     const row = defaulters.get(Number(studentId));
     if (!row) throw fail(422, 'VALIDATION_FAILED', 'Holds can only be placed on students with overdue fees.', [{ path: 'studentIds', message: `Student ${studentId} has nothing overdue` }]);
     if (Number(row.hasHold)) continue;
-    const id = await insertRow('student_holds', { studentId, holdType: 'FINANCE', blocks: ['registration', 'exams', 'results', 'transcript'], reason: `Overdue fee Rs ${row.overdue} since ${isoDay(row.oldestDue)} (${row.invoices} invoice(s)).`, placedBy: actor.userId });
+    const id = await insertRow('student_holds', { studentId, holdType: 'FINANCE', blocks: ['registration', 'exams', 'results', 'transcript'], reason: `Overdue fee PKR ${row.overdue} since ${isoDay(row.oldestDue)} (${plural(row.invoices, 'invoice')}).`, placedBy: actor.userId });
     placed.push(id);
     await audit({ userId: actor.userId, action: 'place_hold', entityType: 'student', entityId: studentId, after: { holdId: id, overdue: row.overdue }, context: actor.context });
   }

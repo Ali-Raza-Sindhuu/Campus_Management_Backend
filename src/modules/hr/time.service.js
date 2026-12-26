@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { select, selectOne } from '../../shared/db/query.js';
@@ -138,7 +139,7 @@ export async function requestLeave(employeeId, input, actor) {
     await ensureLeaveBalances(employeeId, year, transaction);
     const [balance] = await sequelize.query('SELECT entitled_days - used_days AS available FROM leave_balances WHERE employee_id = :employeeId AND leave_type_id = :leaveTypeId AND year = :year FOR UPDATE',
       { replacements: { employeeId, leaveTypeId: type.id, year }, transaction, type: QueryTypes.SELECT });
-    if (!balance || Number(balance.available) < dates.length) throw conflict(`Only ${Number(balance?.available ?? 0)} ${type.name.toLowerCase()} day(s) are available; this request needs ${dates.length}.`);
+    if (!balance || Number(balance.available) < dates.length) throw conflict(`Only ${Number(balance?.available ?? 0)} ${plural(type.name.toLowerCase(), 'day')} are available; this request needs ${dates.length}.`);
     const [newId] = await sequelize.query(`INSERT INTO leave_requests (employee_id, leave_type_id, from_date, to_date, days, reason, status)
       VALUES (:employeeId, :leaveTypeId, :fromDate, :toDate, :days, :reason, 'submitted')`,
     { replacements: { employeeId, leaveTypeId: type.id, fromDate: input.fromDate, toDate: input.toDate, days: dates.length, reason: input.reason }, transaction, type: QueryTypes.INSERT });

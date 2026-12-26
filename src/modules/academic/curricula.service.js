@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, json, select, selectOne } from '../../shared/db/query.js';
@@ -99,7 +100,7 @@ function checkPlan(curriculum, courses, groups, prerequisites, maxLoad) {
     if (!options.length) add('error', 'group_empty', `Elective group "${group.name}" has no course options.`);
     else {
       if (credit(options) < group.minCredits) add('error', 'group_credits', `"${group.name}" offers ${credit(options)} credit hours of options but requires ${group.minCredits}.`);
-      if (options.length < group.minCourses) add('error', 'group_courses', `"${group.name}" offers ${options.length} course(s) but requires ${group.minCourses}.`);
+      if (options.length < group.minCourses) add('error', 'group_courses', `"${group.name}" offers ${plural(options.length, 'course')} but requires ${group.minCourses}.`);
     }
     if (group.minCredits === 0 && group.minCourses === 0) add('warning', 'group_zero', `"${group.name}" requires nothing — set a minimum of credits or courses.`);
   });
@@ -121,7 +122,7 @@ function checkPlan(curriculum, courses, groups, prerequisites, maxLoad) {
   }
 
   const inactive = courses.filter((course) => course.courseStatus !== 'active');
-  if (inactive.length) add('error', 'inactive_course', `Inactive course(s) in the plan: ${inactive.map((course) => course.code).join(', ')}.`);
+  if (inactive.length) add('error', 'inactive_course', `Inactive ${inactive.length === 1 ? 'course' : 'courses'} in the plan: ${inactive.map((course) => course.code).join(', ')}.`);
 
   const framework = curriculum.hecLevel === 16 ? UG_FRAMEWORK.map((bucket) => {
     const credits = credit(required.filter((course) => {

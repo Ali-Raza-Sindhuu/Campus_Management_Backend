@@ -7,6 +7,7 @@ const CRUD = ['view', 'create', 'update', 'delete', 'export'];
 
 const modules = {
   dashboard: { overview: ['view'] },
+  manual: { 'software-features': ['view'], 'system-flow': ['view'], 'modules-flows': ['view'] },
   campus: { buildings: CRUD, rooms: CRUD, 'room-bookings': [...CRUD, 'approve'], maintenance: [...CRUD, 'approve'], assets: CRUD },
   academic: {
     faculties: CRUD, departments: CRUD, programs: CRUD, courses: CRUD, curricula: [...CRUD, 'approve'], policies: CRUD,

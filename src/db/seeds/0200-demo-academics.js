@@ -128,7 +128,7 @@ export async function run(sequelize) {
     shortName: 'NBU',
     motto: 'Knowledge · Integrity · Service',
     tagline: 'A single campus where ambitious learners, researchers and industry meet.',
-    about: 'Northbridge University is a chartered, HEC-recognised university founded in 1998. From a single building with 240 students, it has grown into a green 120-acre campus with five faculties, more than thirty programmes and a community of over twelve thousand students.',
+    about: 'Northbridge University is a chartered, HEC-recognised university founded in 1998. From a single building with 240 students, it has grown into a green 120-acre campus with five faculties, fourteen programmes and a community of over twelve thousand students.',
     vision: 'To be a research-led university that shapes ethical leaders and solves the problems that matter to our communities.',
     mission: 'We provide accessible, rigorous education; produce research with real-world impact; and serve society through partnerships with industry, government and civil society.',
     address: '1 University Avenue, Canal Bank Road',

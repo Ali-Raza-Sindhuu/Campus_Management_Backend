@@ -68,7 +68,7 @@ export async function run(sequelize) {
   };
   // On time.
   if (invoiceOf[students['Ayesha Siddiqui']]) await pay(students['Ayesha Siddiqui'], { paidOn: '2026-12-02', method: 'bank_challan', reference: 'HBL-GUL-778120', key: 'ayesha' });
-  // Four days late → late fee Rs 400 added at verification (F11).
+  // Four days late → late fee PKR 400 added at verification (F11).
   if (invoiceOf[students['Muhammad Hamza']]) await pay(students['Muhammad Hamza'], { paidOn: '2026-12-09', method: 'bank_challan', reference: 'MZN-MT-440917', key: 'hamza' });
   // Two instalments (F9); the first is paid through Kuickpay and arrives in the settlement file (F15).
   const hamna = students['Hamna Rauf'];

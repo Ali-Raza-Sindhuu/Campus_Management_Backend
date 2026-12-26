@@ -182,6 +182,19 @@ Separation administration uses `/admin/hr/separations`, `/:id`, `/:id/review`, `
 
 ---
 
+### 5.6 User manual (`/admin/manual/*`)
+
+Read-only written content, no database reads. Every response is `Cache-Control: private, no-store`. The three permissions are separate; holding one does not open the other pages.
+
+| Method and path | Permission | Returns |
+|---|---|---|
+| `GET /admin/manual/software-features` | `manual.software-features.view` | `{ revision, title, modules, features }` |
+| `GET /admin/manual/system-flow` | `manual.system-flow.view` | `{ revision, title, system }` (the module map) |
+| `GET /admin/manual/modules-flows` | `manual.modules-flows.view` | `{ revision, title, modules, features, flows }` — `flows` keyed by feature id |
+| `GET /admin/manual/modules-flows/forms/:id` | `manual.modules-flows.view` | one example form; `404` for an unknown id |
+
+`feature = { id, group, name, path, permission, description, steps, note }`, `flow = { title, needs: [{ title, form, note }], stages: [exactly 3 × { title, form, note, links }], arrows: [2], returnLabel }`, `form = { id, title, where, path, permission, purpose, instructions, rule, sections: [{ title, fields: [{ label, value, kind, help }] }], actions, data: { columns, rows } }`. A new or changed admin page needs its manual entry in the same change (`tests/manual.test.js`).
+
 ## 6. Access control (RBAC) — the only permission system
 
 ### 6.1 Model

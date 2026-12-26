@@ -1,3 +1,4 @@
+import { TEACHING } from '../campus/index.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { can } from '../identity/index.js';
 
@@ -22,7 +23,7 @@ export async function getDashboard(access) {
       (SELECT COUNT(*) FROM buildings WHERE status = 'active') AS active_buildings,
       (SELECT COUNT(*) FROM buildings WHERE status = 'planned') AS planned_buildings,
       (SELECT COUNT(*) FROM rooms WHERE status = 'active') AS rooms,
-      (SELECT COALESCE(SUM(capacity), 0) FROM rooms WHERE status = 'active' AND room_type IN ('lecture_hall', 'classroom', 'seminar_room', 'lab', 'computer_lab', 'auditorium')) AS teaching_seats,
+      (SELECT COALESCE(SUM(capacity), 0) FROM rooms WHERE deleted_at IS NULL AND room_type IN ${TEACHING}) AS teaching_seats,
       (SELECT COUNT(*) FROM rooms WHERE status <> 'active') AS rooms_unavailable`, {}, ['activeBuildings', 'plannedBuildings', 'rooms', 'teachingSeats', 'roomsUnavailable']);
     widgets.roomsByType = await select(`SELECT room_type, COUNT(*) AS total, COALESCE(SUM(capacity), 0) AS seats FROM rooms
       WHERE status = 'active' GROUP BY room_type ORDER BY total DESC`, {}, ['total', 'seats']);
@@ -82,7 +83,7 @@ export async function getDashboard(access) {
   }
 
   if (can(access, 'access.audit-logs.view')) {
-    widgets.activity = await select(`SELECT a.id, a.action, a.entity_type, a.created_at, a.ip, u.full_name AS actor FROM audit_logs a
+    widgets.activity = await select(`SELECT a.id, a.action, a.entity_type, a.created_at, u.full_name AS actor FROM audit_logs a
       LEFT JOIN users u ON u.id = a.actor_user_id ORDER BY a.id DESC LIMIT 6`);
   }
 

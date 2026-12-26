@@ -145,7 +145,7 @@ export async function reader(type, id, t) {
   const unpaid = fines.reduce((sum, fine) => sum + fine.amount, 0); const blocks = [];
   if (person.status !== 'active') blocks.push(`${type === 'student' ? 'The student' : 'The employee'} is not active.`);
   if (list.some((loan) => loan.daysLate)) blocks.push('A book is overdue. Take it back first.');
-  if (unpaid > limits.blockFinesOver) blocks.push(`Library fines of Rs ${unpaid.toLocaleString('en-PK')} are not paid.`);
+  if (unpaid > limits.blockFinesOver) blocks.push(`Library fines of PKR ${unpaid.toLocaleString('en-PK')} are not paid.`);
   if (list.length >= limits[type].loans) blocks.push(`The limit of ${limits[type].loans} books is reached.`);
   return { ...person, type, limit: limits[type], loans: list, reservations, fines, unpaid, blocks };
 }
@@ -326,5 +326,5 @@ export async function clearanceBlock(studentId, t) {
   const open = await one('SELECT COUNT(*) AS n FROM library_loans WHERE student_id = :studentId AND returned_on IS NULL', { studentId }, t, ['n']);
   if (open.n) return `The student still has ${open.n} library ${open.n === 1 ? 'book' : 'books'}.`;
   const fines = await one(`SELECT COALESCE(SUM(f.amount), 0) AS amount FROM fines f WHERE f.student_id = :studentId AND ${UNPAID}`, { studentId }, t, ['amount']);
-  return fines.amount > 0 ? `Library fines of Rs ${fines.amount.toLocaleString('en-PK')} are not paid.` : null;
+  return fines.amount > 0 ? `Library fines of PKR ${fines.amount.toLocaleString('en-PK')} are not paid.` : null;
 }

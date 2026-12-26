@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { config } from '../../config/env.js';
 import { sequelize } from '../../db/connection.js';
@@ -32,7 +33,7 @@ function controls() {
     { key: 'portal-isolation', area: 'Access control', title: 'Portal isolation', detail: 'Admin, teacher and student portals are separate sessions; the public site never links to them.', status: 'on' },
     { key: 'audit', area: 'Monitoring', title: 'Audit trail', detail: 'Append-only log of sign-ins, changes and approvals with before/after values, IP and request id.', status: 'on' },
     { key: 'headers', area: 'Network', title: 'Security headers', detail: 'Helmet: CSP, HSTS, X-Frame-Options, no-sniff, referrer policy; X-Powered-By removed.', status: 'on' },
-    { key: 'cors-origin', area: 'Network', title: 'CORS & origin check', detail: `Only ${config.frontendOrigins.length} allowed origin(s) may call the API with credentials; state-changing requests from other origins are refused.`, status: 'on' },
+    { key: 'cors-origin', area: 'Network', title: 'CORS & origin check', detail: `Only ${plural(config.frontendOrigins.length, 'allowed origin')} may call the API with credentials; state-changing requests from other origins are refused.`, status: 'on' },
     { key: 'public-forms', area: 'Network', title: 'Public form protection', detail: 'Rate limits (10 / 15 min) and honeypot spam traps on admission, inquiry, contact and job forms.', status: 'on' },
     { key: 'uploads', area: 'Data', title: 'Upload safety', detail: `Type allow-list and ${Math.round(config.storage.maxFileSize / 1024 / 1024)} MB size limit; private files are served only through permission checks.`, status: 'on' },
     { key: 'sql', area: 'Data', title: 'Injection-safe queries', detail: 'All SQL uses bound parameters; every request body is validated with zod schemas.', status: 'on' },

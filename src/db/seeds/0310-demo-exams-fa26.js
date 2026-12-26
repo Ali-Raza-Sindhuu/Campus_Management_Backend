@@ -77,7 +77,7 @@ export async function run(sequelize) {
     AND EXISTS (SELECT 1 FROM student_enrollments e WHERE e.student_id = s.id AND e.term_id = :termId AND e.status = 'registered') ORDER BY s.registration_no DESC LIMIT 1`, { termId: term.id });
   if (defaulter) {
     await exec(`INSERT INTO student_holds (student_id, hold_type, blocks, reason, placed_at)
-      SELECT :id, 'FINANCE', JSON_ARRAY('registration', 'exams', 'results', 'transcript'), 'Second instalment of FA26 fee overdue (Rs 62,500)', NOW(3)
+      SELECT :id, 'FINANCE', JSON_ARRAY('registration', 'exams', 'results', 'transcript'), 'Second instalment of FA26 fee overdue (PKR 62,500)', NOW(3)
       FROM DUAL WHERE NOT EXISTS (SELECT 1 FROM student_holds WHERE student_id = :id AND hold_type = 'FINANCE' AND released_at IS NULL)`, { id: defaulter.id });
   }
 

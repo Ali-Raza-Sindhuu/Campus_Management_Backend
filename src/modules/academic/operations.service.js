@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
@@ -92,7 +93,7 @@ export async function transitionAcademicYear(id, action, actor) {
     if (current) throw blocked(`${current.code} is still the current year. Close it first.`);
   } else if (action === 'close') {
     if (year.status !== 'current') throw blocked(`${year.code} is ${year.status}; only the current year can be closed.`);
-    if (year.openTermCount) throw blocked(`${year.code} still has ${year.openTermCount} term(s) that are not closed.`);
+    if (year.openTermCount) throw blocked(`${year.code} still has ${plural(year.openTermCount, 'term')} that are not closed.`);
   } else throw notFound();
   const status = action === 'close' ? 'closed' : 'current';
   await sequelize.query('UPDATE academic_years SET status = :status WHERE id = :id', { replacements: { id, status }, type: QueryTypes.BULKUPDATE });
@@ -103,7 +104,7 @@ export async function transitionAcademicYear(id, action, actor) {
 export async function deleteAcademicYear(id, actor) {
   const year = await getYear(id);
   if (year.status !== 'planned') throw blocked('Only a planned year can be deleted.');
-  if (year.termCount) throw new AppError(409, 'IN_USE', `${year.code} has ${year.termCount} term(s). Delete them first.`);
+  if (year.termCount) throw new AppError(409, 'IN_USE', `${year.code} has ${plural(year.termCount, 'term')}. Delete them first.`);
   await sequelize.query('DELETE FROM academic_years WHERE id = :id', { replacements: { id }, type: QueryTypes.BULKDELETE });
   await audit({ userId: actor.userId, action: 'delete', entityType: 'academic_year', entityId: id, before: year, context: actor.context });
 }
@@ -216,7 +217,7 @@ async function termReadiness(term) {
       AND starts_on <= :finalEnd AND COALESCE(ends_on, starts_on) >= :finalStart`, { finalStart: term.finalStart, finalEnd: term.finalEnd }) : [],
     selectOne("SELECT code FROM terms WHERE status IN ('in_progress', 'exams') AND id <> :id LIMIT 1", { id: term.id }),
   ]);
-  add('offerings', 'warning', offerings.total > 0, offerings.total ? `${offerings.total} course offering(s) planned` : 'No course offerings yet (Scheduling)');
+  add('offerings', 'warning', offerings.total > 0, offerings.total ? `${plural(offerings.total, 'course offering')} planned` : 'No course offerings yet (Scheduling)');
   add('staffed', 'warning', staffed.total > 0 && !staffed.unstaffed, staffed.total ? `${staffed.total - (staffed.unstaffed ?? 0)} of ${staffed.total} class sections have an instructor` : 'No class sections yet');
   add('holidays', 'warning', holidays.length === 0, holidays.length ? `Holiday during finals: ${holidays.map((row) => `${row.title} (${fmt(row.startsOn)})`).join(', ')}` : 'No holidays fall in the final examinations');
   // Only starting classes needs the other term finished; registration may open while it is still examining.

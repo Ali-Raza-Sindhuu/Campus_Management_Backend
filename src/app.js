@@ -27,6 +27,7 @@ import * as transport from './modules/transport/index.js';
 import * as comms from './modules/comms/index.js';
 import * as identity from './modules/identity/index.js';
 import * as reports from './modules/reports/index.js';
+import * as manual from './modules/manual/index.js';
 
 export const app = express();
 
@@ -80,6 +81,7 @@ app.use('/api/v1/auth', identity.authRouter);
 const adminApi = express.Router();
 adminApi.use(identity.requireSession(), identity.requirePortal('admin'));
 adminApi.use(reports.adminRouter);
+adminApi.use(manual.adminRouter);
 adminApi.use(academic.adminRouter);
 adminApi.use(admissions.adminRouter);
 adminApi.use(students.adminRouter);

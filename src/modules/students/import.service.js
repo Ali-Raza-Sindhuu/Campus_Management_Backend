@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { sequelize } from '../../db/connection.js';
 import { audit } from '../identity/index.js';
 import { hashField } from '../../shared/lib/secureField.js';
@@ -93,7 +94,7 @@ export async function validateImport(inputRows) {
 
 export async function runImport(inputRows, actor) {
   const check = await validateImport(inputRows);
-  if (!check.valid) throw fail(422, 'IMPORT_INVALID', `${check.errors.length} problem(s) found; nothing was imported.`, check.errors.map((error) => ({ path: `row ${error.row}.${error.column}`, message: error.message })));
+  if (!check.valid) throw fail(422, 'IMPORT_INVALID', `${plural(check.errors.length, 'problem')} found; nothing was imported.`, check.errors.map((error) => ({ path: `row ${error.row}.${error.column}`, message: error.message })));
   const transaction = await sequelize.transaction();
   const created = [];
   try {

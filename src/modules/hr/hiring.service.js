@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { json, select, selectOne } from '../../shared/db/query.js';
@@ -126,7 +127,7 @@ export async function hireCandidate(id, input, actor) {
     FROM candidate_applications a JOIN candidates c ON c.id = a.candidate_id JOIN vacancies v ON v.id = a.vacancy_id WHERE a.id = :id`, { id });
   if (!application) throw notFound('Application not found');
   if (application.stage !== 'offered') throw conflict('Only a candidate who has been offered the post can be hired.');
-  if (Number(application.hired) >= Number(application.positions)) throw conflict(`All ${application.positions} post(s) of this vacancy are already filled.`);
+  if (Number(application.hired) >= Number(application.positions)) throw conflict(`All ${plural(application.positions, 'post')} of this vacancy are already filled.`);
   const employmentType = ['permanent', 'contract', 'visiting', 'tenure_track', 'daily_wage'].includes(application.vacancyType) ? application.vacancyType : 'contract';
   const employeeId = await sequelize.transaction(async (transaction) => {
     const [, affected] = await sequelize.query("UPDATE candidate_applications SET stage = 'hired', version = version + 1 WHERE id = :id AND stage = 'offered' AND version = :version",

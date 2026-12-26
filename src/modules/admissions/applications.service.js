@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, json, select, selectOne } from '../../shared/db/query.js';
@@ -203,7 +204,7 @@ export async function createApplication(input, { channel, actor = null, password
       await sequelize.query("UPDATE admission_applications SET fee_status='paid' WHERE id=:id", { replacements: { id: applicationId }, transaction });
     }
     const note = channel === 'walk_in'
-      ? `Application entered at the admissions office${input.feeStatus === 'paid' ? '; processing fee received at the counter' : ''}${seen.size ? `; ${seen.size} original document(s) seen` : ''}.${input.note ? ` ${input.note}` : ''}`
+      ? `Application entered at the admissions office${input.feeStatus === 'paid' ? '; processing fee received at the counter' : ''}${seen.size ? `; ${plural(seen.size, 'original document')} seen` : ''}.${input.note ? ` ${input.note}` : ''}`
       : 'Application submitted online.';
     await insertRow('admission_application_events', {
       applicationId, fromStatus: null, toStatus: 'submitted', actorUserId: actor?.userId ?? null, actorApplicantId: channel === 'online' ? accountId : null, isPublic: 1, note,

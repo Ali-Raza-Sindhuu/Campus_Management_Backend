@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
@@ -57,7 +58,7 @@ export async function setPeriodStatus(id, status, actor) {
   if (!period) throw notFound('Fiscal period');
   if (status === 'closed') {
     const drafts = await one("SELECT COUNT(*) AS n FROM journal_entries WHERE fiscal_period_id = :id AND status = 'draft'", { id }, undefined, ['n']);
-    if (drafts.n) throw fail(409, 'INVALID_STATE', `Post or delete the ${drafts.n} draft journal(s) in ${period.code} before closing it.`);
+    if (drafts.n) throw fail(409, 'INVALID_STATE', `Post or delete the ${plural(drafts.n, 'draft journal')} in ${period.code} before closing it.`);
   }
   await exec('UPDATE fiscal_periods SET status = :status WHERE id = :id', { id, status });
   await audit({ userId: actor.userId, action: status === 'closed' ? 'close' : 'reopen', entityType: 'fiscal_period', entityId: id, context: actor.context });
@@ -86,7 +87,7 @@ export async function getJournal(id) {
 export async function createJournal(data, actor) {
   const debit = round2(data.lines.reduce((sum, line) => sum + line.debit, 0));
   const credit = round2(data.lines.reduce((sum, line) => sum + line.credit, 0));
-  if (Math.abs(debit - credit) > 0.005) throw fail(422, 'VALIDATION_FAILED', `Debits (Rs ${debit}) and credits (Rs ${credit}) must be equal.`, [{ path: 'lines', message: `Difference Rs ${round2(debit - credit)}` }]);
+  if (Math.abs(debit - credit) > 0.005) throw fail(422, 'VALIDATION_FAILED', `Debits (PKR ${debit}) and credits (PKR ${credit}) must be equal.`, [{ path: 'lines', message: `Difference PKR ${round2(debit - credit)}` }]);
   if (data.lines.some((line) => line.debit > 0 && line.credit > 0)) throw fail(422, 'VALIDATION_FAILED', 'A line cannot carry both a debit and a credit.');
   const ids = [...new Set(data.lines.map((line) => line.accountId))];
   const accounts = await rows("SELECT id FROM chart_of_accounts WHERE id IN (:ids) AND is_postable = 1 AND status = 'active'", { ids }, undefined, []);

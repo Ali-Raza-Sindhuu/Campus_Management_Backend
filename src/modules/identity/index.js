@@ -93,6 +93,7 @@ securityRouter.delete('/security/sessions/:id', needs('access.sessions.delete'),
   ok(response, null, 'Session ended');
 }));
 securityRouter.post('/security/users/:id/unlock', needs('access.users.manage'), handle(async (request, response) => {
+  await access.assertMayManage(await actorOf(request), idParam(request));
   await security.unlockAccount(idParam(request), request.auth, context(request));
   ok(response, null, 'Account unlocked');
 }));

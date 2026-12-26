@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { randomInt } from 'node:crypto';
 import { QueryTypes } from 'sequelize';
 import { config } from '../../config/env.js';
@@ -35,7 +36,7 @@ async function assertMayGrant(actor, roleIds, transaction) {
   if (await one('SELECT id FROM roles WHERE id IN (:roleIds) AND code = :code', { roleIds, code: SUPER_ADMIN }, transaction)) throw fail(403, 'ROLE_ABOVE_YOU', 'Only a Super Admin can give the Super Admin role.');
   const held = new Set(actor.access.permissions);
   const beyond = (await permissionCodes(roleIds, transaction)).filter((code) => !held.has(code));
-  if (beyond.length) throw fail(403, 'ROLE_ABOVE_YOU', `This role has ${beyond.length} permission(s) you do not have yourself, for example ${beyond[0]}. Ask a Super Admin.`);
+  if (beyond.length) throw fail(403, 'ROLE_ABOVE_YOU', `This role has ${plural(beyond.length, 'permission')} you do not have yourself, for example ${beyond[0]}. Ask a Super Admin.`);
 }
 
 /** SE2 — an account with more access than the actor cannot be edited, reset or disabled by them. */
@@ -225,6 +226,9 @@ export async function setUserStatus(id, { status, reason }, actor, context) {
   return userDetail(id);
 }
 
+/** SE2 guard for account actions that live outside this file (unlock). */
+export const assertMayManage = (actor, id) => sequelize.transaction((t) => mustManage(actor, id, t));
+
 /** SE4 — a reset gives a new one-time password, forces a change at sign-in and ends every session. */
 export async function resetPassword(id, actor, context) {
   if (isSelf(actor, id)) throw fail(409, 'OWN_ACCOUNT', 'Change your own password from your profile.');
@@ -351,7 +355,7 @@ export async function deleteRole(id, actor, context) {
   const role = await sequelize.transaction(async (t) => {
     const found = await mustCustom(id, t);
     const [{ n }] = await rows('SELECT COUNT(DISTINCT user_id) AS n FROM user_roles WHERE role_id = :id', { id }, t, ['n']);
-    if (n) throw fail(409, 'IN_USE', `${n} user(s) have this role. Give them another role first.`);
+    if (n) throw fail(409, 'IN_USE', `${plural(n, 'user')} have this role. Give them another role first.`);
     await exec('DELETE FROM role_permissions WHERE role_id = :id', { id }, t);
     await exec('DELETE FROM roles WHERE id = :id', { id }, t);
     return found;

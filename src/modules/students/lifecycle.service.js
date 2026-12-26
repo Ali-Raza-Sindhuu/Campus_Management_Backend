@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { sequelize } from '../../db/connection.js';
 import { audit } from '../identity/index.js';
 import { closeTermEnrollments } from '../registration/index.js';
@@ -127,7 +128,7 @@ async function applyRequest(request, student, note, actor, transaction) {
     const { frozen } = await termCounts(student.id, transaction);
     const already = await one('SELECT status FROM student_terms WHERE student_id = :studentId AND term_id = :termId', { studentId: student.id, termId: request.termId }, transaction);
     if (already?.status === 'frozen') throw fail(409, 'INVALID_STATE', 'That term is already frozen.');
-    if (frozen >= Number(rules.maxFrozenTerms)) throw fail(409, 'FREEZE_LIMIT', `The student has already frozen ${frozen} term(s); the limit is ${rules.maxFrozenTerms}.`);
+    if (frozen >= Number(rules.maxFrozenTerms)) throw fail(409, 'FREEZE_LIMIT', `The student has already frozen ${plural(frozen, 'term')}; the limit is ${rules.maxFrozenTerms}.`);
     await closeTermEnrollments(student.id, request.termId, 'dropped', transaction);
     await exec(`INSERT INTO student_terms (student_id, term_id, semester_no, status, activated_by, note) VALUES (:studentId, :termId, NULL, 'frozen', :userId, :note)
       ON DUPLICATE KEY UPDATE status = 'frozen', semester_no = NULL, activated_by = :userId, note = :note`, { studentId: student.id, termId: request.termId, userId: actor.userId, note: `Frozen: ${reason}`.slice(0, 500) }, transaction);
@@ -173,7 +174,7 @@ export async function reviewTransfer(id, { decision, toBatchId, creditsTransferr
       const batch = await one('SELECT id, program_id FROM batches WHERE id = :toBatchId', { toBatchId }, transaction);
       if (!batch || Number(batch.programId) !== Number(transfer.toProgramId)) throw fail(422, 'VALIDATION_FAILED', 'Choose a batch of the target programme.', [{ path: 'toBatchId', message: 'Choose a batch of the target programme' }]);
       await exec('UPDATE students SET program_id = :programId, batch_id = :batchId, batch_section_id = NULL, version = version + 1 WHERE id = :studentId', { programId: transfer.toProgramId, batchId: batch.id, studentId: student.id }, transaction);
-      await insertRow('student_status_history', { studentId: student.id, fromStatus: student.status, toStatus: student.status, reason: `Programme transfer approved (${creditsTransferred} credits carried) — ${note ?? transfer.reason}`.slice(0, 1000), effectiveOn: today(), approvedBy: actor.userId }, transaction);
+      await insertRow('student_status_history', { studentId: student.id, fromStatus: student.status, toStatus: student.status, reason: `Programme transfer approved (${creditsTransferred ?? 0} credits carried) — ${note ?? transfer.reason}`.slice(0, 1000), effectiveOn: today(), approvedBy: actor.userId }, transaction);
     }
     await exec(`UPDATE student_program_transfers SET status = :status, to_batch_id = :toBatchId, credits_transferred = :credits, review_note = :note, reviewed_by = :userId, reviewed_at = NOW(3), version = version + 1 WHERE id = :id`,
       { status: decision === 'approve' ? 'approved' : 'rejected', toBatchId: decision === 'approve' ? toBatchId : null, credits: decision === 'approve' ? creditsTransferred ?? 0 : 0, note: note ?? null, userId: actor.userId, id }, transaction);

@@ -23,3 +23,4 @@ adminRouter.get('/lookups/rooms', handle(async (request, response) => {
   ok(response, await roomLookup({ search }));
 }));
 adminRouter.use(facilitiesRouter);
+export { TEACHING } from './admin.service.js';

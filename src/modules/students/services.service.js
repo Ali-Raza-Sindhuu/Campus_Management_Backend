@@ -45,7 +45,7 @@ export async function releaseHold(id, { note } = {}, actor) {
   if (!hold) throw notFound('Active hold');
   if (hold.holdType === 'FINANCE') {
     const account = await studentFinanceAccount(hold.studentId).catch(() => null);
-    if (account && Number(account.overdue) > 0) throw fail(409, 'BALANCE_DUE', `This finance hold stays until the overdue balance of Rs ${Number(account.overdue).toLocaleString('en-PK')} is paid.`);
+    if (account && Number(account.overdue) > 0) throw fail(409, 'BALANCE_DUE', `This finance hold stays until the overdue balance of PKR ${Number(account.overdue).toLocaleString('en-PK')} is paid.`);
   }
   await exec('UPDATE student_holds SET released_by = :userId, released_at = NOW(3) WHERE id = :id', { id, userId: actor.userId });
   await audit({ userId: actor.userId, action: 'release_hold', entityType: 'student_hold', entityId: id, before: { holdType: hold.holdType }, after: { note }, context: actor.context });
@@ -220,7 +220,7 @@ export async function updateClearanceItem(id, { status, remarks }, actor) {
     if (item.requestStatus === 'completed') throw fail(409, 'INVALID_STATE', 'This clearance is already complete.');
     if (item.office === 'finance' && status === 'cleared') {
       const account = await studentFinanceAccount(item.studentId).catch(() => null);
-      if (account && Number(account.outstanding) > 0) throw fail(409, 'BALANCE_DUE', `Finance cannot clear this student while Rs ${Number(account.outstanding).toLocaleString('en-PK')} is outstanding.`);
+      if (account && Number(account.outstanding) > 0) throw fail(409, 'BALANCE_DUE', `Finance cannot clear this student while PKR ${Number(account.outstanding).toLocaleString('en-PK')} is outstanding.`);
     }
     const blockOf = { library: libraryBlock, hostel: hostelBlock, transport: transportBlock }[item.office];
     const block = blockOf && status === 'cleared' ? await blockOf(item.studentId, transaction) : null;

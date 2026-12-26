@@ -1,3 +1,4 @@
+import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
@@ -72,7 +73,7 @@ export async function updateDegreeLevel(id, input, actor) {
 
 export async function deleteDegreeLevel(id, actor) {
   const level = await getDegreeLevel(id);
-  if (level.programCount) throw inUse(`Cannot delete ${level.code}: ${level.programCount} programme(s) use this level.`);
+  if (level.programCount) throw inUse(`Cannot delete ${level.code}: ${plural(level.programCount, 'programme')} use this level.`);
   await sequelize.query('DELETE FROM degree_levels WHERE id = :id', { replacements: { id }, type: QueryTypes.BULKDELETE });
   await audit({ userId: actor.userId, action: 'delete', entityType: 'degree_level', entityId: id, before: { code: level.code, name: level.name }, context: actor.context });
 }
