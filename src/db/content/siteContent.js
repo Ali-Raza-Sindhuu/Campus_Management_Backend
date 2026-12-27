@@ -183,7 +183,7 @@ const ASSIGNMENTS = [
     MSCS: 'computing-hall', MBA: 'team-meeting', PHDCS: 'robot-head', BSDS: 'server-aisle',
   }],
   ['buildings', 'code', 'photo_url', {
-    CSB: 'computer-lab-rows', ENG: 'engineering-hall', BUS: 'seminar-room-modern', SCI: 'research-lab', HUM: 'classroom',
+    CSB: 'computer-lab-class', ENG: 'engineering-hall', BUS: 'seminar-room-modern', SCI: 'research-lab', HUM: 'classroom',
     LIB: 'reading-room', ADM: 'open-office', AUD: 'auditorium', SPC: 'cricket-match', BH1: 'residence-halls', GH1: 'residence-block',
     MED: 'clinic-waiting', CAF: 'dining-hall', MSQ: 'prayer-hall', ICT: 'technology-park',
   }],
@@ -324,6 +324,10 @@ export async function applySiteContent(sequelize) {
       });
     }
   }
+
+  // The first photo of the Computing Block was withdrawn on 2026-12-27 (decades-old computers, wrong credit): swap only that one.
+  const [, withdrawn] = await run('UPDATE buildings SET photo_url = ? WHERE photo_url = ?', [img('computer-lab-class'), img('computer-lab-rows')]);
+  counts.updated += withdrawn?.affectedRows ?? 0;
 
   // The credits page is generated from the photos above, so it is refreshed on every run.
   const credits = JSON.parse(await readFile(path.join(ASSETS, 'credits.json'), 'utf8'));
