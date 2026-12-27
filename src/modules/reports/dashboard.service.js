@@ -72,7 +72,7 @@ export async function getDashboard(access) {
   }
 
   if (can(access, 'content.posts.view')) {
-    widgets.upcomingEvents = await select(`SELECT slug, title, event_starts_at, venue_text FROM posts
+    widgets.upcomingEvents = await select(`SELECT slug, title, cover_image_url, event_starts_at, venue_text FROM posts
       WHERE post_type = 'event' AND status = 'published' AND event_starts_at >= NOW() ORDER BY event_starts_at LIMIT 4`);
   }
 
