@@ -21,22 +21,22 @@ const count = async (sql, replacements = {}) => Number((await selectOne(sql, rep
 function controls() {
   const secureCookie = Boolean(config.session.secureCookie);
   return [
-    { key: 'password-hashing', area: 'Authentication', title: 'Password hashing', detail: 'scrypt (memory-hard, salted per user) with constant-time comparison.', status: 'on' },
+    { key: 'password-hashing', area: 'Authentication', title: 'Password storage', detail: 'Passwords are stored scrambled and cannot be read back.', status: 'on' },
     { key: 'password-policy', area: 'Authentication', title: 'Password policy', detail: `Passwords need ${PASSWORD_RULES.map(([, text]) => text).join(', ')}.`, status: 'on' },
-    { key: 'lockout', area: 'Authentication', title: 'Account lockout', detail: '5 failed sign-ins lock the account for 15 minutes; every attempt is recorded.', status: 'on' },
-    { key: 'login-rate-limit', area: 'Authentication', title: 'Sign-in rate limit', detail: 'At most 20 sign-in attempts per IP every 15 minutes.', status: 'on' },
-    { key: 'first-login', area: 'Authentication', title: 'Forced password change', detail: 'New and reset accounts must set their own password before using any portal.', status: 'on' },
-    { key: 'mfa', area: 'Authentication', title: 'Two-factor authentication', detail: 'Planned for phase 5 — the users table already stores the MFA flag.', status: 'planned' },
-    { key: 'session-cookie', area: 'Sessions', title: 'Session cookie', detail: `HttpOnly, SameSite=Lax${secureCookie ? ', Secure' : ''}; only a SHA-256 hash of the token is stored.`, status: secureCookie ? 'on' : 'warning', hint: secureCookie ? null : 'Secure flag is off (development). It turns on automatically in production.' },
-    { key: 'session-timeouts', area: 'Sessions', title: 'Session timeouts', detail: `Idle timeout ${config.session.idleMinutes.admin} min (admin) / ${config.session.idleMinutes.student} min (portals); absolute limit ${config.session.absoluteHours} h.`, status: 'on' },
-    { key: 'rbac', area: 'Access control', title: 'Role-based access', detail: 'Every admin route checks a permission code; nobody can give access they do not hold themselves.', status: 'on' },
-    { key: 'portal-isolation', area: 'Access control', title: 'Portal isolation', detail: 'Admin, teacher and student portals are separate sessions; the public site never links to them.', status: 'on' },
-    { key: 'audit', area: 'Monitoring', title: 'Audit trail', detail: 'Append-only log of sign-ins, changes and approvals with before/after values, IP and request id.', status: 'on' },
-    { key: 'headers', area: 'Network', title: 'Security headers', detail: 'Helmet: CSP, HSTS, X-Frame-Options, no-sniff, referrer policy; X-Powered-By removed.', status: 'on' },
-    { key: 'cors-origin', area: 'Network', title: 'CORS & origin check', detail: `Only ${plural(config.frontendOrigins.length, 'allowed origin')} may call the API with credentials; state-changing requests from other origins are refused.`, status: 'on' },
-    { key: 'public-forms', area: 'Network', title: 'Public form protection', detail: 'Rate limits (10 / 15 min) and honeypot spam traps on admission, inquiry, contact and job forms.', status: 'on' },
-    { key: 'uploads', area: 'Data', title: 'Upload safety', detail: `Type allow-list and ${Math.round(config.storage.maxFileSize / 1024 / 1024)} MB size limit; private files are served only through permission checks.`, status: 'on' },
-    { key: 'sql', area: 'Data', title: 'Injection-safe queries', detail: 'All SQL uses bound parameters; every request body is validated with zod schemas.', status: 'on' },
+    { key: 'lockout', area: 'Authentication', title: 'Account lockout', detail: 'Five wrong passwords lock the account for 15 minutes.', status: 'on' },
+    { key: 'login-rate-limit', area: 'Authentication', title: 'Sign-in limit', detail: 'At most 20 tries from one address in 15 minutes.', status: 'on' },
+    { key: 'first-login', area: 'Authentication', title: 'First sign-in', detail: 'New and reset accounts must choose their own password.', status: 'on' },
+    { key: 'mfa', area: 'Authentication', title: 'Two-step sign-in', detail: 'Not built yet.', status: 'planned' },
+    { key: 'session-cookie', area: 'Sessions', title: 'Sign-in cookie', detail: 'Pages cannot read it and other sites cannot use it.', status: secureCookie ? 'on' : 'warning', hint: secureCookie ? null : 'Works without HTTPS on this computer. On the live server HTTPS is required.' },
+    { key: 'session-timeouts', area: 'Sessions', title: 'Automatic sign-out', detail: `Signs out after ${config.session.idleMinutes.admin} idle minutes for admins, ${config.session.idleMinutes.student} for others, and always after ${config.session.absoluteHours} hours.`, status: 'on' },
+    { key: 'rbac', area: 'Access control', title: 'Permissions', detail: 'Every page and action checks a permission. Nobody can give what they do not have.', status: 'on' },
+    { key: 'portal-isolation', area: 'Access control', title: 'Separate portals', detail: 'Admin, teacher and student sign-ins are separate.', status: 'on' },
+    { key: 'audit', area: 'Monitoring', title: 'Audit log', detail: 'Sign-ins, changes and approvals are kept and cannot be edited.', status: 'on' },
+    { key: 'headers', area: 'Network', title: 'Browser protection', detail: 'The browser is told to block outside scripts and frames.', status: 'on' },
+    { key: 'cors-origin', area: 'Network', title: 'Known websites only', detail: `Only ${plural(config.frontendOrigins.length, 'known address', 'known addresses')} may send changes to the server.`, status: 'on' },
+    { key: 'public-forms', area: 'Network', title: 'Website forms', detail: 'Limited to 10 in 15 minutes, with a spam trap.', status: 'on' },
+    { key: 'uploads', area: 'Data', title: 'Uploaded files', detail: `Known file types up to ${Math.round(config.storage.maxFileSize / 1024 / 1024)} MB. Private files need a permission.`, status: 'on' },
+    { key: 'sql', area: 'Data', title: 'Input checks', detail: 'Every value sent to the server is checked before it is used.', status: 'on' },
   ];
 }
 

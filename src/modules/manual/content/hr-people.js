@@ -129,8 +129,8 @@ export default [
     steps: [
       'Choose Active, Ending ≤ 60 days or All.',
       'Press New contract, choose Employee, Contract type, Starts on and Ends on, then Save contract.',
-      'Press Renew on a contract with an end date to start a new one the next day.',
-      'Press Terminate, or Mark expired once the end date has passed.',
+      'From the row menu choose "Renew" on a contract with an end date to start a new one the next day.',
+      'Choose "End early", or "Mark as ended" once the end date has passed, and confirm.',
     ],
     note: 'Fixed-term and visiting contracts need an end date; visiting runs at most six months. An employee cannot have overlapping active contracts.',
     form: {
@@ -147,10 +147,10 @@ export default [
       stages: [
         stage('Record contract', 'contracts', 'Type and period of appointment'),
         stage('Watch expiry', 'hr-dashboard', 'Warnings 60 days before the end'),
-        stage('Renew or end', 'contracts', 'Renew, terminate or mark expired', [link('Separations', 'separations')]),
+        stage('Renew or end', 'contracts', 'Renew it, or end it', [link('Separations', 'separations')]),
       ],
       arrows: ['monitor', 'decide'],
-      returnLabel: 'Terminate a wrong contract, then record the correct one.',
+      returnLabel: 'End a wrong contract, then record the correct one.',
     },
   }),
 ];

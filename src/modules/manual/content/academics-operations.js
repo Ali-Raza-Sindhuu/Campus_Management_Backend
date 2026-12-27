@@ -167,7 +167,7 @@ export default [
       'Choose the Term.',
       'Click Add class section and choose the Course offering.',
       'Enter Section code, Maximum seats and Delivery, then click Create section.',
-      'Click Assign, choose the Faculty instructor and click Save assignment.',
+      'From the row menu choose "Choose a teacher", pick the Faculty instructor and click Save assignment.',
       'Use Delete for an unused planned section, or the cancel icon to cancel one.',
     ],
     note: 'The instructor must be active faculty, within their teaching load and free at the section times. A section goes live when its offering opens. It cannot be cancelled with registered students, and seats cannot drop below those registered.',
