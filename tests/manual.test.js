@@ -74,8 +74,8 @@ describe('User manual content', () => {
     }
   });
 
-  test('all 13 modules are covered and the system map points at them', () => {
-    assert.equal(manual.modules.filter((name) => name !== 'Overview').length, 13);
+  test('all 14 modules are covered and the system map points at them', () => {
+    assert.equal(manual.modules.filter((name) => name !== 'Overview').length, 14);
     for (const node of systemMap.nodes) assert.ok(manual.modules.includes(node.group), node.group);
     const ids = new Set(systemMap.nodes.map((node) => node.id));
     for (const edge of systemMap.edges) assert.ok(ids.has(edge.from) && ids.has(edge.to), `${edge.from} → ${edge.to}`);

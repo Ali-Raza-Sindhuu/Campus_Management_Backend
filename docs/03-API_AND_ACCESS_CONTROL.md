@@ -113,7 +113,7 @@ Each row = full CRUD per §2 unless noted. Permission prefix in brackets.
 | Transport [`transport`] | **Built:** `transport/overview?termId`, `transport/routes[/:id]` (stops and vehicles together), `transport/vehicles[/:id]`, `transport/riders`, `POST transport/bills`; public `transport/routes`; rules docs/13 §12.3 | riders: `/decide` (`accept`,`refuse`,`end`) |
 | Content [`content`] | `content/pages`, `content/posts`, `content/banners`, `content/faqs`, `content/leadership`, `content/contact-messages`, `content/media` | `/publish`, `/unpublish` |
 | Comms [`comms`] | **Built:** `comms/announcements[/:id]`, `comms/audience`, `comms/audience/count`; rules docs/13 §13.1. Planned: `comms/email-outbox`, `comms/tickets` | announcements: `/publish`, `/withdraw` |
-| Reports [`reports`] | `reports` (catalogue), `reports/:code/run`, `reports/exports` | |
+| Reports [`reports`] | `dashboard`; `reports` (the list), `reports/:key` (filters, rows, chart, totals); rules docs/13 A-921 RP1–RP4 | `reports/:key/export` (POST, `reports.catalogue.export`, audited) |
 | Dashboard | `admin/dashboard` | Returns only widgets the user's permissions allow |
 
 ### 5.1 Student portal endpoints (`/student/*`)

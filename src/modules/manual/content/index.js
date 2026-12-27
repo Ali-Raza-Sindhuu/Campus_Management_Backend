@@ -13,10 +13,11 @@ import hrPay from './hr-pay.js';
 import services from './services.js';
 import website from './website.js';
 import communication from './communication.js';
+import reports from './reports.js';
 import settings from './settings.js';
 import access from './access.js';
 
-/** The 13 admin modules in sidebar order, after the dashboard and profile. */
+/** The 14 admin modules in sidebar order, after the dashboard and profile. */
 export const MODULES = [
   { group: 'Overview', items: overview },
   { group: 'Academics', items: [...academicsStructure, ...academicsOperations] },
@@ -30,6 +31,7 @@ export const MODULES = [
   { group: 'Campus services', items: services },
   { group: 'Website', items: website },
   { group: 'Communication', items: communication },
+  { group: 'Reports', items: reports },
   { group: 'Settings', items: settings },
   { group: 'Security & access', items: access },
 ];

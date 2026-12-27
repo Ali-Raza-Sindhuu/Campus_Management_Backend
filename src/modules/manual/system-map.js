@@ -20,6 +20,7 @@ export const systemMap = {
     node('hr', 'Human resources', 'Human resources', 'Staff, leave, payroll', 910, 40),
     node('services', 'Campus services', 'Campus services', 'Library, hostel, transport', 620, 600),
     node('comms', 'Communication', 'Communication', 'Announcements', 330, 600),
+    node('reports', 'Reports', 'Reports', 'Figures from every module', 910, 600),
   ],
   edges: [
     edge('settings', 'academics', 'rules'),
@@ -36,5 +37,6 @@ export const systemMap = {
     edge('students', 'services', 'members'),
     edge('students', 'comms', 'audience'),
     edge('hr', 'finance', 'payroll'),
+    edge('finance', 'reports', 'figures'),
   ],
 };

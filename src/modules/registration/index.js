@@ -14,6 +14,7 @@ import * as attendance from './attendance.service.js';
 /** For Students (ST7, ST8, RG17) and Exams (RG4 re-check, RG14 eligibility). */
 export const { closeTermEnrollments, recheckProvisional } = enrollments;
 export const { examEligibility } = attendance;
+export { regulations } from './shared.js';
 
 const id = z.coerce.number().int().positive();
 const ids = z.array(id).min(1).max(20);
