@@ -71,9 +71,14 @@ fi
 # ---- Schema, access control, site content, demo data -------------------------
 cd /app
 node src/db/cli.js migrate
-if [ ! -f "$DATA/.seeded" ]; then
-  if [ "${SEED_DEMO:-true}" = true ]; then node src/db/cli.js seed --demo; else node src/db/cli.js seed; fi
-  date > "$DATA/.seeded"
+# Every start adds the seeds this database does not have yet (docs/06 §5). Demo data must never stop the system.
+SEED_ARGS=""; [ "${SEED_DEMO:-true}" = true ] && SEED_ARGS="--demo"
+if node src/db/cli.js seed $SEED_ARGS; then
+  [ -f "$DATA/.seeded" ] || date > "$DATA/.seeded"
+elif [ ! -f "$DATA/.seeded" ] && [ "${SEED_DEMO:-true}" != true ]; then
+  log "The reference data could not be loaded"; exit 1
+else
+  log "Some demo data was not added (see above). The system works without it; it is tried again at the next start."
 fi
 
 # ---- Run the API; stop both cleanly on docker stop ---------------------------

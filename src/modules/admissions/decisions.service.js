@@ -39,6 +39,23 @@ export async function getMeritRun(id) {
   return run;
 }
 
+/** AD9: applicants who still wait for the result of a choice they put above this one (no published list without an offer, and seats left). */
+async function waitingForHigherChoice(applicationIds,{cycleProgramId,quotaTypeId}){
+  if(!applicationIds.length)return new Set();
+  const higher=await select(`SELECT h.application_id,h.cycle_program_id,h.quota_type_id,EXISTS (SELECT 1 FROM merit_list_entries e JOIN merit_runs r ON r.id=e.merit_run_id
+      WHERE e.application_id=h.application_id AND r.cycle_program_id=h.cycle_program_id AND r.quota_type_id=h.quota_type_id AND r.status='published' AND e.decision<>'offer') AS passed_over
+    FROM admission_application_preferences h JOIN admission_application_preferences mine ON mine.application_id=h.application_id AND mine.cycle_program_id=:cycleProgramId AND mine.quota_type_id=:quotaTypeId
+    WHERE h.application_id IN (:applicationIds) AND h.preference_order<mine.preference_order`,{applicationIds,cycleProgramId,quotaTypeId},['passedOver']);
+  const free=new Map();const waiting=new Set();
+  for(const row of higher){
+    if(row.passedOver)continue;
+    const key=`${row.cycleProgramId}-${row.quotaTypeId}`;
+    if(!free.has(key))free.set(key,(await quotaSeats(row.cycleProgramId,row.quotaTypeId)).free);
+    if(free.get(key)>0)waiting.add(Number(row.applicationId));
+  }
+  return waiting;
+}
+
 export async function runMerit({cycleProgramId,quotaTypeId},actor) {
   const setting=await selectOne(`SELECT cp.id,cp.cycle_id,cp.program_id,cp.total_seats,cp.merit_formula_id,cp.requires_test,cp.requires_interview,c.code AS cycle_code,c.intake_term_id,p.code AS program_code,mf.weights,mf.tie_breakers
     FROM admission_cycle_programs cp JOIN admission_cycles c ON c.id=cp.cycle_id JOIN programs p ON p.id=cp.program_id LEFT JOIN merit_formulas mf ON mf.id=cp.merit_formula_id WHERE cp.id=:cycleProgramId AND c.status IN ('open','closed')`,{cycleProgramId});
@@ -52,10 +69,12 @@ export async function runMerit({cycleProgramId,quotaTypeId},actor) {
   const weights=json(setting.weights,{}),tieBreakers=json(setting.tieBreakers,[]);
   const applicants=await select(`SELECT DISTINCT a.id,a.application_no FROM admission_applications a JOIN admission_application_preferences ap ON ap.application_id=a.id
     WHERE a.cycle_id=:cycleId AND ap.cycle_program_id=:cycleProgramId AND ap.quota_type_id=:quotaTypeId AND a.status='eligible' ORDER BY a.application_no`,{cycleId:setting.cycleId,cycleProgramId,quotaTypeId});
+  const waiting=await waitingForHigherChoice(applicants.map((row)=>row.id),{cycleProgramId,quotaTypeId});
   const ranked=[];
   for(const applicant of applicants){
+    if(waiting.has(Number(applicant.id)))continue;
     const quals=await select('SELECT level,percent FROM admission_application_qualifications WHERE application_id=:id',{id:applicant.id},['percent']);
-    const tests=await select(`SELECT tc.marks FROM admission_test_candidates tc JOIN admission_test_sessions s ON s.id=tc.session_id WHERE tc.application_id=:id AND s.cycle_id=:cycleId AND tc.status='results_published' ORDER BY s.starts_at DESC LIMIT 1`,{id:applicant.id,cycleId:setting.cycleId},['marks']);
+    const tests=await select(`SELECT tc.marks FROM admission_test_candidates tc JOIN admission_test_sessions s ON s.id=tc.session_id WHERE tc.application_id=:id AND s.cycle_id=:cycleId AND tc.status='results_published' AND tc.attendance='present' ORDER BY s.starts_at DESC LIMIT 1`,{id:applicant.id,cycleId:setting.cycleId},['marks']);
     const interviews=await select('SELECT score FROM admission_interviews WHERE application_id=:id AND status=\'scored\' ORDER BY scheduled_at DESC LIMIT 1',{id:applicant.id},['score']);
     // AD9: programmes with a test rank only applicants whose test result is published; with an interview, only scored ones.
     if(setting.requiresTest&&!tests.length)continue;
@@ -65,7 +84,7 @@ export async function runMerit({cycleProgramId,quotaTypeId},actor) {
     const tie= tieBreakers.map((key)=>components[key]??0);
     ranked.push({applicationId:applicant.id,applicationNo:applicant.applicationNo,aggregate:Math.round(weighted*1000)/1000,components,tie});
   }
-  if(!ranked.length)throw conflict(setting.requiresTest||setting.requiresInterview?'No eligible applicant is ready for merit yet — test results must be published (and interviews scored) first.':'No eligible applicant has chosen this programme and quota.');
+  if(!ranked.length)throw conflict(setting.requiresTest||setting.requiresInterview?'No eligible applicant is ready for this list. Publish the test results (and score the interviews) first; applicants with a higher choice wait for the list of that choice.':'No eligible applicant is waiting for this programme and quota.');
   ranked.sort((a,b)=>{
     if(b.aggregate!==a.aggregate)return b.aggregate-a.aggregate;
     for(let i=0;i<Math.max(a.tie.length,b.tie.length);i++){const difference=(b.tie[i]??0)-(a.tie[i]??0);if(difference)return difference;}

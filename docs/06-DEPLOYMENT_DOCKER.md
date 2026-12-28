@@ -37,7 +37,7 @@ docker compose logs -f campus                    # waits for "[campus] Ready"; n
 
 Open **http://localhost:8080** (website), `/admin/login`, `/student/login`, `/teacher/login`. API health: `http://localhost:8080/api/v1/health`. First start ≈ 5–10 minutes (build + demo data); later starts ≈ 1 minute.
 
-After pulling new code on another computer: pull **both** repositories, then `docker compose up -d --build` in the backend folder — migrations run on start and the data is kept.
+After pulling new code on another computer: pull **both** repositories, then `docker compose up -d --build` in the backend folder — migrations run on start, new demo data is added and the data you entered is kept.
 
 ## 4. Settings (environment)
 
@@ -47,7 +47,7 @@ After pulling new code on another computer: pull **both** repositories, then `do
 | `MYSQL_ROOT_PASSWORD` | random, printed once | MariaDB root password |
 | `ADMIN_PASSWORD` | unset → generated once, kept in `/data/secrets/admin-password`, printed in the log | First Super Admin (12+ characters, changed at first sign-in); demo users share it |
 | `DATA_ENCRYPTION_KEY` | generated once, kept in `/data/secrets` | Encrypts CNICs. **Back it up** — losing it makes CNICs unreadable |
-| `SEED_DEMO` | `true` | First start loads the demo university (staff, applicants, students incl. seniors, Finance, registration). `false` = empty production university |
+| `SEED_DEMO` | `true` | Loads the demo university: staff for every role, applicants, students, graduates, Finance and records on every page. New demo data that comes with a later version is added at the next start. `false` = empty production university. **Set `false` before real use** |
 | `SESSION_COOKIE_SECURE` | `false` | Set `true` when served over HTTPS (behind a TLS proxy) |
 | `FRONTEND_ORIGIN` | `http://localhost:8080` | The address users open (CORS) |
 | `TRUST_PROXY` | `loopback` | `1` behind one reverse proxy (Nginx/Traefik) |
@@ -56,11 +56,11 @@ Everything persistent lives in the `/data` volume: `mysql/` (database files), `s
 
 ## 5. Operations
 
-- **Update:** `docker compose up --build -d` — migrations run on start; data stays in the volume.
+- **Update:** `docker compose up --build -d` — migrations run on start and new demo data is added (`SEED_DEMO=true`); data stays in the volume.
 - **Backup:** `docker compose exec campus sh -c 'mariadb-dump -ucms -p"$DB_PASSWORD" northbridge_cms' > backup.sql` and copy the volume's `storage/` and `secrets/`.
 - **Database tools:** the database listens on `127.0.0.1:3307` of the host (Compose publishes it to this computer only) — connect with HeidiSQL/Workbench as `cms`.
 - **Reset the demo:** `docker compose down -v` deletes the volume (all data) — then `up` again.
 - **Forgot the admin password:** `docker compose exec campus cat /data/secrets/admin-password`.
-- Demo seeds run only on the very first start (marker `/data/.seeded`); later starts only migrate.
+- Every start runs `seed`. A seed file runs once and is then written to the table `schema_seeds`, so an update adds only what is new. A new part fills a list only while that list is empty: nothing you entered is changed or deleted. If a demo seed fails, the reason is in the log, the system still starts, and the seed is tried again at the next start.
 - Seeds must still use valid values (e.g. no `08:60` times): a fresh database exposes what an old one hid.
 - The API sets `sql_mode = NO_ZERO_IN_DATE,NO_ZERO_DATE,NO_ENGINE_SUBSTITUTION` on every connection (`src/db/connection.js`), the XAMPP mode the system is tested with, so Docker and cPanel behave the same. Open item before go-live: make date inputs strict-safe and drop this.

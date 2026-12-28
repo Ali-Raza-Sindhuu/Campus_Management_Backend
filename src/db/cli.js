@@ -7,6 +7,7 @@ import { config } from '../config/env.js';
 import { sequelize } from './connection.js';
 import { bootstrapIdentity } from '../modules/identity/index.js';
 import { applySiteContent } from './content/siteContent.js';
+import { runSeeds } from './seedRunner.js';
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const migrationsDir = path.join(here, 'migrations');
@@ -79,18 +80,8 @@ async function fresh() {
 
 /** `npm run seed` — demo data is skipped in production unless `npm run seed -- --demo` (a demo server, docs/05). */
 async function seed() {
-  const demo = process.argv.includes('--demo');
-  const files = (await readdir(seedsDir)).filter((file) => /^\d{4}-.*\.js$/.test(file)).sort();
-  for (const file of files) {
-    const module = await import(pathToFileURL(path.join(seedsDir, file)).href);
-    if (module.productionSafe !== true && config.isProduction && !demo) {
-      console.log(`Skipping ${file} (development data)`);
-      continue;
-    }
-    console.log(`Seeding ${file}`);
-    await module.run(sequelize);
-  }
-  console.log('Seeding complete');
+  const { failed } = await runSeeds(sequelize, { seedsDir, demo: process.argv.includes('--demo'), isProduction: config.isProduction });
+  if (failed.length) process.exitCode = 1;
 }
 
 const commands = { create: createDatabase, migrate, status, fresh, seed };

@@ -60,7 +60,7 @@ export async function provisionEnrollment(handoffId, transaction) {
   const studentId = await insertRow('students', {
     publicId: publicId(), userId, registrationNo, rollNo: registrationNo, applicationId: handoff.applicationId, admissionSource: 'admissions',
     programId: handoff.programId, batchId: handoff.batchId, batchSectionId: section && section.capacity > section.taken ? section.id : null,
-    admissionTermId: handoff.admissionTermId, fullName: handoff.fullName, fatherName: handoff.fatherName, ...cnic, dob: snapshot.dob ?? null,
+    admissionTermId: handoff.admissionTermId, fullName: handoff.fullName, fatherName: handoff.fatherName, ...cnic, dob: snapshot.dateOfBirth ?? snapshot.dob ?? null,
     gender: snapshot.gender ?? null, nationality: snapshot.nationality ?? null, domicile: snapshot.domicile ?? null, religion: snapshot.religion ?? null,
     phone: handoff.applicantPhone, personalEmail: handoff.applicantEmail, address: addressJson(snapshot.address), status: 'active',
   }, transaction);
