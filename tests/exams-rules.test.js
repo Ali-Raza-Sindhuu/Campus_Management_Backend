@@ -264,6 +264,9 @@ describe('Exams & results rules (docs/13 §9.0)', () => {
     const tooHigh = await admin(`/assessment-components/${mid.id}/marks`, { method: 'PUT', body: { marks: [{ studentEnrollmentId: e('good'), obtainedMarks: 41 }] } });
     assert.equal(tooHigh.status, 422);
     await admin(`/assessment-components/${mid.id}/marks`, { method: 'PUT', body: { marks: [{ studentEnrollmentId: e('good'), obtainedMarks: 36 }, { studentEnrollmentId: e('short'), obtainedMarks: 20 }, { studentEnrollmentId: e('held'), obtainedMarks: 30 }] } });
+    const ahead = await admin(`/assessment-components/${fin.id}/marks`, { method: 'PUT', body: { marks: [{ studentEnrollmentId: e('good'), obtainedMarks: 54 }] } });
+    assert.equal(ahead.body.code, 'PAPER_AHEAD', 'no final marks before the paper is over (EX6)');
+    await query("UPDATE exam_sessions SET starts_at = DATE_SUB(NOW(), INTERVAL 2 DAY) WHERE exam_type = 'final' AND class_section_id IN (:sections)", { sections: w.ids.sections }, QueryTypes.UPDATE);
     // The final of a student barred by short attendance is recorded absent whatever is typed.
     await admin(`/assessment-components/${fin.id}/marks`, { method: 'PUT', body: { marks: [{ studentEnrollmentId: e('good'), obtainedMarks: 54 }, { studentEnrollmentId: e('short'), obtainedMarks: 55 }, { studentEnrollmentId: e('held'), obtainedMarks: 50 }] } });
     const finMarks = await admin(`/assessment-components/${fin.id}/marks`);

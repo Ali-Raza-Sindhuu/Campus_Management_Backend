@@ -3,7 +3,7 @@ import { examEligibility, recheckProvisional } from '../registration/index.js';
 import { applyTermStanding } from '../students/index.js';
 import { exec, fail, holdsBlocking, insertRow, invalid, json, notFound, one, regulations, rows, studentByUser, transaction } from './shared.js';
 
-/** Assessment schemes, marks, result approval, grading and GPA, grade changes — docs/13 §9.0 EX5–EX12. */
+/** Assessment schemes, marks, result approval, grading and GPA — docs/13 §9.0 EX5–EX11. */
 
 const round2 = (value) => Math.round(Number(value) * 100) / 100;
 
@@ -82,10 +82,18 @@ export async function getComponentMarks(componentId) {
   return { ...component, componentId: component.id, marks };
 }
 
+/** EX6 — the marks of a final wait until its paper is over. A cancelled paper, or none, blocks nothing. */
+async function assertPaperOver(sectionId) {
+  const paper = await one(`SELECT DATE_FORMAT(DATE_ADD(starts_at, INTERVAL duration_min + 300 MINUTE), '%e %M %Y, %H:%i') AS over_at FROM exam_sessions
+    WHERE class_section_id = :sectionId AND exam_type = 'final' AND status <> 'cancelled' AND DATE_ADD(starts_at, INTERVAL duration_min MINUTE) > NOW() ORDER BY starts_at DESC LIMIT 1`, { sectionId });
+  if (paper) throw fail(409, 'PAPER_AHEAD', `The final paper of this section ends on ${paper.overAt}. Enter and submit final marks after it.`);
+}
+
 /** EX5 — marks between 0 and the total; a student barred by short attendance is absent in the final. */
 export async function saveComponentMarks(componentId, marks, actor) {
   const component = await componentOf(componentId);
   if (component.isPublished) throw fail(409, 'INVALID_STATE', 'Published marks are read-only.');
+  if (component.componentType === 'final') await assertPaperOver(component.classSectionId);
   if (new Set(marks.map((row) => String(row.studentEnrollmentId))).size !== marks.length) throw invalid('marks', 'A student may appear only once.');
   const roster = new Set((await assessmentRoster(component.classSectionId)).map((row) => Number(row.studentEnrollmentId)));
   if (marks.some((row) => !roster.has(Number(row.studentEnrollmentId)))) throw invalid('marks', 'Every mark must belong to a student enrolled in this section.');
@@ -114,6 +122,7 @@ export async function publishComponent(componentId, actor) {
   if (component.schemeStatus !== 'locked') throw fail(409, 'INVALID_STATE', 'Lock the assessment scheme before publishing marks.');
   if (component.isPublished) return getComponentMarks(componentId);
   if (component.componentType === 'final') {
+    await assertPaperOver(component.classSectionId);
     for (const enrollmentId of await shortAttendance(component.classSectionId)) {
       await exec(`INSERT INTO assessment_marks (component_id, student_enrollment_id, obtained_marks, is_absent, remarks) VALUES (:componentId, :enrollmentId, 0, 1, 'Barred: short attendance')
         ON DUPLICATE KEY UPDATE obtained_marks = 0, is_absent = 1, remarks = 'Barred: short attendance'`, { componentId, enrollmentId });
@@ -152,7 +161,7 @@ export async function listSectionResults(termId, scope = null) {
     WHERE o.term_id = :termId AND s.status = 'active' AND ${inScope(scope, 'o.department_id')} ORDER BY FIELD(COALESCE(sr.status, 'draft'), 'submitted', 'hod_approved', 'controller_approved', 'draft', 'published', 'locked'), c.code, s.code`, { termId });
 }
 
-async function bandsFor(sectionId, t) {
+export async function bandsFor(sectionId, t) {
   const scheme = await one(`SELECT COALESCE(cs.grading_scheme_id, (SELECT id FROM grading_schemes WHERE is_default = 1 LIMIT 1)) AS id FROM class_sections cs WHERE cs.id = :sectionId`, { sectionId }, t, []);
   if (!scheme?.id) throw fail(409, 'INVALID_STATE', 'Set a default grading scheme before grading.');
   return rows('SELECT letter, min_percent, grade_point, is_passing FROM grading_scheme_bands WHERE grading_scheme_id = :id ORDER BY min_percent DESC', { id: scheme.id }, t, ['minPercent', 'gradePoint']);
@@ -214,6 +223,7 @@ export async function submitSectionResults(sectionId, actor) {
   if (!roster.length) throw invalid('sectionId', 'There are no enrolled students in this section.');
   const unpublished = scheme.components.find((component) => !component.isPublished);
   if (unpublished) throw fail(409, 'INVALID_STATE', `Publish the ${unpublished.name} marks before submitting results (EX6).`);
+  await assertPaperOver(sectionId);
   const existing = await one('SELECT * FROM section_results WHERE class_section_id = :sectionId', { sectionId });
   if (existing && existing.status !== 'draft') throw fail(409, 'INVALID_STATE', 'This result is already submitted.');
   if (existing) await exec("UPDATE section_results SET status = 'submitted', submitted_by = :userId, return_note = NULL, version = version + 1 WHERE id = :id", { id: existing.id, userId: actor.userId });
@@ -344,68 +354,4 @@ export async function studentResults(userId, termId) {
     JOIN student_enrollments e ON e.student_id = tr.student_id AND e.term_id = tr.term_id JOIN student_course_results r ON r.student_enrollment_id = e.id
     JOIN class_sections cs ON cs.id = e.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN courses c ON c.id = o.course_id
     WHERE tr.student_id = :studentId ${termId ? 'AND tr.term_id = :termId' : ''} ORDER BY t.starts_on DESC, c.code`, { studentId, termId });
-}
-
-// ── EX12 grade changes ───────────────────────────────────────────────────────
-
-export const listGradeChanges = (status, scope = null) => rows(`SELECT g.id, g.student_course_result_id, g.old_grade, g.new_grade, g.reason, g.status, g.version, g.approvals, g.created_at, g.requested_by,
-    ru.full_name AS requested_by_name, s.registration_no, s.full_name, c.code AS course_code, c.title AS course_title, t.code AS term_code, sr.published_at
-  FROM grade_change_requests g JOIN student_course_results r ON r.id = g.student_course_result_id JOIN student_enrollments e ON e.id = r.student_enrollment_id
-  JOIN students s ON s.id = e.student_id JOIN class_sections cs ON cs.id = e.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN courses c ON c.id = o.course_id
-  JOIN terms t ON t.id = e.term_id LEFT JOIN section_results sr ON sr.class_section_id = cs.id LEFT JOIN users ru ON ru.id = g.requested_by
-  WHERE (:status IS NULL OR g.status = :status) AND ${inScope(scope, 'o.department_id')} ORDER BY FIELD(g.status, 'pending', 'hod_approved', 'approved', 'rejected'), g.id DESC`, { status: status ?? null });
-
-/** Published results for the grade-change picker. */
-export const resultsLookup = (search) => rows(`SELECT r.id, r.letter_grade, r.total_percent, r.remark, cs.id AS class_section_id, s.registration_no, s.full_name, c.code AS course_code, c.title AS course_title, t.code AS term_code, sr.published_at
-  FROM student_course_results r JOIN student_enrollments e ON e.id = r.student_enrollment_id JOIN students s ON s.id = e.student_id JOIN class_sections cs ON cs.id = e.class_section_id
-  JOIN course_offerings o ON o.id = cs.course_offering_id JOIN courses c ON c.id = o.course_id JOIN terms t ON t.id = e.term_id LEFT JOIN section_results sr ON sr.class_section_id = cs.id
-  WHERE r.remark IS NULL OR r.remark <> 'W' HAVING :search IS NULL OR registration_no LIKE :pattern OR full_name LIKE :pattern OR course_code LIKE :pattern
-  ORDER BY t.starts_on DESC, s.registration_no LIMIT 50`, { search: search || null, pattern: `%${search ?? ''}%` });
-
-export async function createGradeChange(input, actor) {
-  const result = await one(`SELECT r.id, r.letter_grade, r.remark, sr.status AS section_status, sr.published_at, cs.id AS section_id FROM student_course_results r
-    JOIN student_enrollments e ON e.id = r.student_enrollment_id JOIN class_sections cs ON cs.id = e.class_section_id LEFT JOIN section_results sr ON sr.class_section_id = cs.id WHERE r.id = :id`, { id: input.studentCourseResultId });
-  if (!result) throw notFound('Published result');
-  if (result.remark === 'W') throw fail(409, 'INVALID_STATE', 'A withdrawal (W) has no grade to change.');
-  if (result.letterGrade === input.newGrade) throw invalid('newGrade', 'Choose a different grade.');
-  const bands = await bandsFor(result.sectionId);
-  if (!bands.some((band) => band.letter === input.newGrade)) throw invalid('newGrade', `Choose a grade of the section's scheme (${bands.map((band) => band.letter).join(', ')}).`);
-  const rules = await regulations();
-  if (result.publishedAt) {
-    const days = Math.floor((Date.now() - new Date(result.publishedAt).getTime()) / 86_400_000);
-    if (days > Number(rules.gradeChangeDays)) throw fail(409, 'INVALID_STATE', `Grade changes close ${rules.gradeChangeDays} days after the result is published (this one ${days} days ago, EX12).`);
-  }
-  const pending = await one("SELECT id FROM grade_change_requests WHERE student_course_result_id = :id AND status IN ('pending', 'hod_approved')", { id: result.id });
-  if (pending) throw fail(409, 'INVALID_STATE', 'A grade change for this result is already in progress.');
-  const id = await insertRow('grade_change_requests', { studentCourseResultId: result.id, oldGrade: result.letterGrade, newGrade: input.newGrade, reason: input.reason, requestedBy: actor.userId, status: 'pending', approvals: {} });
-  await audit({ userId: actor.userId, action: 'create', entityType: 'grade_change_request', entityId: id, after: input, context: actor.context });
-  return { id };
-}
-
-export async function reviewGradeChange(id, decision, note, version, actor) {
-  const request = await one(`SELECT g.*, r.student_enrollment_id, cs.id AS section_id, e.student_id, e.term_id FROM grade_change_requests g JOIN student_course_results r ON r.id = g.student_course_result_id
-    JOIN student_enrollments e ON e.id = r.student_enrollment_id JOIN class_sections cs ON cs.id = e.class_section_id WHERE g.id = :id`, { id });
-  if (!request) throw notFound('Grade change request');
-  const allowed = { approve: ['pending'], controller_approve: ['hod_approved'], reject: ['pending', 'hod_approved'] };
-  if (!allowed[decision]?.includes(request.status)) throw fail(409, 'INVALID_STATE', 'This grade change has already moved on. Reload and try again.');
-  if (Number(request.version) !== Number(version)) throw fail(409, 'VERSION_CONFLICT', 'This grade change was updated. Reload and try again.');
-  if (decision !== 'reject' && Number(request.requestedBy) === Number(actor.userId)) throw fail(403, 'SELF_APPROVAL', 'You asked for this change, so someone else must approve it (EX12).');
-  await transaction(async (t) => {
-    const locked = await one('SELECT status, version, approvals FROM grade_change_requests WHERE id = :id FOR UPDATE', { id }, t);
-    if (locked.status !== request.status || Number(locked.version) !== Number(version)) throw fail(409, 'VERSION_CONFLICT', 'This grade change was reviewed by someone else.');
-    if (decision === 'controller_approve') {
-      const band = (await bandsFor(request.sectionId, t)).find((item) => item.letter === request.newGrade);
-      const result = await one('SELECT credit_hours FROM student_course_results WHERE id = :id', { id: request.studentCourseResultId }, t);
-      await exec("UPDATE student_course_results SET letter_grade = :letter, grade_point = :gradePoint, quality_points = :quality, is_passed = :passed, result_status = 'changed', remark = NULL WHERE id = :id",
-        { letter: band.letter, gradePoint: band.gradePoint, quality: round2(Number(band.gradePoint) * Number(result.creditHours)), passed: Number(band.isPassing), id: request.studentCourseResultId }, t);
-      const summary = (await recomputeStudent(request.studentId, t)).find((row) => row.termId === Number(request.termId));
-      if (summary) await applyTermStanding(request.studentId, request.termId, summary, t);
-    }
-    const approvals = json(locked.approvals, {}) ?? {};
-    approvals[decision] = { userId: actor.userId, at: new Date().toISOString(), note: note ?? null };
-    await exec('UPDATE grade_change_requests SET status = :status, approvals = :approvals, version = version + 1 WHERE id = :id',
-      { status: { approve: 'hod_approved', controller_approve: 'approved', reject: 'rejected' }[decision], approvals: JSON.stringify(approvals), id }, t);
-  });
-  await audit({ userId: actor.userId, action: decision, entityType: 'grade_change_request', entityId: id, before: { status: request.status }, after: { decision, note }, context: actor.context });
-  return one('SELECT * FROM grade_change_requests WHERE id = :id', { id });
 }
