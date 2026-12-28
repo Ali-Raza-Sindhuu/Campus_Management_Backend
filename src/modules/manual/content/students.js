@@ -211,6 +211,33 @@ export default [
     },
   }),
   entry({
+    id: 'final-projects', name: 'Final projects', path: '/admin/students/projects', permission: 'students.projects.view',
+    description: 'Records each student’s final project or thesis with its supervisors.',
+    steps: [
+      'Press New project and search the student.',
+      'Enter the Title and choose the Supervisor, and a Second supervisor if there is one.',
+      'Press Save. The project starts as Proposed.',
+      'Choose Approve from the row menu when the topic is accepted.',
+      'Choose Mark completed when the work is finished.',
+    ],
+    note: 'A student has one running project at a time. The supervisor sees it under Advisees in the teacher portal, the student under My courses.',
+    form: {
+      sections: [section('New project', [field('Student *', 'Ayesha Example · NBU-FA23-000101', 'select'), field('Title *', 'Crop disease detection from phone photos'), field('Supervisor *', 'Dr. Omar Example · CS · 2 running', 'select'), field('Second supervisor', 'None', 'select')])],
+      actions: ['Cancel', 'Save'],
+      data: table(['Project', 'Student', 'Supervisor', 'Status'], [['Crop disease detection from phone photos', 'Ayesha Example', 'Dr. Omar Example', 'Active'], ['Bus arrival times', 'Bilal Sample', 'Sara Example', 'Proposed']]),
+    },
+    flow: {
+      needs: [need('Active student', 'all-students', 'One running project each'), need('Active teachers', 'employees', 'Supervisors come from Human resources')],
+      stages: [
+        stage('Propose', 'final-projects', 'Title and supervisors'),
+        stage('Approve and supervise', 'final-projects', 'Teacher and student see it in their portals'),
+        stage('Complete', 'degree-audit', 'The project course result counts for the degree', [link('Results', 'results')]),
+      ],
+      arrows: ['accept', 'finish'],
+      returnLabel: 'Topic changed? Edit it while the project runs.',
+    },
+  }),
+  entry({
     id: 'clearance', name: 'Clearance', path: '/admin/students/clearance', permission: 'students.clearance.view',
     description: 'Tracks graduation and withdrawal clearance, where each office marks its own item.',
     steps: [

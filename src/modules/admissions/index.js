@@ -10,6 +10,7 @@ import * as admin from './admin.service.js';
 import * as applications from './applications.service.js';
 import * as operations from './operations.service.js';
 import * as decisions from './decisions.service.js';
+import * as grievances from './grievances.service.js';
 import * as fees from './fees.service.js';
 import { auditContext, requirePermission } from '../identity/index.js';
 
@@ -56,6 +57,8 @@ const trackQuery = z.object({
   cnic: z.string().trim().regex(/^\d{5}-\d{7}-\d$/, 'Use the format 00000-0000000-0'),
 });
 
+const complaint = { category: z.enum(grievances.GRIEVANCE_CATEGORIES), description: z.string().trim().min(20, 'Write at least 20 characters').max(2000) };
+
 export const publicRouter = Router();
 
 publicRouter.get('/admissions/open-cycles', handle(async (_request, response) => ok(response, await listOpenCycles())));
@@ -68,7 +71,9 @@ publicRouter.post('/admissions/applications', publicFormLimiter, honeypot, handl
   const { applicationNo } = await selectOne('SELECT application_no FROM admission_applications WHERE id=:id', { id });
   created(response, { applicationNo, challan: challan && { challanNo: challan.challanNo, amount: challan.amount, dueOn: challan.dueOn, status: challan.status } }, 'Your application has been submitted.');
 }));
-publicRouter.get('/admissions/applications/track', publicFormLimiter, handle(async (request, response) => ok(response, await applications.trackApplication(trackQuery.parse(request.query)))));
+// POST, so that the CNIC never appears in an address or a server log (AD14).
+publicRouter.post('/admissions/applications/track', publicFormLimiter, handle(async (request, response) => ok(response, await applications.trackApplication(trackQuery.parse(request.body)))));
+publicRouter.post('/admissions/applications/complaints', publicFormLimiter, honeypot, handle(async (request, response) => created(response, await grievances.raisePublicGrievance(trackQuery.extend(complaint).parse(request.body), auditContext(request)), 'Your complaint has been sent.')));
 publicRouter.post('/admissions/leads', publicFormLimiter, honeypot, handle(async (request, response) => {
   const lead = leadSchema.parse(request.body);
   const program = lead.programCode ? await selectOne('SELECT id FROM programs WHERE code = :code', { code: lead.programCode }) : null;
@@ -241,9 +246,12 @@ for(const action of ['revoke','extend','confirm-enrollment','accept','decline'])
 }));
 
 adminRouter.get('/admissions/grievances',requirePermission('admissions.grievances.view'),handle(async(request,response)=>{
-  const query=z.object({status:z.enum(['open','in_review','resolved']).optional()}).parse(request.query);ok(response,await decisions.listGrievances(query));
+  const query=z.object({status:z.enum(['open','in_review','resolved']).optional()}).parse(request.query);ok(response,await grievances.listGrievances(query));
+}));
+adminRouter.post('/admissions/grievances',requirePermission('admissions.grievances.create'),handle(async(request,response)=>{
+  created(response,await grievances.recordGrievance(z.object({applicationNo:trackQuery.shape.applicationNo,...complaint}).parse(request.body),actorOf(request)),'Grievance recorded');
 }));
 adminRouter.patch('/admissions/grievances/:id',requirePermission('admissions.grievances.update'),handle(async(request,response)=>{
   const body=z.object({response:z.string().trim().max(3000).nullable().optional(),internalNote:z.string().trim().max(3000).nullable().optional(),resolve:z.boolean().default(false),version}).parse(request.body);
-  ok(response,await decisions.respondGrievance(idParam.parse(request.params.id),body,actorOf(request)),'Grievance response saved');
+  ok(response,await grievances.respondGrievance(idParam.parse(request.params.id),body,actorOf(request)),'Grievance response saved');
 }));

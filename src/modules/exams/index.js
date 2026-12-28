@@ -167,10 +167,15 @@ adminRouter.post('/exams/degree-audits/run', can('exams.degree-audits.create'), 
 }));
 
 // EX15 convocation
+const convocation = z.object({ title: text(3, 190), heldOn: z.iso.date(), venueRoomId: id });
 adminRouter.get('/exams/convocations', can('exams.convocation.view'), handle(async (_req, res) => ok(res, await exams.listConvocations())));
 adminRouter.post('/exams/convocations', can('exams.convocation.create'), handle(async (req, res) => {
-  const body = z.object({ title: text(3, 190), heldOn: z.iso.date(), venueRoomId: id, status: z.enum(['planned', 'open', 'completed', 'cancelled']).default('planned') }).parse(req.body);
-  created(res, await exams.createConvocation(body, actor(req)), 'Convocation created');
+  created(res, await exams.createConvocation(convocation.parse(req.body), actor(req)), 'Convocation planned');
+}));
+adminRouter.put('/exams/convocations/:id', can('exams.convocation.update'), handle(async (req, res) => ok(res, await exams.updateConvocation(id.parse(req.params.id), convocation.parse(req.body), actor(req)), 'Convocation saved')));
+adminRouter.post('/exams/convocations/:id/:action', can('exams.convocation.update'), handle(async (req, res) => {
+  const action = z.enum(['complete', 'cancel']).parse(req.params.action);
+  ok(res, await exams.closeConvocation(id.parse(req.params.id), action, actor(req)), action === 'complete' ? 'Convocation completed' : 'Convocation cancelled');
 }));
 adminRouter.get('/exams/eligible-graduates', can('exams.convocation.view'), handle(async (_req, res) => ok(res, await exams.eligibleGraduates())));
 adminRouter.get('/exams/degree-conferrals', can('exams.convocation.view'), handle(async (req, res) => ok(res, await exams.listConferrals(z.object({ convocationId: id.optional() }).parse(req.query).convocationId))));

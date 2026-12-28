@@ -231,9 +231,11 @@ Migration 0028 creates M09. Result publication requires a locked assessment sche
 | `journal_entries` [v] | id, entry_no U, entry_date, fiscal_period_id FK, source_type, source_id, narration, status (`draft`,`posted`,`reversed`), posted_by |
 | `journal_lines` | id, journal_entry_id FK, account_id FK, debit, credit, cost_center_id FK (department), memo — Σdebit = Σcredit enforced in service |
 | `cost_centers` | id, code U, name, department_id FK |
-| `budgets` / `budget_lines` | budget: id, fiscal_year_id, cost_center_id, status; line: account_id, amount |
+| `budgets` [v] | id, fiscal_year_id FK, expense_account_id FK (one budget per account and year), name, amount, status (`draft`,`approved`), created_by. Spent is never stored: it is read from posted journals (F26) |
 | `vendors` [v] | id, code U, name, ntn, strn, contact, bank details, status |
-| `purchase_orders` / `vendor_bills` / `vendor_payments` | standard procure-to-pay chain (phase 5) |
+| `bills` / `bill_lines` | bill: id, vendor_id FK, bill_no (U per vendor), bill_date, due_date, subtotal, tax, total, paid, status (`draft`,`approved`,`partially_paid`,`paid`,`cancelled`), created_by, approved_by; line: description, amount, expense_account_id FK |
+| `bill_payments` | id, bill_id FK, bank_account_id FK, amount, paid_on, method (`bank_transfer`,`cheque`,`cash`), reference, paid_by FK (F25) |
+| `purchase_orders` | not built |
 
 | `student_finance_profiles` | id, student_id FK U, guardian_atl (on FBR Active Taxpayers List — decides 236I), guardian_ntn, notes, updated_by |
 | `finance_sequences` | name PK (`invoice-YY`, `receipt-YY`, `consumer-YY`, …), next_value — gap-free numbering under row lock |
@@ -263,9 +265,10 @@ Migration 0035 adds invoice, challan, payment-allocation, chart-of-accounts, fis
 | `employee_loans` / `loan_installments` | advances and recovery |
 | `payroll_runs` [v] / `payslips` / `payslip_lines` | run: month, status (`draft`,`calculated`,`approved`,`posted`); payslip per employee. Migration 0032 adds pay scales, salary components/assignments, tax slabs, employee loans and monthly payroll calculation snapshots. |
 | `appraisal_cycles` / `appraisals` | yearly performance evaluation; scores use a documented 1–5 rating per criterion. Migration 0033 creates the cycle/review workflow. |
+| `appraisal_self_assessments` | id, cycle_id FK, employee_id FK (one for each cycle and employee), achievements, plans, support_needed, submitted_at (HR18) |
 | `training_programs` / `training_nominations` | staff development programmes, capacity and employee nomination workflow; migration 0033 creates these tables. |
 | `teaching_load_rules` | designation_id, max_credit_hours |
-| `thesis_supervisions` | student_id, supervisor_employee_id, co_supervisor, title, status |
+| `thesis_supervisions` | id, student_id FK, supervisor_employee_id FK, co_supervisor_employee_id FK null, title, status (`proposed`,`active`,`completed`,`cancelled`); managed by Students (ST19) |
 | **HR v3 additions (migration 0042, 2026-12-21; docs/13 §11.0)** | `employees`: `cnic_ciphertext` (AES-256-GCM, key `DATA_ENCRYPTION_KEY`), `cnic_hash` U (HMAC, duplicate check HR2), `cnic_masked` (`35202-*******-1`, the only form ever returned), `marital_status`, `bank_name`, `bank_iban`, `pay_scale_id` FK, `pay_stage`. `pay_scales.annual_increment`. `departments.hod_employee_id` FK and `faculties.dean_employee_id` FK (HR15; `hod_name`/dean text kept in step for the public site). `candidate_applications`: `interview_at`, `panel_score`, `panel_remarks`, `offered_salary`, `offered_joining_date`, `rejection_reason`, `employee_id` FK (set by Hire), `version`. `payroll_runs`: `calculated_by` FK users (HR12) and UNIQUE(`month`). `payslips`: `paid_days`, `absent_days`, `previous_net` (variance check HR13). Holidays are read from Academic `calendar_events` (category `holiday`); no HR holiday table. Separation clearances add the `LIBRARY` office. |
 | `separations` [v] / `separation_clearances` / `final_settlements` | Migration 0034 creates requests and office clearances; finalization blocks while current academic sections or employee loans remain unresolved. |
 

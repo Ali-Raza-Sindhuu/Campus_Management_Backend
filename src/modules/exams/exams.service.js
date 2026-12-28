@@ -2,4 +2,5 @@
 export * from './schedule.service.js';
 export * from './results.service.js';
 export * from './records.service.js';
+export * from './convocation.service.js';
 export * from './review.service.js';

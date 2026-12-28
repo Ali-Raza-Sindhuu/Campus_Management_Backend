@@ -219,8 +219,9 @@ export default [
       'Pick the convocation at the top.',
       'On "Eligible graduates", click "Confer" for a cleared student and confirm with "Confer degree".',
       'Open "Conferred" to see degree numbers.',
+      'After the event, click "Mark completed".',
     ],
-    note: 'A degree needs a current eligible audit and a completed graduation clearance. It can be conferred only at a planned or open convocation, once per student. The degree number is generated, the student becomes a graduate, and this cannot be undone here.',
+    note: 'A degree needs a current eligible audit and a completed graduation clearance. Planning books the venue for that day, so a used room is refused. The degree number is generated, the student becomes a graduate, and this cannot be undone here.',
     form: {
       sections: [section('New convocation', [field('Title *', 'Convocation 2027'), field('Date *', '20 Nov 2027', 'date', 'Also the date on the degree'), field('Venue *', 'AUD-1 · Main Auditorium', 'select')])],
       actions: ['Cancel', 'Plan convocation'],

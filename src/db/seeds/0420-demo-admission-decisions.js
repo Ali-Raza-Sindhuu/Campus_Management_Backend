@@ -1,8 +1,10 @@
 import { changeApplicationStatus, createWalkInApplication } from '../../modules/admissions/applications.service.js';
 import { createTestSession, allocateTestCandidates, createInterviews, publishTestSession, saveInterviewScores, saveTestMarks } from '../../modules/admissions/operations.service.js';
-import { issueOffers, publishMeritRun, respondGrievance, runMerit, updateOffer } from '../../modules/admissions/decisions.service.js';
+import { issueOffers, publishMeritRun, runMerit, updateOffer } from '../../modules/admissions/decisions.service.js';
+import { respondGrievance } from '../../modules/admissions/grievances.service.js';
 import { payChallan } from '../../modules/admissions/fees.service.js';
 import { updateLead } from '../../modules/admissions/admin.service.js';
+import { freeRoom } from '../../modules/campus/index.js';
 import { at, day, demoTools, workday } from './demo.js';
 
 /**
@@ -10,6 +12,7 @@ import { at, day, demoTools, workday } from './demo.js';
  * offers in every state, admission fees, and four applicants enrolled in BSCS-SP27. Also the follow-up of inquiries and complaints.
  */
 export const productionSafe = false;
+const HALLS = ['lecture_hall', 'classroom', 'exam_hall'];
 
 /** name, gender, city, guardian, matric %, intermediate %, test marks, programme, what happens after the offer */
 const APPLICANTS = [
@@ -56,7 +59,7 @@ export async function run(sequelize) {
   });
 
   await part('entry test', 'admission_test_sessions', async () => {
-    const hall = await one("SELECT id, exam_capacity FROM rooms WHERE room_type = 'lecture_hall' AND status = 'active' AND is_bookable = 1 AND exam_capacity >= 40 ORDER BY code LIMIT 1");
+    const hall = await freeRoom({ roomTypes: HALLS, seats: 80, date: day(-6), startTime: '10:00', endTime: '11:40' });
     const session = await createTestSession({ cycleId: Number(cycle.id), testName: 'Entry test 1', startsAt: at(day(-6), '10:00'), durationMin: 100, rooms: [{ roomId: Number(hall.id), seatCapacity: 40 }] }, manager);
     await allocateTestCandidates(session.id, manager);
     await publishTestSession(session.id, 'roll_slips', manager);
@@ -66,19 +69,19 @@ export async function run(sequelize) {
     await saveTestMarks(session.id, sheet, officer);
     await saveTestMarks(session.id, sheet, manager, true);
     await publishTestSession(session.id, 'results', manager);
-    const next = await one("SELECT id FROM rooms WHERE room_type = 'lecture_hall' AND status = 'active' AND is_bookable = 1 AND exam_capacity >= 40 AND id <> :id ORDER BY code LIMIT 1", { id: hall.id });
-    await createTestSession({ cycleId: Number(cycle.id), testName: 'Entry test 2', startsAt: at(workday(9), '10:00'), durationMin: 100, rooms: [{ roomId: Number((next ?? hall).id), seatCapacity: 40 }] }, manager);
+    const next = await freeRoom({ roomTypes: HALLS, seats: 80, date: workday(9), startTime: '10:00', endTime: '11:40' });
+    await createTestSession({ cycleId: Number(cycle.id), testName: 'Entry test 2', startsAt: at(workday(9), '10:00'), durationMin: 100, rooms: [{ roomId: Number(next.id), seatCapacity: 40 }] }, manager);
     return `${list.length} candidates`;
   });
 
   await part('interviews', 'admission_interviews', async () => {
     const panel = (await rows("SELECT user_id FROM employees WHERE full_name IN ('Dr. Usman Tariq', 'Dr. Hina Javed') AND status = 'active' AND user_id IS NOT NULL")).map((row) => Number(row.user_id));
     const people = await rows("SELECT DISTINCT a.id FROM admission_applications a JOIN admission_application_preferences p ON p.application_id = a.id AND p.preference_order = 1 WHERE a.cycle_id = :cycle AND a.status = 'eligible' AND p.cycle_program_id = :program ORDER BY a.id LIMIT 3", { cycle: cycle.id, program: programs.get('BSAI') });
-    const room = await one("SELECT id FROM rooms WHERE room_type = 'meeting_room' AND status = 'active' ORDER BY capacity DESC LIMIT 1");
-    const list = await createInterviews({ cycleId: Number(cycle.id), cycleProgramId: programs.get('BSAI'), applicationIds: people.map((row) => Number(row.id)), scheduledAt: at(day(-2), '11:00'), durationMin: 20, roomId: Number(room.id), panel }, manager);
+    const meeting = (date) => freeRoom({ roomTypes: ['meeting_room', 'seminar_room'], date, startTime: '11:00', endTime: '12:20' }).then((row) => Number(row.id));
+    const list = await createInterviews({ cycleId: Number(cycle.id), cycleProgramId: programs.get('BSAI'), applicationIds: people.map((row) => Number(row.id)), scheduledAt: at(day(-2), '11:00'), durationMin: 20, roomId: await meeting(day(-2)), panel }, manager);
     await saveInterviewScores(list[0].id, [{ criterion: 'Communication', score: 78, remarks: 'Clear and confident' }, { criterion: 'Subject knowledge', score: 82, remarks: null }, { criterion: 'Motivation', score: 88, remarks: 'Has built a small robot at school' }], { userId: panel[0], context: {} });
     const later = await rows("SELECT DISTINCT a.id FROM admission_applications a JOIN admission_application_preferences p ON p.application_id = a.id AND p.preference_order = 1 WHERE a.cycle_id = :cycle AND a.status = 'eligible' AND p.cycle_program_id = :program ORDER BY a.id LIMIT 2", { cycle: cycle.id, program: programs.get('BSSE') });
-    if (later.length) await createInterviews({ cycleId: Number(cycle.id), cycleProgramId: programs.get('BSSE'), applicationIds: later.map((row) => Number(row.id)), scheduledAt: at(workday(3), '11:00'), durationMin: 20, roomId: Number(room.id), panel }, manager);
+    if (later.length) await createInterviews({ cycleId: Number(cycle.id), cycleProgramId: programs.get('BSSE'), applicationIds: later.map((row) => Number(row.id)), scheduledAt: at(workday(3), '11:00'), durationMin: 20, roomId: await meeting(workday(3)), panel }, manager);
     return people.length + later.length;
   });
 

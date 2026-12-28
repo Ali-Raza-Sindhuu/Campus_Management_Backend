@@ -98,8 +98,9 @@ export default [
       'Pick Employee and Reviewer, rate each criterion, add Comments and Outcome.',
       'Press Submit review.',
       'Press Approve on a submitted review.',
+      'When every review is approved, press Close cycle.',
     ],
-    note: 'Reviews need an open cycle. An employee cannot review themselves and has one review per cycle.',
+    note: 'Teachers write a self-assessment in their portal while the cycle is open, and you see it in New review. An employee cannot review themselves and has one review per cycle.',
     form: {
       sections: [section('New review', [
         field('Employee *', 'Ayesha Example', 'select'), field('Reviewer *', 'Omar Example', 'select'),

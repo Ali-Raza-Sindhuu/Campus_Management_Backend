@@ -6,6 +6,7 @@ import { hashPassword, newToken, publicId } from '../identity/crypto.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/index.js';
 import { createChallan, listChallans, publicChallans } from './fees.service.js';
+import { publicGrievances } from './grievances.service.js';
 import { syncAdmissionInvoices } from '../finance/index.js';
 
 const invalidState = (message) => new AppError(409,'INVALID_STATE',message);
@@ -228,6 +229,7 @@ export async function trackApplication({ applicationNo, cnic }) {
     JOIN admission_cycle_programs cp ON cp.id=ap.cycle_program_id JOIN programs p ON p.id=cp.program_id JOIN quota_types qt ON qt.id=ap.quota_type_id
     WHERE ap.application_id=:id ORDER BY ap.preference_order`, { id });
   rest.challans = await publicChallans(id);
+  rest.grievances = await publicGrievances(id);
   rest.events = (await select('SELECT to_status, note, is_public, created_at FROM admission_application_events WHERE application_id=:id ORDER BY created_at, id', { id }, ['isPublic']))
     .filter((event) => event.toStatus || event.isPublic)
     .map(({ isPublic, note, ...event }) => ({ ...event, note: isPublic ? note : null }));

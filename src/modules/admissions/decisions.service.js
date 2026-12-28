@@ -238,19 +238,3 @@ export async function seatLedger(cycleProgramId) {
   if(!rows.length)throw notFound('Programme cycle not found');
   return rows.map((item)=>({...item,available:Math.max(0,item.seats-item.held-item.confirmed)}));
 }
-
-export async function listGrievances({status}={}) {
-  const rows=await select(`SELECT g.id,g.application_id,g.category,g.description,g.status,g.response,g.internal_note,g.resolved_by,g.resolved_at,g.version,g.created_at,a.application_no,COALESCE(JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.fullName')),JSON_UNQUOTE(JSON_EXTRACT(a.personal,'$.name')),'Applicant') AS applicant_name
-    FROM admission_grievances g JOIN admission_applications a ON a.id=g.application_id ${status?'WHERE g.status=:status':''} ORDER BY FIELD(g.status,'open','in_review','resolved'),g.created_at`,{status});
-  return rows;
-}
-
-export async function respondGrievance(id,{response,internalNote,resolve,version},actor) {
-  const grievance=await selectOne('SELECT id,status,version FROM admission_grievances WHERE id=:id',{id});
-  if(!grievance)throw notFound('Grievance not found');
-  const status=resolve?'resolved':'in_review';
-  const affected=await sequelize.query('UPDATE admission_grievances SET response=:response,internal_note=:internalNote,status=:status,resolved_by=:userId,resolved_at=:resolvedAt,version=version+1 WHERE id=:id AND version=:version',{replacements:{id,version,response:response??null,internalNote:internalNote??null,status,userId:resolve?actor.userId:null,resolvedAt:resolve?new Date():null},type:QueryTypes.BULKUPDATE});
-  if(!affected)throw new AppError(409,'VERSION_CONFLICT','This grievance changed elsewhere. Reload and try again.');
-  await audit({userId:actor.userId,action:resolve?'resolve':'respond',entityType:'admission_grievance',entityId:id,before:{status:grievance.status},after:{status,response,internalNote},context:actor.context});
-  return listGrievances({});
-}

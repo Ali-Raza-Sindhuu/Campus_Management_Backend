@@ -13,6 +13,7 @@ import * as time from './time.service.js';
 import * as hiring from './hiring.service.js';
 import * as payroll from './payroll.service.js';
 import * as exams from '../exams/exams.service.js';
+import { closeCycle } from './appraisal.service.js';
 import { selectOne } from '../../shared/db/query.js';
 
 const slug = z.string().trim().min(1).max(160).regex(/^[a-z0-9-]+$/);
@@ -113,6 +114,7 @@ adminRouter.post('/hr/payroll/tax-slabs',requirePermission('hr.setup.create'),ha
 adminRouter.post('/hr/payroll/loans',requirePermission('hr.loans.create'),handle(async(req,res)=>{const b=z.object({employeeId:id,loanNo:z.string().trim().min(3).max(30),principal:z.coerce.number().positive(),monthlyInstallment:z.coerce.number().positive(),startsOn:z.iso.date()}).parse(req.body);created(res,await employees.createEmployeeLoan(b,actor(req)),'Employee loan created');}));
 adminRouter.get('/hr/growth',requirePermission('hr.employees.view'),handle(async(_req,res)=>ok(res,await employees.growthOverview())));
 adminRouter.post('/hr/appraisal-cycles',requirePermission('hr.appraisals.create'),handle(async(req,res)=>{const b=z.object({code:z.string().trim().min(2).max(30),name:z.string().trim().min(3).max(140),year:z.coerce.number().int().min(2000).max(2200),startsOn:z.iso.date(),endsOn:z.iso.date()}).parse(req.body);created(res,await employees.createAppraisalCycle(b,actor(req)),'Appraisal cycle created');}));
+adminRouter.post('/hr/appraisal-cycles/:id/close',requirePermission('hr.appraisals.approve'),handle(async(req,res)=>ok(res,await closeCycle(id.parse(req.params.id),actor(req)),'Appraisal cycle closed')));
 adminRouter.post('/hr/appraisals',requirePermission('hr.appraisals.create'),handle(async(req,res)=>{const b=z.object({cycleId:id,employeeId:id,reviewerEmployeeId:id,scores:z.array(z.object({criterion:z.string().trim().min(2).max(120),rating:z.coerce.number().min(1).max(5),note:z.string().max(500).optional()})).min(1).max(30),comments:z.string().max(5000).optional(),outcome:z.string().max(500).optional()}).parse(req.body);created(res,await employees.submitAppraisal(b,actor(req)),'Appraisal submitted for approval');}));
 adminRouter.post('/hr/appraisals/:id/approve',requirePermission('hr.appraisals.approve'),handle(async(req,res)=>{const b=z.object({version:id}).parse(req.body);ok(res,await employees.approveAppraisal(id.parse(req.params.id),b.version,actor(req)),'Appraisal approved');}));
 adminRouter.post('/hr/training-programs',requirePermission('hr.training.create'),handle(async(req,res)=>{const b=z.object({code:z.string().trim().min(2).max(30),name:z.string().trim().min(3).max(160),provider:z.string().max(160).optional(),description:z.string().max(3000).optional(),startsOn:z.iso.date(),endsOn:z.iso.date(),capacity:z.coerce.number().int().positive().max(1000),budget:z.coerce.number().min(0)}).parse(req.body);created(res,await employees.createTrainingProgram(b,actor(req)),'Training programme created');}));

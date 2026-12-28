@@ -8,6 +8,7 @@ import * as lifecycle from './lifecycle.service.js';
 import * as services from './services.service.js';
 import * as importer from './import.service.js';
 import * as photos from './photo.service.js';
+import * as projects from './projects.service.js';
 import { memoryImageUpload } from '../../shared/files/storage.js';
 import { HOLD_BLOCKS, HOLD_TYPES, STATUSES } from './shared.js';
 
@@ -118,6 +119,14 @@ route('delete', '/students/:id/photo', 'students.students.update', async (reques
 adminRouter.get('/students/:id/photo', scopedView, recordInScope('Student'), handle(async (request, response) => sendPhoto(response, await photos.photoFile(id.parse(request.params.id)))));
 
 // Single student — keep after the fixed paths above
+// Final projects (ST19)
+const project = z.object({ title: text(5, 240), supervisorId: id, coSupervisorId: optional(id) });
+route('get', '/students/projects', 'students.projects.view', async (request, response) => ok(response, await projects.listProjects(z.object({ status: z.enum(['proposed', 'active', 'completed', 'cancelled']).optional(), search: z.string().trim().max(100).optional() }).parse(request.query))));
+route('get', '/students/projects/supervisors', 'students.projects.view', async (_request, response) => ok(response, await projects.supervisors()));
+route('post', '/students/projects', 'students.projects.create', async (request, response) => created(response, await projects.createProject(project.extend({ studentId: id }).parse(request.body), actor(request)), 'Project saved'));
+route('put', '/students/projects/:id', 'students.projects.update', async (request, response) => ok(response, await projects.updateProject(id.parse(request.params.id), project.parse(request.body), actor(request)), 'Project saved'));
+route('post', '/students/projects/:id/:action', 'students.projects.update', async (request, response) => ok(response, await projects.moveProject(id.parse(request.params.id), z.enum(['approve', 'complete', 'cancel']).parse(request.params.action), actor(request))));
+
 adminRouter.get('/students/:id', scopedView, recordInScope('Student'), handle(async (request, response) => ok(response, await records.getStudent(id.parse(request.params.id)))));
 route('patch', '/students/:id', 'students.students.update', async (request, response) => ok(response, await records.updateStudent(id.parse(request.params.id), z.object({
   ...Object.fromEntries(Object.entries(personal).map(([key, schema]) => [key, schema.optional()])), personalEmail: optional(z.email()), bloodGroup: optional(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
@@ -132,6 +141,7 @@ route('post', '/students/:id/standing', 'students.standing.update', async (reque
 export const studentRouter = Router();
 studentRouter.use(requireSession(), requirePortal('student'));
 const own = (method, path, controller) => studentRouter[method](path, handle(controller));
+own('get', '/project', async (request, response) => ok(response, await projects.ownProject(request.auth.userId)));
 own('get', '/dashboard', async (request, response) => ok(response, await records.portalDashboard(request.auth.userId)));
 own('get', '/photo', async (request, response) => sendPhoto(response, await photos.ownPhotoFile(request.auth.userId)));
 own('get', '/profile', async (request, response) => ok(response, await records.portalProfile(request.auth.userId)));

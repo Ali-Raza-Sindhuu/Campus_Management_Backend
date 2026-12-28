@@ -134,6 +134,7 @@ after(async () => {
   if (w.ids.courses.length) await query('DELETE FROM courses WHERE id IN (:ids)', { ids: w.ids.courses }, QueryTypes.DELETE);
   await query('DELETE FROM terms WHERE id IN (:terms)', { terms: [w.terms.past ?? 0, w.terms.now ?? 0] }, QueryTypes.DELETE);
   if (w.ids.users.length) {
+    await query('DELETE FROM room_bookings WHERE booked_by IN (:ids)', { ids: w.ids.users }, QueryTypes.DELETE); // the venue of the convocation (EX15)
     await query('DELETE FROM auth_sessions WHERE subject_id IN (:ids)', { ids: w.ids.users }, QueryTypes.DELETE);
     await query('DELETE FROM user_roles WHERE user_id IN (:ids)', { ids: w.ids.users }, QueryTypes.DELETE);
     await query('DELETE FROM users WHERE id IN (:ids)', { ids: w.ids.users }, QueryTypes.DELETE);

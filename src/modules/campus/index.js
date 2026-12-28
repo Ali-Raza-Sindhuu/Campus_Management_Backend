@@ -24,3 +24,5 @@ adminRouter.get('/lookups/rooms', handle(async (request, response) => {
 }));
 adminRouter.use(facilitiesRouter);
 export { TEACHING } from './admin.service.js';
+/** For Admissions and Examinations: take and release a room through the same check as every booking (CA6). */
+export { freeRoom, holdRoom, releaseRooms } from './holds.service.js';

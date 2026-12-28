@@ -2,7 +2,7 @@ import { publicId } from '../../modules/identity/crypto.js';
 import { encryptField, hashField, maskCnic } from '../../shared/lib/secureField.js';
 import { applyTermStanding } from '../../modules/students/index.js';
 import { startClearance, updateClearanceItem } from '../../modules/students/services.service.js';
-import { conferDegree, createConvocation, issueTranscript, runBatchAudit } from '../../modules/exams/records.service.js';
+import { closeConvocation, conferDegree, createConvocation, issueTranscript, runBatchAudit } from '../../modules/exams/exams.service.js';
 import { demoPasswordHash, demoTools } from './demo.js';
 
 /**
@@ -66,7 +66,7 @@ export async function run(sequelize) {
       await conferDegree(held.id, student.id, null, controller);
       await issueTranscript(student.id, 'final', controller);
     }
-    await tools.exec("UPDATE convocations SET status = 'completed' WHERE id = :id", { id: held.id });
+    await closeConvocation(held.id, 'complete', controller);
     await createConvocation({ title: 'Convocation 2027', heldOn: '2027-11-20', venueRoomId: hall.id }, controller);
     await issueTranscript(people[GRADUATED].id, 'provisional', controller);
     const senior = await one("SELECT id FROM students WHERE full_name = 'Ayesha Siddiqui' AND status = 'active' ORDER BY id LIMIT 1");

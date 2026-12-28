@@ -6,6 +6,7 @@ import * as exams from '../exams/exams.service.js';
 import { photoFile } from '../students/index.js';
 import * as attendance from './attendance.service.js';
 import * as teaching from './teaching.service.js';
+import { ownAppraisal, saveSelfAssessment } from '../hr/appraisal.service.js';
 
 /** Teacher portal routes — docs/03 §5.2, pages docs/14 T-01…T-15, rules TR1–TR10. The employee always comes from the session. */
 const id = z.coerce.number().int().positive();
@@ -83,6 +84,8 @@ route('post', '/room-bookings', async (req, res) => created(res, await teaching.
 route('delete', '/room-bookings/:id', async (req, res) => ok(res, await teaching.cancelBooking(req.employee.id, id.parse(req.params.id), actor(req)), 'Booking cancelled'));
 
 // TR8 self-service
+route('get', '/appraisal', async (req, res) => ok(res, await ownAppraisal(req.employee.id)));
+route('put', '/appraisal', async (req, res) => ok(res, await saveSelfAssessment(req.employee.id, z.object({ achievements: text(20, 3000), plans: text(10, 3000), supportNeeded: z.string().trim().max(2000).optional() }).parse(req.body), actor(req)), 'Self-assessment saved'));
 route('get', '/payslips', async (req, res) => ok(res, await teaching.payslips(req.employee.id)));
 route('get', '/payslips/:id', async (req, res) => ok(res, await teaching.payslip(req.employee.id, id.parse(req.params.id))));
 route('get', '/my-attendance', async (req, res) => ok(res, await teaching.myAttendance(req.employee.id, z.object({ month: z.string().regex(/^\d{4}-(0[1-9]|1[0-2])$/) }).parse(req.query).month)));

@@ -20,7 +20,7 @@ const modules = {
   },
   students: {
     students: CRUD, 'status-requests': [...CRUD, 'approve'], transfers: [...CRUD, 'approve'], holds: CRUD, 'discipline-cases': [...CRUD, 'approve'],
-    'id-cards': CRUD, clearance: [...CRUD, 'approve'], requests: [...CRUD, 'approve'], imports: ['view', 'create'], 'term-activation': ['view', 'create'], standing: ['view', 'update'],
+    'id-cards': CRUD, clearance: [...CRUD, 'approve'], requests: [...CRUD, 'approve'], imports: ['view', 'create'], 'term-activation': ['view', 'create'], standing: ['view', 'update'], projects: ['view', 'create', 'update'],
   },
   exams: {
     schedule: [...CRUD, 'publish'], seating: CRUD, 'section-results': ['view', 'update', 'approve', 'controller-approve', 'publish', 'export'],

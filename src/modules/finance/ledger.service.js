@@ -4,7 +4,7 @@ import { insertRow } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
 import { assertSod, autoJournal, exec, fail, isoDay, nextNumber, notFound, one, periodFor, round2, rows } from './shared.js';
 
-/** Accounting — docs/13 §10.0 F21, F22 (A-609 accounting, A-610 budgets, A-611 vendors & bills, A-612 reports, A-601 overview). */
+/** Accounting — docs/13 §10.0 F21, F22 (A-609 accounting, A-612 reports, A-601 overview). */
 
 // ── Chart of accounts ───────────────────────────────────────────────────────
 export const listAccounts = () => rows(`SELECT a.id, a.code, a.name, a.account_type, a.parent_id, a.is_postable, a.status,
@@ -161,63 +161,6 @@ export async function createSettlementJournal({ separationId, employeeName, sett
   return autoJournal({ sourceType: 'separation', sourceId: separationId, date: isoDay(), status: 'draft', narration: `Final settlement — ${employeeName} (from HR)`,
     lines: [{ code: '5110', debit: expense, memo: 'Unpaid salary and leave encashment' }, { code: '1140', credit: Number(settlement.loanRecovery), memo: 'Loan recovered' }, { code: '2140', credit: Number(settlement.total), memo: 'Payable to employee' }],
     userId: actor.userId }, transaction);
-}
-
-// ── Budgets, vendors, bills ─────────────────────────────────────────────────
-export const listBudgets = () => rows(`SELECT b.id, b.name, b.amount, b.spent, b.status, b.version, b.created_by, y.code AS fiscal_year_code, d.name AS department_name, u.full_name AS created_by_name
-  FROM budgets b JOIN fiscal_years y ON y.id = b.fiscal_year_id LEFT JOIN departments d ON d.id = b.department_id LEFT JOIN users u ON u.id = b.created_by ORDER BY y.starts_on DESC, b.name`);
-export async function createBudget(data, actor) {
-  if (!await one('SELECT id FROM fiscal_years WHERE id = :id', { id: data.fiscalYearId }, undefined, [])) throw notFound('Fiscal year');
-  const id = await insertRow('budgets', { fiscalYearId: data.fiscalYearId, departmentId: data.departmentId ?? null, name: data.name, amount: data.amount, spent: 0, status: 'draft', version: 1, createdBy: actor.userId });
-  await audit({ userId: actor.userId, action: 'create', entityType: 'budget', entityId: id, after: data, context: actor.context });
-  return { id, status: 'draft' };
-}
-export async function approveBudget(id, version, actor) {
-  const row = await one('SELECT status, version, created_by FROM budgets WHERE id = :id', { id }, undefined, []);
-  if (!row) throw notFound('Budget');
-  if (row.status !== 'draft' || Number(row.version) !== version) throw fail(409, 'VERSION_CONFLICT', 'Only the current draft budget can be approved.');
-  assertSod(row.createdBy, actor, 'You prepared this budget, so someone else must approve it.');
-  await exec("UPDATE budgets SET status = 'approved', version = version + 1 WHERE id = :id", { id });
-  await audit({ userId: actor.userId, action: 'approve', entityType: 'budget', entityId: id, context: actor.context });
-  return { id, status: 'approved' };
-}
-export const listVendors = () => rows(`SELECT v.id, v.code, v.name, v.tax_id, v.email, v.phone, v.address, v.status, (SELECT COUNT(*) FROM bills b WHERE b.vendor_id = v.id) AS bills,
-  (SELECT COALESCE(SUM(total - paid), 0) FROM bills b WHERE b.vendor_id = v.id AND b.status = 'approved') AS payable FROM vendors v ORDER BY v.name`, {}, undefined, ['payable']);
-export async function createVendor(data, actor) {
-  if (await one('SELECT id FROM vendors WHERE code = :code', { code: data.code }, undefined, [])) throw fail(409, 'DUPLICATE_CODE', 'Please correct the highlighted fields', [{ path: 'code', message: 'This vendor code is already used' }]);
-  const id = await insertRow('vendors', { code: data.code, name: data.name, taxId: data.taxId ?? null, email: data.email ?? null, phone: data.phone ?? null, address: data.address ?? null, status: 'active', createdBy: actor.userId });
-  await audit({ userId: actor.userId, action: 'create', entityType: 'vendor', entityId: id, after: data, context: actor.context });
-  return { id };
-}
-export const listBills = () => rows(`SELECT b.id, b.bill_no, b.bill_date, b.due_date, b.description, b.subtotal, b.tax, b.total, b.paid, b.status, b.created_by, v.code AS vendor_code, v.name AS vendor_name,
-  cu.full_name AS created_by_name, au.full_name AS approved_by_name FROM bills b JOIN vendors v ON v.id = b.vendor_id LEFT JOIN users cu ON cu.id = b.created_by LEFT JOIN users au ON au.id = b.approved_by
-  ORDER BY b.bill_date DESC, b.id DESC`);
-export async function createBill(data, actor) {
-  if (!await one("SELECT id FROM vendors WHERE id = :id AND status = 'active'", { id: data.vendorId }, undefined, [])) throw notFound('Vendor');
-  if (await one('SELECT id FROM bills WHERE vendor_id = :vendorId AND bill_no = :billNo', data, undefined, [])) throw fail(409, 'DUPLICATE_CODE', 'This vendor bill number is already recorded.', [{ path: 'billNo', message: 'Duplicate bill number' }]);
-  const subtotal = round2(data.lines.reduce((sum, line) => sum + line.amount, 0));
-  const id = await sequelize.transaction(async (transaction) => {
-    const billId = await insertRow('bills', { vendorId: data.vendorId, billNo: data.billNo, billDate: data.billDate, dueDate: data.dueDate ?? null, description: data.description, subtotal, tax: data.tax, total: round2(subtotal + data.tax), paid: 0, status: 'draft', createdBy: actor.userId }, transaction);
-    for (const line of data.lines) await insertRow('bill_lines', { billId, description: line.description, amount: line.amount, expenseAccountId: line.expenseAccountId ?? null }, transaction);
-    return billId;
-  });
-  await audit({ userId: actor.userId, action: 'create', entityType: 'bill', entityId: id, after: data, context: actor.context });
-  return { id, status: 'draft' };
-}
-/** Approval books the payable: Dr expense accounts / Cr 2150. */
-export async function approveBill(id, actor) {
-  await sequelize.transaction(async (transaction) => {
-    const bill = await one('SELECT id, bill_no, bill_date, status, total, tax, created_by FROM bills WHERE id = :id FOR UPDATE', { id }, transaction);
-    if (!bill) throw notFound('Bill');
-    if (bill.status !== 'draft') throw fail(409, 'INVALID_STATE', 'Only a draft bill can be approved.');
-    assertSod(bill.createdBy, actor, 'You entered this bill, so someone else must approve it.');
-    const lines = await rows('SELECT amount, expense_account_id FROM bill_lines WHERE bill_id = :id', { id }, transaction);
-    await exec("UPDATE bills SET status = 'approved', approved_by = :userId WHERE id = :id", { id, userId: actor.userId }, transaction);
-    await autoJournal({ sourceType: 'bill', sourceId: id, date: bill.billDate, narration: `Vendor bill ${bill.billNo} approved`,
-      lines: [...lines.map((line) => (line.expenseAccountId ? { accountId: line.expenseAccountId, debit: line.amount } : { code: '5140', debit: line.amount })), { code: '5140', debit: bill.tax, memo: 'Tax' }, { code: '2150', credit: bill.total }], userId: actor.userId }, transaction);
-  });
-  await audit({ userId: actor.userId, action: 'approve', entityType: 'bill', entityId: id, context: actor.context });
-  return { id, status: 'approved' };
 }
 
 // ── Reports and overview ────────────────────────────────────────────────────

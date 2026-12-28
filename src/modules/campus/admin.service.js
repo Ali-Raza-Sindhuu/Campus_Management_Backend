@@ -281,11 +281,11 @@ export async function clashes({ roomId, date, startTime, endTime, exceptId = 0 }
   ];
   return [...bookings.map((row) => row.title), ...classes.map((row) => `${row.code} section ${row.sectionCode}, ${hhmm(row.startTime)} to ${hhmm(row.endTime)}`)];
 }
-async function lockRoom(id, t) {
+export async function lockRoom(id, t, path = 'roomId') {
   const room = await get('SELECT id, code, status, is_bookable, capacity FROM rooms WHERE id = :id AND deleted_at IS NULL FOR UPDATE', { id }, t);
-  if (!room) throw invalid('roomId', 'Choose a room.');
-  if (room.status !== 'active') throw invalid('roomId', `${room.code} is closed.`);
-  if (!room.isBookable) throw invalid('roomId', `${room.code} cannot be booked.`);
+  if (!room) throw invalid(path, 'Choose a room.');
+  if (room.status !== 'active') throw invalid(path, `${room.code} is closed.`);
+  if (!room.isBookable) throw invalid(path, `${room.code} cannot be booked.`);
   return room;
 }
 export async function createBooking(input, actor) {

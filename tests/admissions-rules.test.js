@@ -318,9 +318,9 @@ describe('admission rules', () => {
 
   test('AD14: the public tracker needs number + CNIC and hides internal notes', async () => {
     const { applicationNo } = await application(apps.b);
-    const wrong = await call(`/public/admissions/applications/track?applicationNo=${applicationNo}&cnic=${cnic(9)}`, { auth: false });
+    const wrong = await call('/public/admissions/applications/track', { method: 'POST', body: { applicationNo, cnic: cnic(9) }, auth: false });
     assert.equal(wrong.status, 404);
-    const track = await call(`/public/admissions/applications/track?applicationNo=${applicationNo}&cnic=${cnic(2)}`, { auth: false });
+    const track = await call('/public/admissions/applications/track', { method: 'POST', body: { applicationNo, cnic: cnic(2) }, auth: false });
     assert.equal(track.status, 200);
     assert.equal(track.body.data.status, 'offer_declined');
     assert.ok(track.body.data.challans.some((row) => row.kind === 'processing' && row.status === 'paid'));

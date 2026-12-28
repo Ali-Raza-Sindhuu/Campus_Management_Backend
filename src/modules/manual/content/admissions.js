@@ -204,14 +204,15 @@ export default [
   }),
   entry({
     id: 'grievances', name: 'Grievances', path: '/admin/admissions/grievances', permission: 'admissions.grievances.view',
-    description: 'Lets staff answer applicant complaints, keep internal notes and resolve them.',
+    description: 'Complaints that applicants send from the tracking page or tell at the counter, with your answers.',
     steps: [
       'Choose Open, In review, Resolved or All statuses.',
       'Read the complaint and write the "Applicant response".',
       'Add an "Internal note" if needed.',
       'Click "Save response" to keep it in review, or "Resolve grievance" to close it.',
+      'For a complaint at the counter, click "New grievance" and enter the application number.',
     ],
-    note: 'The response is visible to the applicant; the internal note is for staff only. If someone else changed the grievance meanwhile, saving is refused and you must reload.',
+    note: 'The applicant reads the response on the public tracking page; the internal note is for staff only.',
     form: {
       sections: [section('APP-FA27-00012 · Ayesha Example', [
         field('Complaint', 'My test marks look lower than expected.', 'readonly'), field('Applicant response', 'We rechecked your paper and the marks are correct.', 'area'), field('Internal note', 'Paper rechecked by test office.', 'area'),
@@ -222,7 +223,7 @@ export default [
     flow: {
       needs: [need('An application', 'applications', 'Grievances belong to applications')],
       stages: [
-        stage('Applicant raises', 'grievances', 'Sent from the applicant portal'),
+        stage('Applicant raises', 'grievances', 'From the tracking page, or recorded at the counter'),
         stage('Review', 'grievances', 'Check records and draft a reply', [link('Open applications', 'applications')]),
         stage('Resolve', 'grievances', 'Reply is visible to the applicant'),
       ],

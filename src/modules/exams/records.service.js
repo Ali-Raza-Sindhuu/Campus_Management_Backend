@@ -117,53 +117,6 @@ export const listDegreeAudits = () => rows(`SELECT a.id, a.student_id, a.result,
   WHERE a.id = (SELECT latest.id FROM degree_audits latest WHERE latest.student_id = a.student_id ORDER BY latest.run_at DESC, latest.id DESC LIMIT 1)
   ORDER BY a.run_at DESC LIMIT 200`).then((list) => list.map((row) => ({ ...row, result: json(row.result, {}) })));
 
-// ── EX15 convocation ─────────────────────────────────────────────────────────
-
-export const listConvocations = () => rows(`SELECT c.id, c.title, c.held_on, c.venue_room_id, c.status, r.code AS room_code, COUNT(d.student_id) AS conferral_count
-  FROM convocations c JOIN rooms r ON r.id = c.venue_room_id LEFT JOIN degree_conferrals d ON d.convocation_id = c.id GROUP BY c.id, r.code ORDER BY c.held_on DESC`);
-
-export async function createConvocation(input, actor) {
-  const id = await insertRow('convocations', input);
-  await audit({ userId: actor.userId, action: 'create', entityType: 'convocation', entityId: id, after: input, context: actor.context });
-  return one('SELECT * FROM convocations WHERE id = :id', { id });
-}
-
-const LATEST_ELIGIBLE = `a.id = (SELECT latest.id FROM degree_audits latest WHERE latest.student_id = s.id ORDER BY latest.run_at DESC, latest.id DESC LIMIT 1) AND a.eligible = 1`;
-
-/** Students with a current eligible audit; `cleared` says whether the graduation clearance is complete. */
-export const eligibleGraduates = () => rows(`SELECT s.id, s.registration_no, s.full_name, s.cgpa, p.code AS program_code, b.code AS batch_code, a.run_at AS audited_at,
-    EXISTS (SELECT 1 FROM clearance_requests q WHERE q.student_id = s.id AND q.purpose = 'graduation' AND q.status = 'completed') AS is_cleared
-  FROM students s JOIN programs p ON p.id = s.program_id LEFT JOIN batches b ON b.id = s.batch_id JOIN degree_audits a ON a.student_id = s.id AND ${LATEST_ELIGIBLE}
-  WHERE s.status = 'active' AND NOT EXISTS (SELECT 1 FROM degree_conferrals d WHERE d.student_id = s.id) ORDER BY s.registration_no`);
-
-export const listConferrals = (convocationId) => rows(`SELECT d.id, d.degree_no, d.conferred_on, s.registration_no, s.full_name, s.cgpa, p.name AS program_name
-  FROM degree_conferrals d JOIN students s ON s.id = d.student_id JOIN programs p ON p.id = s.program_id WHERE (:convocationId IS NULL OR d.convocation_id = :convocationId) ORDER BY d.degree_no`, { convocationId: convocationId ?? null });
-
-/** EX15 — current eligible audit + completed graduation clearance; degree number generated. */
-export async function conferDegree(convocationId, studentId, degreeNo, actor) {
-  const convocation = await one("SELECT id, status, held_on FROM convocations WHERE id = :id AND status IN ('planned', 'open')", { id: convocationId });
-  if (!convocation) throw notFound('Open convocation');
-  const student = await one(`SELECT s.id, s.status, p.code AS program_code FROM students s JOIN programs p ON p.id = s.program_id JOIN degree_audits a ON a.student_id = s.id AND ${LATEST_ELIGIBLE} WHERE s.id = :studentId`, { studentId });
-  if (!student) throw fail(409, 'INVALID_STATE', 'The student has no current eligible degree audit (EX14). Run the audit first.');
-  const cleared = await one("SELECT id FROM clearance_requests WHERE student_id = :studentId AND purpose = 'graduation' AND status = 'completed'", { studentId });
-  if (!cleared) throw fail(409, 'INVALID_STATE', 'The graduation clearance is not complete (Students → Clearance).');
-  if (await one('SELECT id FROM degree_conferrals WHERE student_id = :studentId', { studentId })) throw fail(409, 'INVALID_STATE', 'This degree is already conferred.');
-  const year = String(convocation.heldOn instanceof Date ? convocation.heldOn.toISOString() : convocation.heldOn).slice(0, 4);
-  const result = await transaction(async (t) => {
-    let number = degreeNo;
-    if (!number) {
-      const prefix = `NBU-${student.programCode}-${year}-`;
-      const last = await one('SELECT degree_no FROM degree_conferrals WHERE degree_no LIKE :pattern ORDER BY degree_no DESC LIMIT 1 FOR UPDATE', { pattern: `${prefix}%` }, t, []);
-      number = `${prefix}${String(Number(last?.degreeNo?.slice(prefix.length) ?? 0) + 1).padStart(4, '0')}`;
-    }
-    const id = await insertRow('degree_conferrals', { studentId, convocationId, degreeNo: number, conferredOn: convocation.heldOn }, t);
-    await exec("UPDATE students SET status = 'graduated', version = version + 1 WHERE id = :studentId", { studentId }, t);
-    return { id, degreeNo: number };
-  });
-  await audit({ userId: actor.userId, action: 'confer', entityType: 'degree_conferral', entityId: result.id, after: { studentId, convocationId, degreeNo: result.degreeNo }, context: actor.context });
-  return result;
-}
-
 // ── TR13 GPA by term ───────────────────────────────────────────────────
 
 /** TR13 — the student's GPA per term beside the average of their batch, oldest first. The average needs at least this many results. */

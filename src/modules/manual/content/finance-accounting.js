@@ -99,18 +99,18 @@ export default [
   }),
   entry({
     id: 'budgets', name: 'Budgets', path: '/admin/finance/budgets', permission: 'finance.budgets.view',
-    description: 'Keeps spending limits for each fiscal year; a second person approves a budget before it counts.',
+    description: 'Keeps the yearly limit of each expense account and shows how much is already spent.',
     steps: [
       'Press New budget.',
-      'Choose the Fiscal year and enter Name and Amount (PKR).',
+      'Choose the Fiscal year and Expense account, then enter Name and Amount (PKR).',
       'Press Save draft.',
       'Another person chooses Approve from the row menu.',
     ],
-    note: 'You cannot approve a budget you prepared. There is no edit or delete on this page.',
+    note: 'Spent comes from the posted journals of the account, so approved bills and payroll count by themselves. You cannot approve a budget you prepared.',
     form: {
-      sections: [section('New budget', [field('Fiscal year *', 'FY2026-27', 'select'), field('Name *', 'Utilities'), field('Amount (PKR) *', '2500000')])],
+      sections: [section('New budget', [field('Fiscal year *', 'FY2026-27', 'select'), field('Expense account *', '5140 · Operating expenses', 'select'), field('Name *', 'Utilities'), field('Amount (PKR) *', '2500000')])],
       actions: ['Cancel', 'Save draft'],
-      data: table(['Budget', 'Budget', 'Spent', 'Status'], [['Utilities · FY2026-27', 'PKR 2,500,000', 'PKR 0', 'Approved'], ['Printing · FY2026-27', 'PKR 400,000', 'PKR 0', 'Draft']]),
+      data: table(['Budget', 'Amount', 'Spent', 'Status'], [['Operating · FY2026-27', 'PKR 2,500,000', 'PKR 910,000 (36%)', 'Approved'], ['Salaries · FY2026-27', 'PKR 60,000,000', 'PKR 21,400,000 (36%)', 'Draft']]),
     },
     flow: {
       needs: [need('Fiscal year', 'accounting', 'Opened under Fiscal years')],
@@ -147,7 +147,7 @@ export default [
       stages: [
         stage('Add vendor', 'vendors', 'Unique code and contact details'),
         stage('Enter bill', 'vendor-bills', 'Supplier invoice saved as draft'),
-        stage('Approve and book', 'vendor-bills', 'Books expense and payable', [link('Accounting', 'accounting')]),
+        stage('Approve and pay', 'vendor-bills', 'Books the expense, then the payment', [link('Accounting', 'accounting')]),
       ],
       arrows: ['bill', 'approve'],
       returnLabel: 'Vendor details have no edit action here; check before saving.',
@@ -155,15 +155,16 @@ export default [
   }),
   entry({
     id: 'vendor-bills', name: 'Vendor bills', path: '/admin/finance/bills', permission: 'finance.vendors.view',
-    description: 'Records supplier invoices; approval by a second person books the expense and the amount payable.',
+    description: 'Records supplier invoices from entry to payment. A second person approves, and someone other than the approver pays.',
     steps: [
       'Press New bill.',
       'Choose the Vendor and enter Bill no., Bill date, Description and optional Due date.',
       'Add lines with a description, expense account and amount, plus Tax (PKR) if any.',
       'Press Save to keep it as a draft.',
-      'Another person chooses Approve and book from the row menu.',
+      'Another person opens the bill and presses Approve and book.',
+      'Open the bill again, press Pay, choose the bank account and record the payment in full or in part.',
     ],
-    note: 'A vendor bill number can be recorded only once. You cannot approve a bill you entered. Lines with no account post to 5140 Operating.',
+    note: 'You cannot approve a bill you entered, or pay a bill you approved. A wrong draft can be cancelled. Lines with no account post to 5140 Operating.',
     form: {
       sections: [section('New vendor bill', [
         field('Vendor *', 'Example Power Company', 'select'), field('Bill no. *', 'EPC-0912'), field('Bill date *', '2026-09-05', 'date'),
@@ -178,11 +179,11 @@ export default [
       needs: [need('Vendor', 'vendors', 'The supplier must exist and be active'), need('Expense accounts', 'accounting', 'Chosen per bill line')],
       stages: [
         stage('Enter bill', 'vendor-bills', 'Saved as draft'),
-        stage('Second approval', 'vendor-bills', 'A different user approves and books'),
-        stage('Ledger entry', 'accounting', 'Expense and payable are posted', [link('Reports', 'finance-reports')]),
+        stage('Second approval', 'vendor-bills', 'A different user approves; expense and payable are posted', [link('Budgets', 'budgets')]),
+        stage('Payment', 'vendor-bills', 'Paid from a bank account by someone other than the approver', [link('Accounting', 'accounting')]),
       ],
-      arrows: ['approve', 'post'],
-      returnLabel: 'Check a draft carefully; this page has no edit or delete action.',
+      arrows: ['approve', 'pay'],
+      returnLabel: 'Something wrong in a draft? Cancel it and enter the bill again.',
     },
   }),
   entry({

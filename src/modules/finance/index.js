@@ -9,9 +9,10 @@ import * as billing from './billing.service.js';
 import * as payments from './payments.service.js';
 import * as aid from './aid.service.js';
 import * as ledger from './ledger.service.js';
+import * as payables from './payables.service.js';
 import { one, rows } from './shared.js';
 
-/** M10 Finance v3.1 — routes per backend docs/03 §5 "Finance v3.1", rules docs/13 §10.0 (F1–F24). */
+/** M10 Finance v3.1 — routes per backend docs/03 §5 "Finance v3.1", rules docs/13 §10.0 (F1–F26). */
 
 // Used by other modules (public site, HR, Admissions).
 export const listFeeStructures = setup.listPublicFeeStructures;
@@ -214,18 +215,24 @@ route('post', '/journals/:id/post', 'finance.journals.post', async (request, res
 route('post', '/journals/:id/reverse', 'finance.journals.post', async (request, response) => ok(response, await ledger.reverseJournal(param(request), z.object({ reason: z.string().trim().min(5).max(500) }).parse(request.body).reason, actor(request)), 'Journal reversed'));
 route('delete', '/journals/:id', 'finance.journals.delete', async (request, response) => { await ledger.deleteDraftJournal(param(request), actor(request)); ok(response, null, 'Deleted'); });
 
-route('get', '/budgets', 'finance.budgets.view', async (_request, response) => ok(response, await ledger.listBudgets()));
-route('post', '/budgets', 'finance.budgets.create', async (request, response) => created(response, await ledger.createBudget(z.object({ fiscalYearId: id, departmentId: id.optional(), name: z.string().trim().min(2).max(150), amount: money }).parse(request.body), actor(request)), 'Budget saved as draft'));
-route('post', '/budgets/:id/approve', 'finance.budgets.approve', async (request, response) => ok(response, await ledger.approveBudget(param(request), version.parse(request.body).version, actor(request)), 'Budget approved'));
-route('get', '/vendors', 'finance.vendors.view', async (_request, response) => ok(response, await ledger.listVendors()));
-route('post', '/vendors', 'finance.vendors.create', async (request, response) => created(response, await ledger.createVendor(z.object({ code, name: z.string().trim().min(2).max(180), taxId: z.string().trim().max(60).optional(), email: z.email().optional(), phone: z.string().trim().max(50).optional(), address: z.string().trim().max(500).optional() }).parse(request.body), actor(request)), 'Vendor added'));
-route('get', '/bills', 'finance.vendors.view', async (_request, response) => ok(response, await ledger.listBills()));
+route('get', '/budgets', 'finance.budgets.view', async (_request, response) => ok(response, await payables.listBudgets()));
+route('post', '/budgets', 'finance.budgets.create', async (request, response) => created(response, await payables.createBudget(z.object({ fiscalYearId: id, expenseAccountId: id, name: z.string().trim().min(2).max(150), amount: money }).parse(request.body), actor(request)), 'Budget saved as draft'));
+route('post', '/budgets/:id/approve', 'finance.budgets.approve', async (request, response) => ok(response, await payables.approveBudget(param(request), version.parse(request.body).version, actor(request)), 'Budget approved'));
+route('get', '/vendors', 'finance.vendors.view', async (_request, response) => ok(response, await payables.listVendors()));
+route('post', '/vendors', 'finance.vendors.create', async (request, response) => created(response, await payables.createVendor(z.object({ code, name: z.string().trim().min(2).max(180), taxId: z.string().trim().max(60).optional(), email: z.email().optional(), phone: z.string().trim().max(50).optional(), address: z.string().trim().max(500).optional() }).parse(request.body), actor(request)), 'Vendor added'));
+route('get', '/bills', 'finance.vendors.view', async (_request, response) => ok(response, await payables.listBills()));
+route('get', '/bills/:id', 'finance.vendors.view', async (request, response) => ok(response, await payables.getBill(param(request))));
 route('post', '/bills', 'finance.vendors.create', async (request, response) => {
   const body = z.object({ vendorId: id, billNo: z.string().trim().min(2).max(60), billDate: day, dueDate: day.optional(), description: z.string().trim().min(3).max(500), tax: z.coerce.number().min(0).default(0),
     lines: z.array(z.object({ description: z.string().trim().min(2).max(240), amount: money, expenseAccountId: id.optional() })).min(1).max(30) }).parse(request.body);
-  created(response, await ledger.createBill(body, actor(request)), 'Bill saved as draft');
+  created(response, await payables.createBill(body, actor(request)), 'Bill saved as draft');
 });
-route('post', '/bills/:id/approve', 'finance.vendors.update', async (request, response) => ok(response, await ledger.approveBill(param(request), actor(request)), 'Bill approved and booked'));
+route('post', '/bills/:id/approve', 'finance.vendors.update', async (request, response) => ok(response, await payables.approveBill(param(request), actor(request)), 'Bill approved and booked'));
+route('post', '/bills/:id/cancel', 'finance.vendors.update', async (request, response) => ok(response, await payables.cancelBill(param(request), actor(request)), 'Bill cancelled'));
+route('post', '/bills/:id/pay', 'finance.vendors.update', async (request, response) => {
+  const body = z.object({ amount: money, paidOn: day, bankAccountId: id, method: z.enum(['bank_transfer', 'cheque', 'cash']), reference: z.string().trim().max(120).optional() }).parse(request.body);
+  created(response, await payables.payBill(param(request), body, actor(request)), 'Payment recorded and booked');
+});
 
 route('get', '/reports/:name', 'finance.reports.view', async (request, response) => {
   const name = z.enum(['trial-balance', 'income-statement', 'balance-sheet', 'aging', 'collections', 'scholarships', 'programmes', 'defaulters']).parse(request.params.name);
