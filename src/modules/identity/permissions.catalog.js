@@ -61,6 +61,10 @@ export const SCOPED_CODES = new Set([
   'exams.section-results.view', 'exams.section-results.approve', 'exams.grade-changes.view', 'exams.grade-changes.approve', 'hr.leave-requests.view', 'hr.leave-requests.approve',
 ]);
 
+/** RS11 — the codes a role given for one building can use, next to the shared ones. Same rule: each of its routes filters by `request.scope`. */
+export const BUILDING_CODES = new Set(['hostel.hostels.view', 'hostel.hostels.create', 'hostel.hostels.update', 'hostel.allocations.view', 'hostel.allocations.create', 'hostel.allocations.update',
+  'hostel.applications.view', 'hostel.applications.approve', 'hostel.incidents.view', 'hostel.incidents.create', 'hostel.incidents.update']);
+
 /** Matches a code against a pattern: "*", "finance.*", "*.view", "finance.payments.create|view", "hr.*.view". */
 export function matches(pattern, code) {
   const want = pattern.split('.');

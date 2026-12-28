@@ -15,7 +15,7 @@ const w = { users: [], students: [], routes: [], vehicles: [] }; let server; let
 const query = (sql, replacements, type = QueryTypes.SELECT) => sequelize.query(sql, { replacements, type });
 const insert = async (sql, replacements) => (await query(sql, replacements, QueryTypes.INSERT))[0];
 async function call(path, { method = 'GET', body, as = 'admin' } = {}) {
-  const response = await fetch(`${base}/${as === 'admin' || as === 'other' ? 'admin' : 'student'}${path}`, { method, headers: { 'Content-Type': 'application/json', Cookie: w[as] }, body: body && JSON.stringify(body) });
+  const response = await fetch(`${base}/${['admin', 'other', 'near', 'far', 'both'].includes(as) ? 'admin' : 'student'}${path}`, { method, headers: { 'Content-Type': 'application/json', Cookie: w[as] }, body: body && JSON.stringify(body) });
   const json = await response.json();
   return { status: response.status, code: json.code, data: json.data, message: json.message, paths: (json.errors ?? []).map((item) => [item.path].flat().join('.')) };
 }
@@ -113,6 +113,36 @@ describe('Hostel rules', () => {
     const { data } = await post('/hostel/incidents', { ...body, registrationNo: w.bNo }); assert.equal(data.incidents[0].status, 'open');
     assert.equal((await post(`/hostel/incidents/${data.incidents[0].id}/close`, { actionTaken: 'Glass replaced' })).status, 200);
     assert.equal((await call('/hostel/hostels', { as: 'other' })).status, 403);
+  });
+  test('HS9, RS11 a warden of one hostel works only there', async () => {
+    const warden = (id, scopeType, scopeId) => query("INSERT INTO user_roles (user_id, role_id, scope_type, scope_id) SELECT :id, id, :scopeType, :scopeId FROM roles WHERE code = 'HOSTEL_WARDEN'", { id, scopeType, scopeId }, QueryTypes.INSERT);
+    const [elsewhere] = await query("SELECT b.id FROM buildings b JOIN rooms r ON r.building_id = b.id JOIN hostel_beds d ON d.room_id = r.id WHERE b.building_type = 'hostel' AND b.id <> :id LIMIT 1", { id: w.building });
+    await warden(await login('near', 'admin'), 'building', w.building); await warden(await login('far', 'admin'), 'building', elsewhere?.id ?? 999999); await warden(await login('both', 'admin'), 'global', 0);
+    const near = { as: 'near' }; const far = { as: 'far' };
+    assert.deepEqual((await call('/hostel/hostels', near)).data.hostels.map((row) => Number(row.id)), [w.building]);
+    assert.ok((await call('/hostel/hostels', { as: 'both' })).data.hostels.length >= 1);
+    const own = (await call(`/hostel/hostels/${w.building}`, near)).data; const bed = own.floors[0].rooms[0].beds.find((item) => !item.studentId); const taken = own.floors[0].rooms[0].beds.find((item) => item.studentId);
+    assert.equal((await call(`/hostel/hostels/${w.building}`, far)).status, 404);
+    assert.ok(!(await call(`/hostel/residents?termId=${w.term}`, far)).data.rows.some((row) => Number(row.buildingId) === w.building));
+    assert.deepEqual([...new Set((await call(`/hostel/residents?termId=${w.term}`, near)).data.rows.map((row) => Number(row.buildingId)))], [w.building]);
+    assert.ok(!(await call(`/hostel/free-beds?studentId=${w.aId}`, far)).data.some((row) => Number(row.buildingId) === w.building));
+    // Every change of another hostel is refused.
+    assert.equal((await post('/hostel/allocations', { studentId: w.aId, bedId: bed.id }, 'far')).status, 422);
+    assert.equal((await post(`/hostel/allocations/${taken.allocationId}/leave`, { reason: 'Test' }, 'far')).status, 404);
+    assert.equal((await post(`/hostel/allocations/${taken.allocationId}/move`, { bedId: bed.id, reason: 'Test move' }, 'far')).status, 404);
+    assert.equal((await call(`/hostel/beds/${bed.id}`, { method: 'PATCH', body: { status: 'out_of_service' }, ...far })).status, 404);
+    assert.equal((await post(`/hostel/hostels/${w.building}/beds`, {}, 'far')).status, 404);
+    assert.equal((await post('/hostel/incidents', { buildingId: w.building, category: 'other', date: today(), time: '00:00', description: 'Not my hostel, not my book' }, 'far')).status, 404);
+    assert.equal((await post(`/hostel/incidents/${own.incidents[0].id}/close`, { actionTaken: 'Nothing' }, 'far')).status, 404);
+    // Applications: the own hostel or no wish.
+    const request = (await post('/hostel/applications', { termId: w.term, buildingId: w.building }, 'a')).data.id; const shows = async (as) => (await call('/hostel/applications?status=submitted&pageSize=100', { as })).data.rows.some((row) => Number(row.id) === Number(request));
+    assert.deepEqual([await shows('near'), await shows('far'), await shows('both')], [true, false, true]);
+    assert.equal((await post(`/hostel/applications/${request}/refuse`, { reason: 'Not mine' }, 'far')).status, 404);
+    assert.equal((await post('/hostel/allocations', { studentId: w.aId, bedId: bed.id }, 'near')).status, 201);
+    // Money, clearance and the other modules stay closed.
+    assert.equal((await call(`/hostel/hostels/${w.building}/charges`, { method: 'PUT', body: { charges: [{ sharing: 2, amount: 1 }] }, ...near })).status, 403);
+    assert.equal((await post('/hostel/bills', { termId: w.term, dueDate: today() }, 'near')).status, 403);
+    assert.equal((await call('/students', near)).status, 403);
   });
 });
 

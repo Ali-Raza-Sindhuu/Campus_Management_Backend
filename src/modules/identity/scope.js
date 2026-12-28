@@ -4,6 +4,7 @@ import { selectOne } from '../../shared/db/query.js';
 /**
  * Role scope — docs/13 §14.0, rules RS1–RS10.
  * `request.scope` is null for university-wide access, or the ids of the departments the user may work in.
+ * For a role given for one building (RS11) the ids are building ids; only the hostel codes can carry them.
  * It is set only on routes declared with `requirePermission(code, { scoped: true })`; every other route refuses a scoped role.
  */
 const NOBODY = [0];

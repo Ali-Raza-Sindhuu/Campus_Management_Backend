@@ -1,24 +1,29 @@
 import { audit } from '../identity/index.js';
 import { notifyStudent } from '../comms/index.js';
+import { assertInScope, covers, inScope } from '../identity/scope.js';
 import { billedStudents, billService } from '../finance/index.js';
 import { dateOnly, exec, fail, fromLocal, insertRow, invalid, notFound, one, rows, today, transaction } from '../teaching/shared.js';
 
-/** Hostel (A-811, A-812) — docs/13 §12.2, rules HS1–HS8. Hostels are buildings of type hostel; their rooms are rooms. */
+/** Hostel (A-811, A-812) — docs/13 §12.2, rules HS1–HS9. Hostels are buildings of type hostel; their rooms are rooms.
+ * HS9: `scope` is null, or the ids of the hostels a warden is given for. */
 const log = (actor, action, entityType, entityId, after) => audit({ userId: actor.userId, action, entityType, entityId, after, context: actor.context });
 const HOSTEL = "b.building_type = 'hostel' AND b.deleted_at IS NULL";
 const once = (message) => (error) => { if (error?.original?.code === 'ER_DUP_ENTRY') throw fail(409, 'ALREADY_TAKEN', message); throw error; };
 /** Terms that can be applied for and billed: not over yet. */
 export const openTerms = (t) => rows('SELECT id, code, name, starts_on, ends_on FROM terms WHERE ends_on >= :day ORDER BY starts_on', { day: today() }, t);
 
-export async function hostels() {
+/** Applications a warden sees: for the own hostel, or without a wish. */
+const wishes = (scope) => (scope ? `(h.building_id IS NULL OR ${inScope(scope, 'h.building_id')})` : '1 = 1');
+
+export async function hostels(scope = null) {
   const [list, terms] = await Promise.all([
     rows(`SELECT b.id, b.code, b.name, b.gender_restriction, b.photo_url, COUNT(DISTINCT r.id) AS rooms, COUNT(d.id) AS beds, COUNT(a.id) AS taken, COALESCE(SUM(a.id IS NULL AND d.id IS NOT NULL AND (d.status <> 'available' OR r.status <> 'active')), 0) AS closed,
         (SELECT COUNT(*) FROM hostel_incidents i WHERE i.building_id = b.id AND i.status = 'open') AS incidents, (SELECT COALESCE(SUM(x.capacity), 0) FROM rooms x WHERE x.building_id = b.id AND x.deleted_at IS NULL AND x.room_type = 'hostel_room') AS places
       FROM buildings b LEFT JOIN rooms r ON r.building_id = b.id AND r.deleted_at IS NULL AND r.room_type = 'hostel_room' LEFT JOIN hostel_beds d ON d.room_id = r.id LEFT JOIN hostel_allocations a ON a.open_bed_id = d.id
-      WHERE ${HOSTEL} GROUP BY b.id ORDER BY b.name`, {}, undefined, ['rooms', 'beds', 'taken', 'closed', 'incidents', 'places']),
+      WHERE ${HOSTEL} AND ${inScope(scope, 'b.id')} GROUP BY b.id ORDER BY b.name`, {}, undefined, ['rooms', 'beds', 'taken', 'closed', 'incidents', 'places']),
     openTerms(),
   ]);
-  const waiting = await one("SELECT COUNT(*) AS n FROM hostel_applications WHERE status = 'submitted'", {}, undefined, ['n']);
+  const waiting = await one(`SELECT COUNT(*) AS n FROM hostel_applications h WHERE h.status = 'submitted' AND ${wishes(scope)}`, {}, undefined, ['n']);
   return { hostels: list.map((row) => ({ ...row, free: row.beds - row.taken - row.closed })), terms, waiting: waiting.n };
 }
 
@@ -28,9 +33,9 @@ export async function publicHostels() {
   return list.map(({ id, code, name, genderRestriction, free }) => ({ code, name, gender: genderRestriction, free: Math.max(0, free), charges: charges.filter((row) => Number(row.buildingId) === Number(id)).map(({ sharing, amount }) => ({ sharing, amount })) }));
 }
 
-const mustHostel = async (id, t) => { const row = await one(`SELECT b.id, b.code, b.name, b.gender_restriction FROM buildings b WHERE b.id = :id AND ${HOSTEL}`, { id }, t); if (!row) throw notFound('Hostel'); return row; };
-export async function hostel(id) {
-  const building = await mustHostel(id);
+const mustHostel = async (id, t, scope = null) => { assertInScope(scope, id, 'Hostel'); const row = await one(`SELECT b.id, b.code, b.name, b.gender_restriction FROM buildings b WHERE b.id = :id AND ${HOSTEL}`, { id }, t); if (!row) throw notFound('Hostel'); return row; };
+export async function hostel(id, scope = null) {
+  const building = await mustHostel(id, undefined, scope);
   const [floors, rooms, beds, charges, incidents] = await Promise.all([
     rows('SELECT id, level, name FROM floors WHERE building_id = :id ORDER BY level', { id }),
     rows("SELECT id, floor_id, code, number, capacity, status FROM rooms WHERE building_id = :id AND deleted_at IS NULL AND room_type = 'hostel_room' ORDER BY code", { id }, undefined, ['capacity']),
@@ -44,7 +49,7 @@ export async function hostel(id) {
 /** HS3 — beds follow the places of the room (Campus): A, B, C … Beds are added, never removed here. */
 export async function addBeds(id, actor) {
   const added = await transaction(async (t) => {
-    await mustHostel(id, t); await one('SELECT id FROM buildings WHERE id = :id FOR UPDATE', { id }, t); let n = 0;
+    await mustHostel(id, t, actor.scope); await one('SELECT id FROM buildings WHERE id = :id FOR UPDATE', { id }, t); let n = 0;
     for (const room of await rows("SELECT r.id, r.capacity, (SELECT COUNT(*) FROM hostel_beds d WHERE d.room_id = r.id) AS beds FROM rooms r WHERE r.building_id = :id AND r.deleted_at IS NULL AND r.room_type = 'hostel_room'", { id }, t, ['capacity', 'beds'])) for (let index = room.beds; index < Math.min(room.capacity, 26); index += 1) { await insertRow('hostel_beds', { roomId: room.id, bedNo: String.fromCharCode(65 + index) }, t); n += 1; }
     return n;
   });
@@ -55,6 +60,7 @@ export async function setBed(id, status, actor) {
   const buildingId = await transaction(async (t) => {
     const bed = await one('SELECT d.id, r.building_id FROM hostel_beds d JOIN rooms r ON r.id = d.room_id WHERE d.id = :id FOR UPDATE', { id }, t);
     if (!bed) throw notFound('Bed');
+    assertInScope(actor.scope, bed.buildingId, 'Bed');
     if (await one('SELECT id FROM hostel_allocations WHERE open_bed_id = :id', { id }, t)) throw fail(409, 'INVALID_STATE', 'Someone lives here. Move them first.');
     await exec('UPDATE hostel_beds SET status = :status WHERE id = :id', { id, status }, t);
     return bed.buildingId;
@@ -72,17 +78,17 @@ export async function saveCharges(id, list, actor) {
 
 const STUDENT = 's.id AS student_id, s.full_name, s.registration_no, s.gender, s.phone, p.code AS program_code';
 /** Beds a student can have: right hostel, bed and room in use, nobody in it. */
-export async function freeBeds({ studentId, buildingId }) {
+export async function freeBeds({ studentId, buildingId }, scope = null) {
   const student = await one('SELECT id, gender FROM students WHERE id = :studentId', { studentId });
   if (!student) throw notFound('Student');
   if (!['male', 'female'].includes(student.gender)) throw fail(409, 'GENDER_MISSING', 'The gender is not in the student record. Add it there first.');
   return rows(`SELECT d.id, d.bed_no, r.code AS room_code, r.capacity AS sharing, b.id AS building_id, b.name AS building_name, h.amount FROM hostel_beds d JOIN rooms r ON r.id = d.room_id JOIN buildings b ON b.id = r.building_id
     LEFT JOIN hostel_charges h ON h.building_id = b.id AND h.sharing = r.capacity LEFT JOIN hostel_allocations a ON a.open_bed_id = d.id
-    WHERE ${HOSTEL} AND b.gender_restriction IN ('none', :gender) AND d.status = 'available' AND r.status = 'active' AND r.deleted_at IS NULL AND a.id IS NULL ${buildingId ? 'AND b.id = :buildingId' : ''} ORDER BY b.name, r.code, d.bed_no`, { gender: student.gender, buildingId }, undefined, ['sharing', 'amount']);
+    WHERE ${HOSTEL} AND ${inScope(scope, 'b.id')} AND b.gender_restriction IN ('none', :gender) AND d.status = 'available' AND r.status = 'active' AND r.deleted_at IS NULL AND a.id IS NULL ${buildingId ? 'AND b.id = :buildingId' : ''} ORDER BY b.name, r.code, d.bed_no`, { gender: student.gender, buildingId }, undefined, ['sharing', 'amount']);
 }
-async function lockBed(bedId, gender, t) {
-  const bed = await one('SELECT d.id, d.bed_no, d.status, r.status AS room_status, r.code AS room_code, b.gender_restriction, b.name AS building_name FROM hostel_beds d JOIN rooms r ON r.id = d.room_id JOIN buildings b ON b.id = r.building_id WHERE d.id = :bedId FOR UPDATE', { bedId }, t);
-  if (!bed) throw invalid('bedId', 'Choose a bed.');
+async function lockBed(bedId, gender, t, scope) {
+  const bed = await one('SELECT d.id, d.bed_no, d.status, r.status AS room_status, r.code AS room_code, b.id AS building_id, b.gender_restriction, b.name AS building_name FROM hostel_beds d JOIN rooms r ON r.id = d.room_id JOIN buildings b ON b.id = r.building_id WHERE d.id = :bedId FOR UPDATE', { bedId }, t);
+  if (!bed || !covers(scope, bed.buildingId)) throw invalid('bedId', 'Choose a bed.');
   if (bed.genderRestriction !== 'none' && bed.genderRestriction !== gender) throw fail(409, 'WRONG_HOSTEL', `${bed.buildingName} is not for this student.`);
   if (bed.status !== 'available' || bed.roomStatus !== 'active') throw fail(409, 'BED_CLOSED', 'This bed is not in use now.');
   return bed;
@@ -93,7 +99,7 @@ export async function allocate({ studentId, bedId, fromDate }, actor) {
     const student = await one('SELECT id, gender, status FROM students WHERE id = :studentId FOR UPDATE', { studentId }, t);
     if (!student) throw notFound('Student');
     if (student.status !== 'active') throw fail(409, 'INVALID_STATE', 'Only an active student can live in the hostel.');
-    const bed = await lockBed(bedId, student.gender, t);
+    const bed = await lockBed(bedId, student.gender, t, actor.scope);
     if (await one('SELECT id FROM hostel_allocations WHERE open_student_id = :studentId', { studentId }, t)) throw fail(409, 'ALREADY_TAKEN', 'This student already has a bed.');
     const allocationId = await insertRow('hostel_allocations', { studentId, bedId, fromDate: fromDate ?? today(), createdBy: actor.userId }, t).catch(once('Someone was just given this bed.'));
     await exec("UPDATE hostel_applications SET status = 'accepted', decision_note = :note, decided_by = :userId, decided_at = NOW(3) WHERE student_id = :studentId AND status = 'submitted'", { studentId, userId: actor.userId, note: `${bed.buildingName}, room ${bed.roomCode}, bed ${bed.bedNo}` }, t);
@@ -103,13 +109,13 @@ export async function allocate({ studentId, bedId, fromDate }, actor) {
   await log(actor, 'allocate', 'hostel_allocation', id, { studentId, bedId });
   return { id };
 }
-const lockStay = async (id, t) => { const stay = await one('SELECT a.*, s.gender FROM hostel_allocations a JOIN students s ON s.id = a.student_id WHERE a.id = :id FOR UPDATE', { id }, t); if (!stay) throw notFound('Allocation'); if (stay.toDate) throw fail(409, 'INVALID_STATE', 'This stay has already ended.'); return stay; };
+const lockStay = async (id, t, scope) => { const stay = await one('SELECT a.*, s.gender, r.building_id FROM hostel_allocations a JOIN students s ON s.id = a.student_id JOIN hostel_beds d ON d.id = a.bed_id JOIN rooms r ON r.id = d.room_id WHERE a.id = :id FOR UPDATE', { id }, t); if (!stay) throw notFound('Allocation'); assertInScope(scope, stay.buildingId, 'Allocation'); if (stay.toDate) throw fail(409, 'INVALID_STATE', 'This stay has already ended.'); return stay; };
 /** HS4 — move: the old stay ends and a new one starts the same day, so the history stays true. */
 export async function move(id, { bedId, reason }, actor) {
   const next = await transaction(async (t) => {
-    const stay = await lockStay(id, t);
+    const stay = await lockStay(id, t, actor.scope);
     if (Number(stay.bedId) === Number(bedId)) throw invalid('bedId', 'The student is already in this bed.');
-    await lockBed(bedId, stay.gender, t); const day = today() < dateOnly(stay.fromDate) ? dateOnly(stay.fromDate) : today();
+    await lockBed(bedId, stay.gender, t, actor.scope); const day = today() < dateOnly(stay.fromDate) ? dateOnly(stay.fromDate) : today();
     await exec('UPDATE hostel_allocations SET to_date = :day, end_reason = :reason, ended_by = :userId WHERE id = :id', { id, day, reason: `Moved: ${reason}`, userId: actor.userId }, t);
     return insertRow('hostel_allocations', { studentId: stay.studentId, bedId, fromDate: day, createdBy: actor.userId }, t).catch(once('Someone was just given this bed.'));
   });
@@ -117,24 +123,25 @@ export async function move(id, { bedId, reason }, actor) {
   return { id: next };
 }
 export async function leave(id, { reason, toDate }, actor) {
-  await transaction(async (t) => { const stay = await lockStay(id, t); const day = toDate ?? today(); if (day < dateOnly(stay.fromDate) || day > today()) throw invalid('toDate', 'Choose a day of the stay, not later than today.'); await exec('UPDATE hostel_allocations SET to_date = :day, end_reason = :reason, ended_by = :userId WHERE id = :id', { id, day, reason, userId: actor.userId }, t); });
+  await transaction(async (t) => { const stay = await lockStay(id, t, actor.scope); const day = toDate ?? today(); if (day < dateOnly(stay.fromDate) || day > today()) throw invalid('toDate', 'Choose a day of the stay, not later than today.'); await exec('UPDATE hostel_allocations SET to_date = :day, end_reason = :reason, ended_by = :userId WHERE id = :id', { id, day, reason, userId: actor.userId }, t); });
   await log(actor, 'leave', 'hostel_allocation', id, { reason, toDate });
   return { id };
 }
 
 /* ── Applications ────────────────────────────────────────────────────────── */
 
-export async function listApplications({ status, q, page, pageSize }) {
-  const where = `1 = 1 ${status ? 'AND h.status = :status' : ''} ${q ? 'AND (s.full_name LIKE :like OR s.registration_no LIKE :like)' : ''}`; const params = { status, like: `%${q ?? ''}%`, limit: pageSize, offset: (page - 1) * pageSize };
+export async function listApplications({ status, q, page, pageSize }, scope = null) {
+  const where = `${wishes(scope)} ${status ? 'AND h.status = :status' : ''} ${q ? 'AND (s.full_name LIKE :like OR s.registration_no LIKE :like)' : ''}`; const params = { status, like: `%${q ?? ''}%`, limit: pageSize, offset: (page - 1) * pageSize };
   const [list, total, summary] = await Promise.all([
     rows(`SELECT h.id, h.status, h.sharing, h.note, h.decision_note, h.created_at, h.building_id, b.name AS building_name, t.name AS term_name, ${STUDENT} FROM hostel_applications h JOIN students s ON s.id = h.student_id JOIN programs p ON p.id = s.program_id JOIN terms t ON t.id = h.term_id LEFT JOIN buildings b ON b.id = h.building_id
       WHERE ${where} ORDER BY h.status = 'submitted' DESC, IF(h.status = 'submitted', h.id, -h.id) LIMIT :limit OFFSET :offset`, params, undefined, ['sharing']),
     one(`SELECT COUNT(*) AS n FROM hostel_applications h JOIN students s ON s.id = h.student_id WHERE ${where}`, params, undefined, ['n']),
-    rows('SELECT status, COUNT(*) AS n FROM hostel_applications GROUP BY status', {}, undefined, ['n']),
+    rows(`SELECT h.status, COUNT(*) AS n FROM hostel_applications h WHERE ${wishes(scope)} GROUP BY h.status`, {}, undefined, ['n']),
   ]);
   return { rows: list, count: total.n, summary: Object.fromEntries(summary.map((row) => [row.status, row.n])) };
 }
 export async function refuse(id, reason, actor) {
+  if (actor.scope && !await one(`SELECT h.id FROM hostel_applications h WHERE h.id = :id AND ${wishes(actor.scope)}`, { id })) throw notFound('Application');
   if (!await exec("UPDATE hostel_applications SET status = 'refused', decision_note = :reason, decided_by = :userId, decided_at = NOW(3) WHERE id = :id AND status = 'submitted'", { id, reason, userId: actor.userId })) throw fail(409, 'INVALID_STATE', 'This application is already answered.');
   await notifyStudent((await one('SELECT student_id FROM hostel_applications WHERE id = :id', { id })).studentId, { category: 'hostel', title: 'Hostel application not accepted', body: reason, link: '/student/hostel' });
   await log(actor, 'refuse', 'hostel_application', id, { reason });
@@ -143,10 +150,10 @@ export async function refuse(id, reason, actor) {
 
 /* ── Residents and bills ─────────────────────────────────────────────────── */
 
-export async function residents({ q, buildingId, termId }) {
+export async function residents({ q, buildingId, termId }, scope = null) {
   const terms = await openTerms(); const term = terms.find((row) => Number(row.id) === Number(termId)) ?? terms[0] ?? null; const bills = term ? await billedStudents('hostel', term.id) : new Map();
   const list = await rows(`SELECT a.id, a.from_date, d.bed_no, r.code AS room_code, r.capacity AS sharing, b.id AS building_id, b.name AS building_name, c.amount, ${STUDENT} FROM hostel_allocations a JOIN students s ON s.id = a.student_id JOIN programs p ON p.id = s.program_id JOIN hostel_beds d ON d.id = a.bed_id JOIN rooms r ON r.id = d.room_id JOIN buildings b ON b.id = r.building_id
-    LEFT JOIN hostel_charges c ON c.building_id = b.id AND c.sharing = r.capacity WHERE a.to_date IS NULL ${buildingId ? 'AND b.id = :buildingId' : ''} ${q ? 'AND (s.full_name LIKE :like OR s.registration_no LIKE :like OR r.code LIKE :like)' : ''} ORDER BY b.name, r.code, d.bed_no`, { buildingId, like: `%${q ?? ''}%` }, undefined, ['sharing', 'amount']);
+    LEFT JOIN hostel_charges c ON c.building_id = b.id AND c.sharing = r.capacity WHERE a.to_date IS NULL AND ${inScope(scope, 'b.id')} ${buildingId ? 'AND b.id = :buildingId' : ''} ${q ? 'AND (s.full_name LIKE :like OR s.registration_no LIKE :like OR r.code LIKE :like)' : ''} ORDER BY b.name, r.code, d.bed_no`, { buildingId, like: `%${q ?? ''}%` }, undefined, ['sharing', 'amount']);
   return { term, terms, rows: list.map((row) => { const bill = bills.get(Number(row.studentId)); return { ...row, bill: bill ? { id: bill.id, invoiceNo: bill.invoiceNo, total: Number(bill.total), balance: Number(bill.balance) } : null }; }) };
 }
 /** HS6 — bill everyone living in a hostel for a term. */
@@ -164,12 +171,13 @@ export async function addIncident({ registrationNo, date, time, ...input }, acto
   const student = registrationNo ? await one('SELECT id FROM students WHERE registration_no = :registrationNo', { registrationNo }) : null;
   if (registrationNo && !student) throw invalid('registrationNo', 'No student has this number.');
   if (date > today()) throw invalid('date', 'It cannot be in the future.');
-  await mustHostel(input.buildingId);
+  await mustHostel(input.buildingId, undefined, actor.scope);
   const id = await insertRow('hostel_incidents', { ...input, studentId: student?.id ?? null, happenedAt: fromLocal(date, time), recordedBy: actor.userId });
   await log(actor, 'create', 'hostel_incident', id, input);
   return hostel(input.buildingId);
 }
 export async function closeIncident(id, actionTaken, actor) {
+  if (actor.scope) assertInScope(actor.scope, (await one('SELECT building_id FROM hostel_incidents WHERE id = :id', { id }))?.buildingId, 'Incident');
   if (!await exec("UPDATE hostel_incidents SET status = 'closed', action_taken = :actionTaken WHERE id = :id AND status = 'open'", { id, actionTaken })) throw fail(409, 'INVALID_STATE', 'This incident is already closed.');
   await log(actor, 'close', 'hostel_incident', id, { actionTaken });
   return { id };

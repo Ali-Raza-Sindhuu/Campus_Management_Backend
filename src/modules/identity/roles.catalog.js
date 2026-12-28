@@ -19,7 +19,7 @@ const ROLES = [
   { code: 'PAYROLL_OFFICER', name: 'Payroll Officer', description: 'Prepares payroll runs and pay setup.', grant: ['hr.payroll-runs.view|create|calculate', 'hr.salary-structures.*', 'hr.setup.view|create', 'hr.loans.view|create', 'dashboard.*'] },
   { code: 'FACILITIES_MANAGER', name: 'Facilities Manager', description: 'Buildings, rooms, bookings and maintenance.', grant: ['campus.*', 'dashboard.*'] },
   { code: 'LIBRARIAN', name: 'Librarian', description: 'Library catalogue and circulation.', grant: ['library.*', 'students.clearance.view|approve', 'comms.tickets.*', 'dashboard.*'] },
-  { code: 'HOSTEL_WARDEN', name: 'Hostel Warden', description: 'Hostel allocations and incidents.', grant: ['hostel.*', 'students.clearance.view|approve', 'comms.tickets.*', 'dashboard.*'] },
+  { code: 'HOSTEL_WARDEN', optionalScope: 'building', name: 'Hostel Warden', description: 'Hostel allocations and incidents.', grant: ['hostel.*', 'students.clearance.view|approve', 'comms.tickets.*', 'dashboard.*'] },
   { code: 'TRANSPORT_MANAGER', name: 'Transport Manager', description: 'Routes, vehicles and subscriptions.', grant: ['transport.*', 'students.clearance.view|approve', 'comms.tickets.*', 'dashboard.*'] },
   { code: 'CONTENT_EDITOR', name: 'Content Editor', description: 'Public website content.', grant: ['content.*', 'dashboard.*'] },
   { code: 'STUDENT_AFFAIRS', name: 'Student Affairs', description: 'Discipline, student requests and ID cards.', grant: ['students.discipline-cases.*', 'students.status-requests.view|approve', 'students.id-cards.view|create', 'students.letters.view|create|approve', 'students.students.view', 'comms.tickets.*', 'dashboard.*'] },
@@ -30,6 +30,8 @@ export const SUPER_ADMIN = 'SUPER_ADMIN';
 
 /** RS1 — roles that are always given for one department or faculty: { HOD: 'department', DEAN: 'faculty' }. */
 export const ROLE_SCOPE = Object.fromEntries(ROLES.filter((role) => role.scope).map((role) => [role.code, role.scope]));
+/** RS11 — roles that are given for the whole university or for one building: { HOSTEL_WARDEN: 'building' }. */
+export const OPTIONAL_SCOPE = Object.fromEntries(ROLES.filter((role) => role.optionalScope).map((role) => [role.code, role.optionalScope]));
 
 export const SYSTEM_ROLES = ROLES.map((role) => ({
   ...role,

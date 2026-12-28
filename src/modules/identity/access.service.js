@@ -8,7 +8,7 @@ import { insertRow, json, toApi } from '../../shared/db/query.js';
 import { audit, loadAccess } from './auth.service.js';
 import { hashPassword, publicId } from './crypto.js';
 import { clearTwoStep } from './twoStep.service.js';
-import { ROLE_SCOPE, SUPER_ADMIN } from './roles.catalog.js';
+import { OPTIONAL_SCOPE, ROLE_SCOPE, SUPER_ADMIN } from './roles.catalog.js';
 
 /**
  * Accounts, roles, sessions and the audit log (A-961 … A-965) — docs/13 §14.0, rules SE1–SE10 and RS1–RS10.
@@ -77,14 +77,14 @@ const USER_SORT = { name: 'u.full_name', username: 'u.username', lastLogin: 'u.l
 const USER_FROM = 'FROM users u LEFT JOIN employees e ON e.user_id = u.id LEFT JOIN students s ON s.user_id = u.id';
 
 /** RS1 — the department or faculty of a `user_roles ur` row. */
-const SCOPE_COLUMNS = "ur.scope_type, NULLIF(ur.scope_id, 0) AS scope_id, COALESCE(sd.code, sf.code) AS scope_code, COALESCE(sd.name, sf.name) AS scope_name";
-const SCOPE_JOIN = "LEFT JOIN departments sd ON ur.scope_type = 'department' AND sd.id = ur.scope_id LEFT JOIN faculties sf ON ur.scope_type = 'faculty' AND sf.id = ur.scope_id";
+const SCOPE_COLUMNS = "ur.scope_type, NULLIF(ur.scope_id, 0) AS scope_id, COALESCE(sd.code, sf.code, sb.code) AS scope_code, COALESCE(sd.name, sf.name, sb.name) AS scope_name";
+const SCOPE_JOIN = "LEFT JOIN departments sd ON ur.scope_type = 'department' AND sd.id = ur.scope_id LEFT JOIN faculties sf ON ur.scope_type = 'faculty' AND sf.id = ur.scope_id LEFT JOIN buildings sb ON ur.scope_type = 'building' AND sb.id = ur.scope_id";
 const needsScope = (code, scopeType) => Boolean(ROLE_SCOPE[code]) && scopeType !== ROLE_SCOPE[code];
 
-/** Departments and faculties a scoped role can be given for. */
+/** Departments, faculties and hostels a role can be given for. */
 export async function listScopes() {
   const [departments, faculties] = await Promise.all(['departments', 'faculties'].map((table) => rows(`SELECT id, code, name FROM ${table} WHERE deleted_at IS NULL ORDER BY code`)));
-  return { departments, faculties };
+  return { departments, faculties, hostels: await rows("SELECT id, code, name FROM buildings WHERE building_type = 'hostel' AND deleted_at IS NULL ORDER BY name") };
 }
 
 async function rolesOf(userIds, transaction) {
@@ -153,7 +153,7 @@ async function assignRoles(actor, userId, list, transaction) {
   const known = new Set(before.map(key)); const wanted = new Set(list.map(key));
   const changed = [...before.filter((row) => !wanted.has(key(row))), ...list.filter((row) => !known.has(key(row)))];
   if (!changed.length) return null;
-  if (new Set(list.map((row) => `${row.roleId}|${row.scopeId ?? 0}`)).size !== list.length) throw invalid('roles', 'Each role can be given once, or once for each department or faculty.');
+  if (new Set(list.map((row) => `${row.roleId}|${row.scopeId ?? 0}`)).size !== list.length) throw invalid('roles', 'Each role can be given once, or once for each department, faculty or hostel.');
   if (list.some((row) => row.validTo && row.validFrom && row.validTo < row.validFrom)) throw invalid('roles', 'A role must end after it starts.');
   const names = await rows('SELECT id, code, name, status FROM roles WHERE id IN (:ids)', { ids: [...before, ...list].map((row) => row.roleId) }, transaction);
   const byId = new Map(names.map((row) => [Number(row.id), row]));
@@ -161,14 +161,16 @@ async function assignRoles(actor, userId, list, transaction) {
   if (list.some((row) => byId.get(row.roleId).status !== 'active' && !before.some((old) => Number(old.roleId) === row.roleId))) throw invalid('roles', 'A disabled role cannot be given.');
   const scopes = await listScopes();
   const scopeOf = (row) => {
-    const type = ROLE_SCOPE[byId.get(Number(row.roleId)).code];
-    return type ? { type, item: scopes[type === 'faculty' ? 'faculties' : 'departments'].find((item) => Number(item.id) === Number(row.scopeId)) } : null;
+    const { code } = byId.get(Number(row.roleId)); const type = ROLE_SCOPE[code] ?? (Number(row.scopeId) ? OPTIONAL_SCOPE[code] : null);
+    return type ? { type, item: scopes[{ faculty: 'faculties', department: 'departments', building: 'hostels' }[type]].find((item) => Number(item.id) === Number(row.scopeId)) } : null;
   };
   for (const row of list) {
     const { name } = byId.get(row.roleId); const scope = scopeOf(row);
-    if (scope && !scope.item) throw invalid('roles', `Choose the ${scope.type} for ${name}.`);
+    if (scope && !scope.item) throw invalid('roles', `Choose the ${scope.type === 'building' ? 'hostel' : scope.type} for ${name}.`);
     if (!scope && row.scopeId) throw invalid('roles', `${name} is given for the whole university.`);
   }
+  // RS11: all hostels already includes each one.
+  for (const row of list) if (OPTIONAL_SCOPE[byId.get(row.roleId).code] && !row.scopeId && list.some((other) => other.roleId === row.roleId && other.scopeId)) throw invalid('roles', `${byId.get(row.roleId).name} is given for all hostels already. Remove the single hostel or choose one here.`);
   await assertMayGrant(actor, changed.map((row) => row.roleId), transaction);
   await exec('DELETE FROM user_roles WHERE user_id = :userId', { userId }, transaction);
   for (const row of list) await insertRow('user_roles', { userId, roleId: row.roleId, scopeType: scopeOf(row)?.type ?? 'global', scopeId: row.scopeId ?? 0, validFrom: row.validFrom ?? null, validTo: row.validTo ?? null }, transaction);
@@ -274,7 +276,7 @@ export async function listRoles() {
     rows(`${ROLE_SELECT} ORDER BY r.is_system, r.code <> :code, r.name`, { code: SUPER_ADMIN }, undefined, ROLE_NUMERIC),
     rows('SELECT rp.role_id, p.module, COUNT(*) AS granted FROM role_permissions rp JOIN permissions p ON p.id = rp.permission_id GROUP BY rp.role_id, p.module', {}, undefined, ['granted']),
   ]);
-  return list.map((role) => ({ ...role, scope: ROLE_SCOPE[role.code] ?? null, modules: Object.fromEntries(modules.filter((row) => Number(row.roleId) === Number(role.id)).map((row) => [row.module, row.granted])) }));
+  return list.map((role) => ({ ...role, scope: ROLE_SCOPE[role.code] ?? null, optionalScope: OPTIONAL_SCOPE[role.code] ?? null, modules: Object.fromEntries(modules.filter((row) => Number(row.roleId) === Number(role.id)).map((row) => [row.module, row.granted])) }));
 }
 
 export async function roleDetail(id) {
@@ -284,7 +286,7 @@ export async function roleDetail(id) {
     permissionCodes([id]),
     rows(`SELECT u.id, u.full_name, u.username, u.status, ur.valid_from, ur.valid_to, ${SCOPE_COLUMNS}, (${VALID_NOW}) AS in_force FROM user_roles ur JOIN users u ON u.id = ur.user_id ${SCOPE_JOIN} WHERE ur.role_id = :id ORDER BY u.full_name, scope_code`, { id }),
   ]);
-  return { ...role, scope: ROLE_SCOPE[role.code] ?? null, permissions, users: users.map((row) => ({ ...row, inForce: Boolean(row.inForce) && !needsScope(role.code, row.scopeType) })) };
+  return { ...role, scope: ROLE_SCOPE[role.code] ?? null, optionalScope: OPTIONAL_SCOPE[role.code] ?? null, permissions, users: users.map((row) => ({ ...row, inForce: Boolean(row.inForce) && !needsScope(role.code, row.scopeType) })) };
 }
 
 export async function permissionCatalogue() {

@@ -5,8 +5,8 @@ import { AppError } from '../../shared/errors/AppError.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { DUMMY_HASH, hashPassword, newToken, passwordProblems, sha256, verifyPassword } from './crypto.js';
 import { useSecondStep } from './twoStep.service.js';
-import { SCOPED_CODES, SHARED_CODES } from './permissions.catalog.js';
-import { ROLE_SCOPE, SUPER_ADMIN } from './roles.catalog.js';
+import { BUILDING_CODES, SCOPED_CODES, SHARED_CODES } from './permissions.catalog.js';
+import { OPTIONAL_SCOPE, ROLE_SCOPE, SUPER_ADMIN } from './roles.catalog.js';
 
 const MAX_FAILURES = 5;
 const LOCK_MINUTES = 15;
@@ -29,18 +29,28 @@ export async function loadAccess(userId) {
     WHERE ur.user_id = :userId AND r.status = 'active'
       AND (ur.valid_from IS NULL OR ur.valid_from <= CURDATE()) AND (ur.valid_to IS NULL OR ur.valid_to >= CURDATE())`, { userId });
   // RS1: a scoped role without its scope opens nothing.
-  const roles = held.filter((role) => role.scopeType === (ROLE_SCOPE[role.code] ?? 'global'));
+  const roles = held.filter((role) => role.scopeType === (ROLE_SCOPE[role.code] ?? 'global') || (OPTIONAL_SCOPE[role.code] && role.scopeType === OPTIONAL_SCOPE[role.code]));
   const access = { roles, permissions: [], scopes: {}, heads: [], deans: [], isSuperAdmin: roles.some((role) => role.code === SUPER_ADMIN) };
   if (!roles.length) return access;
-  const [grants, departments] = await Promise.all([
+  const [grants, departments, buildings] = await Promise.all([
     select('SELECT ur.id, p.code FROM user_roles ur JOIN role_permissions rp ON rp.role_id = ur.role_id JOIN permissions p ON p.id = rp.permission_id WHERE ur.id IN (:ids) ORDER BY p.code', { ids: roles.map((role) => role.id) }),
-    roles.some((role) => role.scopeType !== 'global') ? select('SELECT id, faculty_id FROM departments WHERE deleted_at IS NULL') : [],
+    roles.some((role) => ['department', 'faculty'].includes(role.scopeType)) ? select('SELECT id, faculty_id FROM departments WHERE deleted_at IS NULL') : [],
+    roles.some((role) => role.scopeType === 'building') ? select('SELECT id FROM buildings WHERE deleted_at IS NULL') : [],
   ]);
   const everywhere = new Set();
   const scopes = {};
   for (const role of roles) {
     const codes = grants.filter((row) => Number(row.id) === Number(role.id)).map((row) => row.code);
     if (role.scopeType === 'global') { codes.forEach((code) => everywhere.add(code)); continue; }
+    if (role.scopeType === 'building') {
+      // RS11: a building role holds building ids. Its codes are never those of a department role, so the two kinds of id cannot mix.
+      const here = buildings.some((row) => Number(row.id) === Number(role.scopeId));
+      for (const code of codes) {
+        if (SHARED_CODES.has(code)) everywhere.add(code);
+        else if (here && BUILDING_CODES.has(code)) (scopes[code] ??= new Set()).add(Number(role.scopeId));
+      }
+      continue;
+    }
     const key = role.scopeType === 'faculty' ? 'facultyId' : 'id';
     const ids = departments.filter((row) => Number(row[key]) === Number(role.scopeId)).map((row) => Number(row.id));
     access[role.scopeType === 'faculty' ? 'deans' : 'heads'].push(...ids);
