@@ -57,22 +57,6 @@ export async function run(sequelize) {
     return made;
   });
 
-  await part('seats and invigilators', 'exam_seats', async () => {
-    const { papers, failed } = await seatAllPapers(Number(term.id), 'final', controller);
-    if (failed.length) console.log(`  exams: ${failed.map((row) => `${row.courseCode}: ${row.reason}`).join('; ')}`);
-    const teachers = (await rows("SELECT user_id FROM employees WHERE is_faculty = 1 AND status = 'active' AND user_id IS NOT NULL ORDER BY id")).map((row) => Number(row.user_id));
-    let turn = 0;
-    for (const room of await rows("SELECT a.id FROM exam_room_allocations a JOIN exam_sessions x ON x.id = a.exam_session_id WHERE x.term_id = :id AND x.exam_type = 'final' ORDER BY x.starts_at, a.id", { id: term.id })) {
-      for (const role of ['chief', 'assistant']) {
-        for (let tries = 0; tries < teachers.length; tries += 1) {
-          const userId = teachers[turn % teachers.length]; turn += 1;
-          try { await assignInvigilator(Number(room.id), userId, role, controller); break; } catch (error) { if (error.status !== 409) throw error; }
-        }
-      }
-    }
-    return papers;
-  });
-
   await part('early registrations', 'student_enrollments', async () => {
     if (!next) return 0;
     const students = (await rows("SELECT id FROM students WHERE registration_no IN ('NBU-FA24-000103', 'NBU-FA24-000105', 'NBU-FA24-000107') AND status = 'active' ORDER BY id")).map((row) => Number(row.id));
@@ -104,5 +88,22 @@ export async function run(sequelize) {
     await exec("UPDATE student_enrollments SET status = 'withdrawn', status_reason = 'Withdrawal approved: medical', status_changed_at = DATE_SUB(NOW(), INTERVAL 50 DAY) WHERE student_id = :student AND class_section_id = :section AND status = 'registered'", { student: leaving.id, section: section.id });
     await exec("UPDATE class_sections SET enrolled_count = (SELECT COUNT(*) FROM student_enrollments e WHERE e.class_section_id = class_sections.id AND e.status IN ('registered', 'completed')) WHERE id = :id", { id: section.id });
     return next ? 5 : 2;
+  });
+
+  // After the withdrawal above, so nobody who left a course gets a seat.
+  await part('seats and invigilators', 'exam_seats', async () => {
+    const { papers, failed } = await seatAllPapers(Number(term.id), 'final', controller);
+    if (failed.length) console.log(`  exams: ${failed.map((row) => `${row.courseCode}: ${row.reason}`).join('; ')}`);
+    const teachers = (await rows("SELECT user_id FROM employees WHERE is_faculty = 1 AND status = 'active' AND user_id IS NOT NULL ORDER BY id")).map((row) => Number(row.user_id));
+    let turn = 0;
+    for (const room of await rows("SELECT a.id FROM exam_room_allocations a JOIN exam_sessions x ON x.id = a.exam_session_id WHERE x.term_id = :id AND x.exam_type = 'final' ORDER BY x.starts_at, a.id", { id: term.id })) {
+      for (const role of ['chief', 'assistant']) {
+        for (let tries = 0; tries < teachers.length; tries += 1) {
+          const userId = teachers[turn % teachers.length]; turn += 1;
+          try { await assignInvigilator(Number(room.id), userId, role, controller); break; } catch (error) { if (error.status !== 409) throw error; }
+        }
+      }
+    }
+    return papers;
   });
 }

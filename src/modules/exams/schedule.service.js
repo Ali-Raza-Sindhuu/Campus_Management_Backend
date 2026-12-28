@@ -306,7 +306,7 @@ export async function seatAllPapers(termId, examType, actor) {
 
 export const listSeats = (sessionId) => rows(`SELECT a.id AS allocation_id, r.code AS room_code, x.seat_no, s.registration_no, s.full_name FROM exam_seats x
   JOIN exam_room_allocations a ON a.id = x.exam_room_allocation_id JOIN rooms r ON r.id = a.room_id JOIN student_enrollments e ON e.id = x.student_enrollment_id
-  JOIN students s ON s.id = e.student_id WHERE a.exam_session_id = :sessionId ORDER BY r.code, x.seat_no`, { sessionId });
+  JOIN students s ON s.id = e.student_id WHERE a.exam_session_id = :sessionId AND e.status IN ('registered', 'completed') ORDER BY r.code, x.seat_no`, { sessionId });
 
 /** EX4 — an invigilator cannot be in two rooms at overlapping times. */
 export async function assignInvigilator(allocationId, userId, role, actor) {
