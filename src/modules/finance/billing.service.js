@@ -23,7 +23,7 @@ const PAYMENT_METHODS = { bank_challan: 'bank challan', online_gateway: '1Bill /
 export async function issueInvoice(data, actor, transaction) {
   const total = round2(data.lines.reduce((sum, line) => sum + Number(line.amount), 0));
   if (total <= 0) throw fail(422, 'VALIDATION_FAILED', 'An invoice total must be more than zero.');
-  const issueDate = isoDay(data.issueDate ?? new Date());
+  const issueDate = isoDay(data.issueDate ?? undefined);
   if (data.dueDate < issueDate) throw fail(422, 'VALIDATION_FAILED', 'Please correct the highlighted fields', [{ path: 'dueDate', message: 'The due date cannot be before the issue date' }]);
   const invoiceNo = await nextNumber('INV', issueDate, transaction);
   const invoiceId = await insertRow('invoices', {

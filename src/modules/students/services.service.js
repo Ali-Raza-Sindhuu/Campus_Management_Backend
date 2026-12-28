@@ -181,12 +181,17 @@ export async function listClearance() {
     GROUP BY r.id ORDER BY r.status = 'completed', r.created_at DESC`);
 }
 
-export async function getClearance(id) {
+/** ST14 — an office marks only its own item; `students.clearance.update` (Registrar) marks any. Departments have no office role, so the Registrar marks theirs. */
+const OFFICE_CODE = { library: 'library.circulation.update', finance: 'finance.invoices.update', hostel: 'hostel.allocations.update', transport: 'transport.subscriptions.update', examinations: 'exams.transcripts.create' };
+export const officeMarker = (can) => (office) => can('students.clearance.update') || Boolean(OFFICE_CODE[office] && can(OFFICE_CODE[office]));
+
+export async function getClearance(id, mayMark = () => true) {
   const request = await one(`SELECT r.id, r.student_id, r.purpose, r.status, r.created_at, r.completed_at, s.registration_no, s.full_name, p.code AS program_code
     FROM clearance_requests r JOIN students s ON s.id = r.student_id JOIN programs p ON p.id = s.program_id WHERE r.id = :id`, { id });
   if (!request) throw notFound('Clearance request');
   request.items = await rows(`SELECT i.id, i.office, i.status, i.remarks, i.updated_at, u.full_name AS cleared_by_name FROM clearance_items i
     LEFT JOIN users u ON u.id = i.cleared_by WHERE i.request_id = :id ORDER BY FIELD(i.office, ${CLEARANCE_OFFICES.map((office) => `'${office}'`).join(', ')})`, { id });
+  request.items = request.items.map((item) => ({ ...item, canMark: mayMark(item.office) }));
   const account = await studentFinanceAccount(request.studentId).catch(() => null);
   request.financeOutstanding = account ? Number(account.outstanding) : null;
   return request;
@@ -213,10 +218,11 @@ export async function myClearance(userId) {
   return latest ? getClearance(latest.id) : null;
 }
 
-export async function updateClearanceItem(id, { status, remarks }, actor) {
+export async function updateClearanceItem(id, { status, remarks }, actor, mayMark = () => true) {
   const outcome = await inTransaction(async (transaction) => {
     const item = await one('SELECT i.*, r.student_id, r.status AS request_status FROM clearance_items i JOIN clearance_requests r ON r.id = i.request_id WHERE i.id = :id FOR UPDATE', { id }, transaction);
     if (!item) throw notFound('Clearance item');
+    if (!mayMark(item.office)) throw fail(403, 'FORBIDDEN', `Only the ${item.office} office or the Registrar can mark this item.`);
     if (item.requestStatus === 'completed') throw fail(409, 'INVALID_STATE', 'This clearance is already complete.');
     if (item.office === 'finance' && status === 'cleared') {
       const account = await studentFinanceAccount(item.studentId).catch(() => null);
@@ -232,5 +238,5 @@ export async function updateClearanceItem(id, { status, remarks }, actor) {
     return { requestId: item.requestId, office: item.office, completed };
   });
   await audit({ userId: actor.userId, action: 'clearance_item', entityType: 'clearance_item', entityId: id, after: { status, remarks, ...outcome }, context: actor.context });
-  return getClearance(outcome.requestId);
+  return getClearance(outcome.requestId, mayMark);
 }

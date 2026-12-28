@@ -2,7 +2,7 @@ import { sequelize } from '../../db/connection.js';
 import { audit } from '../identity/index.js';
 import { exec, fail, insertRow, notFound, one, rows } from './shared.js';
 
-/** Final projects and theses — docs/13 §8.0 ST19 (A-413). Supervisors and students read them in their own portals. */
+/** Final projects and theses — docs/13 §8.0 ST20 (A-413). Supervisors and students read them in their own portals. */
 
 const RUNNING = "('proposed', 'active')";
 const PROJECT = `SELECT v.id, v.student_id, v.title, v.status, v.supervisor_employee_id AS supervisor_id, v.co_supervisor_employee_id AS co_supervisor_id, v.created_at, s.full_name, s.registration_no, p.code AS program_code, b.code AS batch_code,

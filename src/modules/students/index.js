@@ -1,7 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { created, handle, ok, paginated } from '../../shared/http/response.js';
-import { auditContext, recordInScope, requirePermission, requirePortal } from '../identity/index.js';
+import { accessOf, auditContext, can, recordInScope, requirePermission, requirePortal } from '../identity/index.js';
 import { requireSession } from '../identity/guards.js';
 import * as records from './records.service.js';
 import * as lifecycle from './lifecycle.service.js';
@@ -101,11 +101,12 @@ route('post', '/students/:id/id-card', 'students.id-cards.create', async (reques
 route('get', '/students/:id/id-card/print', 'students.id-cards.view', async (request, response) => ok(response, await services.cardPrintData(id.parse(request.params.id))));
 
 // Clearance (ST14)
+const marker = async (request) => { const access = await accessOf(request); return services.officeMarker((code) => can(access, code)); };
 route('get', '/students/clearance', 'students.clearance.view', async (_request, response) => ok(response, await services.listClearance()));
-route('get', '/students/clearance/:id', 'students.clearance.view', async (request, response) => ok(response, await services.getClearance(id.parse(request.params.id))));
+route('get', '/students/clearance/:id', 'students.clearance.view', async (request, response) => ok(response, await services.getClearance(id.parse(request.params.id), await marker(request))));
 route('post', '/students/:id/clearance', 'students.clearance.create', async (request, response) => created(response, { id: await services.startClearance(id.parse(request.params.id), z.object({ purpose: z.enum(['graduation', 'withdrawal']) }).parse(request.body).purpose, actor(request)) }, 'Clearance started'));
 route('patch', '/students/clearance/items/:id', 'students.clearance.approve', async (request, response) => ok(response, await services.updateClearanceItem(id.parse(request.params.id),
-  z.object({ status: z.enum(['pending', 'cleared', 'blocked', 'not_applicable']), remarks: optional(text(1, 1000)) }).parse(request.body), actor(request)), 'Clearance updated'));
+  z.object({ status: z.enum(['pending', 'cleared', 'blocked', 'not_applicable']), remarks: optional(text(1, 1000)) }).parse(request.body), actor(request), await marker(request)), 'Clearance updated'));
 
 // Import (ST15)
 const importBody = z.object({ rows: z.array(z.record(z.string(), z.any())).min(1).max(1000) });
@@ -119,7 +120,7 @@ route('delete', '/students/:id/photo', 'students.students.update', async (reques
 adminRouter.get('/students/:id/photo', scopedView, recordInScope('Student'), handle(async (request, response) => sendPhoto(response, await photos.photoFile(id.parse(request.params.id)))));
 
 // Single student — keep after the fixed paths above
-// Final projects (ST19)
+// Final projects (ST20)
 const project = z.object({ title: text(5, 240), supervisorId: id, coSupervisorId: optional(id) });
 route('get', '/students/projects', 'students.projects.view', async (request, response) => ok(response, await projects.listProjects(z.object({ status: z.enum(['proposed', 'active', 'completed', 'cancelled']).optional(), search: z.string().trim().max(100).optional() }).parse(request.query))));
 route('get', '/students/projects/supervisors', 'students.projects.view', async (_request, response) => ok(response, await projects.supervisors()));

@@ -135,7 +135,7 @@ export async function recordSettledPayment({ invoiceId, paidOn, paidVia, referen
   const invoice = await one('SELECT id, payer_type, payer_id, balance FROM invoices WHERE id = :invoiceId FOR UPDATE', { invoiceId }, transaction);
   if (!invoice || invoice.balance <= 0) return null;
   const vouchers = await rows("SELECT id, amount, paid FROM challans WHERE invoice_id = :invoiceId AND status IN ('unpaid','partially_paid') ORDER BY sequence, id", { invoiceId }, transaction);
-  const day = isoDay(paidOn ?? new Date());
+  const day = isoDay(paidOn ?? undefined);
   const receiptNo = await nextNumber('RCP', day, transaction);
   const method = paidVia === 'counter' ? 'cash' : 'bank_challan';
   const paymentId = await insertRow('payments', { receiptNo, payerType: invoice.payerType, payerId: invoice.payerId, amount: invoice.balance, lateFee: 0, method, bankReference: reference ?? null, paidOn: day,

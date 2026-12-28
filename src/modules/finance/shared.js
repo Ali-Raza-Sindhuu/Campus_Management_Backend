@@ -1,3 +1,4 @@
+import { pakistanToday } from '../../shared/lib/day.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
 import { insertRow, toApi } from '../../shared/db/query.js';
@@ -7,7 +8,7 @@ import { AppError } from '../../shared/errors/AppError.js';
 
 export const MONEY = ['amount', 'total', 'paid', 'balance', 'lateFee', 'debit', 'credit', 'debitTotal', 'creditTotal', 'value', 'subtotal', 'tax', 'spent', 'perSemester', 'semesterTotal'];
 export const round2 = (value) => Math.round(Number(value) * 100) / 100;
-export const isoDay = (value = new Date()) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10));
+export const isoDay = (value = pakistanToday()) => (value instanceof Date ? value.toISOString().slice(0, 10) : String(value).slice(0, 10));
 export const daysBetween = (from, to) => Math.round((Date.parse(isoDay(to)) - Date.parse(isoDay(from))) / 86_400_000);
 export const addDays = (day, days) => isoDay(new Date(Date.parse(isoDay(day)) + days * 86_400_000));
 

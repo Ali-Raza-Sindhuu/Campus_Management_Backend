@@ -3,14 +3,14 @@ import assert from 'node:assert/strict';
 import { publicId } from '../src/modules/identity/crypto.js';
 import { insert, query, startApi } from './support/people.js';
 
-/** Rules that join two modules: convocation and entry-test rooms (EX15, AD8, CA6), final projects (ST19), self-assessment (HR18), complaints (AD15). */
+/** Rules that join two modules: convocation and entry-test rooms (EX15, AD8, CA6), final projects (ST20), self-assessment (HR18), complaints (AD15). */
 let api; const w = {};
 const post = (path, body = {}, as) => api.call(path, { method: 'POST', body, as });
 const YEAR = new Date().getFullYear() + 3;
 
 before(async () => {
   api = await startApi('lnk');
-  await api.person('admin', 'admin', 'SUPER_ADMIN'); const teacher = await api.person('teacher', 'teacher'); const student = await api.person('student', 'student');
+  await api.person('admin', 'admin', 'SUPER_ADMIN'); await api.person('librarian', 'admin', 'LIBRARIAN'); await api.person('registrar', 'admin', 'REGISTRAR'); const teacher = await api.person('teacher', 'teacher'); const student = await api.person('student', 'student');
   const [like] = await query('SELECT department_id, designation_id FROM employees WHERE is_faculty = 1 LIMIT 1'); const [batch] = await query('SELECT id, program_id, intake_term_id FROM batches ORDER BY id LIMIT 1');
   const employee = (no, userId) => insert("INSERT INTO employees (public_id, employee_no, user_id, full_name, department_id, designation_id, employment_type, is_faculty, joining_date, status) VALUES (:p, :no, :userId, 'Link Test Teacher', :dep, :des, 'permanent', 1, '2020-01-01', 'active')", { p: publicId(), no: `T-${no}-${api.suffix}`, userId, dep: like.department_id, des: like.designation_id });
   w.teacher = await employee('A', teacher); w.second = await employee('B', null); w.employees = [w.teacher, w.second];
@@ -21,6 +21,7 @@ before(async () => {
 });
 after(() => api.stop([
   'DELETE FROM appraisal_self_assessments WHERE cycle_id = :cycle', 'DELETE FROM appraisals WHERE cycle_id = :cycle', 'DELETE FROM appraisal_cycles WHERE id = :cycle', 'DELETE FROM thesis_supervisions WHERE student_id = :student',
+  'DELETE i FROM clearance_items i JOIN clearance_requests r ON r.id = i.request_id WHERE r.student_id = :student', 'DELETE FROM clearance_requests WHERE student_id = :student',
   'DELETE FROM students WHERE id = :student', 'DELETE FROM employees WHERE id IN (:employees)', 'DELETE FROM room_bookings WHERE booked_by IN (:users)', 'DELETE FROM convocations WHERE title LIKE :title', 'DELETE FROM admission_grievances WHERE application_id = :applicationId',
   "DELETE FROM audit_logs WHERE entity_type = 'admission_grievance' AND actor_user_id IS NULL AND created_at > DATE_SUB(NOW(), INTERVAL 1 HOUR)",
 ], { ...w, title: `%${api.suffix}`, applicationId: w.application.id }));
@@ -36,7 +37,7 @@ describe('Links between modules', () => {
     await api.good(`/admin/exams/convocations/${w.convocation}/cancel`, { method: 'POST' }); assert.equal((await booked()).length, 0);
     assert.equal((await post(`/admin/exams/convocations/${w.convocation}/cancel`)).code, 'INVALID_STATE');
   });
-  test('ST19 one running project, two different teachers, visible in both portals', async () => {
+  test('ST20 one running project, two different teachers, visible in both portals', async () => {
     const project = { studentId: w.student, title: `Rainfall maps ${api.suffix}`, supervisorId: w.teacher, coSupervisorId: w.teacher };
     assert.deepEqual((await post('/admin/students/projects', project)).paths, ['coSupervisorId']);
     const { id } = await api.good('/admin/students/projects', { method: 'POST', body: { ...project, coSupervisorId: w.second } }, 201);
@@ -73,6 +74,13 @@ describe('Links between modules', () => {
     assert.equal(seen.filter((row) => row.status === 'resolved' && row.response === 'The money will be returned.').length, 1); assert.ok(!JSON.stringify(seen).includes('Ask Finance'));
     assert.deepEqual((await post('/admin/admissions/grievances', { applicationNo: 'APP-NONE-00000', category: 'fee', description: complaint.description })).paths, ['applicationNo']);
     assert.equal((await post('/admin/admissions/grievances', { applicationNo, category: 'fee', description: complaint.description })).status, 201);
+  });
+  test('ST14 an office marks only its own clearance item; the Registrar marks any', async () => {
+    const { id } = await api.good(`/admin/students/${w.student}/clearance`, { method: 'POST', body: { purpose: 'graduation' } }, 201); const seen = await api.good(`/admin/students/clearance/${id}`, { as: 'librarian' });
+    const item = Object.fromEntries(seen.items.map((row) => [row.office, row])); assert.deepEqual(seen.items.filter((row) => row.canMark).map((row) => row.office), ['library']);
+    const mark = (office, as) => api.call(`/admin/students/clearance/items/${item[office].id}`, { method: 'PATCH', body: { status: 'cleared' }, as });
+    assert.equal((await mark('hostel', 'librarian')).code, 'FORBIDDEN'); assert.equal((await mark('library', 'librarian')).status, 200);
+    assert.equal((await mark('department', 'registrar')).status, 200); assert.equal((await mark('hostel', 'registrar')).status, 200);
   });
   test('CA6 an entry test cannot take a room while a class meets there', async () => {
     const [slot] = await query(`SELECT s.room_id, s.day_of_week, s.start_time, DATE_FORMAT(t.classes_start_on, '%Y-%m-%d') AS starts, r.exam_capacity FROM timetable_slots s JOIN rooms r ON r.id = s.room_id AND r.exam_capacity > 0 AND r.is_bookable = 1 AND r.status = 'active' JOIN class_sections cs ON cs.id = s.class_section_id

@@ -30,8 +30,9 @@ export async function startApi(tag) {
   /** Runs the clean-up statements in order, then removes the people. Every statement may use :users and the given values. */
   async function stop(statements = [], values = {}) {
     const users = Object.values(people).map((row) => row.id);
-    for (const sql of [...statements, 'DELETE FROM audit_logs WHERE actor_user_id IN (:users)', "DELETE FROM auth_sessions WHERE realm = 'member' AND subject_id IN (:users)", 'DELETE FROM user_roles WHERE user_id IN (:users)', 'DELETE FROM users WHERE id IN (:users)']) await run(sql, { users, ...values });
-    server.close(); await sequelize.close();
+    try {
+      for (const sql of [...statements, 'DELETE FROM audit_logs WHERE actor_user_id IN (:users)', "DELETE FROM auth_sessions WHERE realm = 'member' AND subject_id IN (:users)", 'DELETE FROM user_roles WHERE user_id IN (:users)', 'DELETE FROM users WHERE id IN (:users)']) await run(sql, { users, ...values });
+    } finally { server.close(); await sequelize.close(); } // an open server would keep the test run waiting for ever
   }
   const good = async (path, options, status = 200) => { const result = await call(path, options); assert.equal(result.status, status, `${path}: ${result.message} ${result.paths}`); return result.data; };
   return { suffix, people, call, good, person, stop };

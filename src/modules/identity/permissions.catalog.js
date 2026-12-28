@@ -20,7 +20,7 @@ const modules = {
   },
   students: {
     students: CRUD, 'status-requests': [...CRUD, 'approve'], transfers: [...CRUD, 'approve'], holds: CRUD, 'discipline-cases': [...CRUD, 'approve'],
-    'id-cards': CRUD, clearance: [...CRUD, 'approve'], requests: [...CRUD, 'approve'], imports: ['view', 'create'], 'term-activation': ['view', 'create'], standing: ['view', 'update'], projects: ['view', 'create', 'update'],
+    'id-cards': CRUD, clearance: [...CRUD, 'approve'], imports: ['view', 'create'], 'term-activation': ['view', 'create'], standing: ['view', 'update'], projects: ['view', 'create', 'update'],
   },
   exams: {
     schedule: [...CRUD, 'publish'], seating: CRUD, 'section-results': ['view', 'update', 'approve', 'controller-approve', 'publish', 'export'],
@@ -36,13 +36,13 @@ const modules = {
     attendance: CRUD, 'payroll-runs': [...CRUD, 'calculate', 'approve', 'post'], 'salary-structures': CRUD, loans: CRUD, appraisals: [...CRUD, 'approve'],
     training: CRUD, separations: [...CRUD, 'approve'], setup: CRUD,
   },
-  library: { catalogue: CRUD, circulation: CRUD, members: CRUD, reservations: CRUD, fines: CRUD },
+  library: { catalogue: CRUD, circulation: CRUD, reservations: CRUD, fines: CRUD },
   hostel: { hostels: CRUD, applications: [...CRUD, 'approve'], allocations: CRUD, 'fee-plans': CRUD, incidents: CRUD },
   transport: { routes: CRUD, vehicles: CRUD, subscriptions: CRUD },
   content: { pages: [...CRUD, 'publish'], posts: [...CRUD, 'publish'], banners: [...CRUD, 'publish'], faqs: CRUD, leadership: CRUD, 'contact-messages': ['view', 'update', 'delete', 'export'], media: CRUD },
-  comms: { announcements: [...CRUD, 'publish'], 'email-outbox': ['view', 'update'], tickets: CRUD },
-  reports: { catalogue: ['view', 'export'], exports: ['view', 'create', 'delete'] },
-  settings: { institution: ['view', 'update'], sequences: ['view', 'update'], 'email-templates': CRUD, 'document-templates': CRUD, system: ['view', 'update'] },
+  comms: { announcements: [...CRUD, 'publish'] },
+  reports: { catalogue: ['view', 'export'] },
+  settings: { institution: ['view', 'update'], sequences: ['view', 'update'], 'document-templates': CRUD, system: ['view', 'update'] },
   access: { users: [...CRUD, 'manage'], roles: CRUD, permissions: ['view'], sessions: ['view', 'delete'], 'audit-logs': ['view', 'export'] },
 };
 

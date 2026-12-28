@@ -1,3 +1,4 @@
+import { pakistanToday } from '../../shared/lib/day.js';
 import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
@@ -58,7 +59,7 @@ export async function setVacancyStatus(id, status, actor) {
   const before = await vacancy(id);
   if (status === 'published') {
     if (before.status === 'closed') throw conflict('A closed vacancy cannot be re-published; create a new one.');
-    if (String(before.closesOn).slice(0, 10) < new Date().toISOString().slice(0, 10)) throw conflict('Move the closing date into the future before publishing.');
+    if (String(before.closesOn).slice(0, 10) < pakistanToday()) throw conflict('Move the closing date into the future before publishing.');
   }
   await sequelize.query(`UPDATE vacancies SET status = :status, is_public = IF(:status = 'published', 1, 0),
     published_at = IF(:status = 'published', COALESCE(published_at, NOW(3)), published_at), version = version + 1 WHERE id = :id`,

@@ -1,3 +1,4 @@
+import { pakistanToday } from '../../shared/lib/day.js';
 import { plural } from '../../shared/lib/plural.js';
 import { QueryTypes } from 'sequelize';
 import { sequelize } from '../../db/connection.js';
@@ -10,8 +11,6 @@ import { inScope } from '../identity/scope.js';
 
 const conflict = (message) => new AppError(409, 'VALIDATION_FAILED', message);
 const exec = (sql, replacements, transaction) => sequelize.query(sql, { replacements, transaction, type: QueryTypes.UPDATE });
-/** The server's local calendar date (UTC would still be yesterday in Pakistan until 05:00). */
-const localToday = () => { const now = new Date(); return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };
 export const LATE_AFTER = '09:15';
 export const CASUAL_MAX_DAYS = 5;
 
@@ -182,7 +181,7 @@ export async function cancelLeave(id, actor) {
   const request = await selectOne('SELECT * FROM leave_requests WHERE id = :id', { id });
   if (!request) throw notFound('Leave request not found');
   if (!['submitted', 'approved'].includes(request.status)) throw conflict('Only a pending or approved request can be cancelled.');
-  const today = localToday();
+  const today = pakistanToday();
   if (request.status === 'approved' && String(request.fromDate).slice(0, 10) <= today) throw conflict('Leave that has started cannot be cancelled; record the return in attendance instead.');
   await sequelize.transaction(async (transaction) => {
     await exec("UPDATE leave_requests SET status = 'cancelled', version = version + 1 WHERE id = :id", { id }, transaction);
@@ -238,7 +237,7 @@ export async function recordAttendance(input, actor) {
   if (!employee) throw notFound('Employee not found');
   if (input.date < String(employee.joiningDate).slice(0, 10)) throw conflict('This date is before the employee joined.');
   if (employee.leftOn && input.date > String(employee.leftOn).slice(0, 10)) throw conflict('This date is after the employee left.');
-  if (input.date > localToday()) throw conflict('Attendance cannot be marked for a future date.');
+  if (input.date > pakistanToday()) throw conflict('Attendance cannot be marked for a future date.');
   const working = await workingDates(input.date, input.date);
   if (!working.length) throw conflict('This is a weekend or a holiday on the Academic calendar.');
   const leave = await selectOne("SELECT id FROM leave_requests WHERE employee_id = :employeeId AND status = 'approved' AND :date BETWEEN from_date AND to_date", input);
@@ -256,7 +255,7 @@ export async function recordAttendance(input, actor) {
 
 /** Mark every current employee without a record present for one working day (leave rows stay). */
 export async function markDayPresent(date, departmentId, actor) {
-  if (date > localToday()) throw conflict('Attendance cannot be marked for a future date.');
+  if (date > pakistanToday()) throw conflict('Attendance cannot be marked for a future date.');
   if (!(await workingDates(date, date)).length) throw conflict('This is a weekend or a holiday on the Academic calendar.');
   const [, affected] = await sequelize.query(`INSERT INTO staff_attendance (employee_id, attendance_date, check_in, source, status, recorded_by)
     SELECT e.id, :date, '09:00:00', 'manual', 'present', :userId FROM employees e

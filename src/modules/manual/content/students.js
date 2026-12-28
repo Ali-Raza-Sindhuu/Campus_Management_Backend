@@ -246,7 +246,7 @@ export default [
       'Click "Clear", "Not applicable" or "Block" for that office.',
       'The request completes on its own when every item is cleared or not applicable.',
     ],
-    note: 'Offices: library, finance, hostel, transport, department and examinations. Finance cannot clear while money is outstanding; library, hostel and transport cannot while books, a bed or a seat are held. A completed request is locked.',
+    note: 'Each office sees buttons only on its own item; the Registrar can mark any and marks the department item. Finance cannot clear while money is outstanding; library, hostel and transport cannot while books, a bed or a seat are held. A completed request is locked.',
     form: {
       sections: [section('Ayesha Example · Graduation clearance', [field('Office', 'Library', 'readonly'), field('Remarks (optional)', 'All books returned')])],
       actions: ['Block', 'Not applicable', 'Clear'],
