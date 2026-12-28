@@ -204,7 +204,7 @@ export async function previewActivation({ termId, programId, batchId }) {
     if (row.termStatus === 'activated') skip = 'Already activated';
     else if (row.termStatus === 'frozen') skip = 'Term frozen';
     else if (row.status !== 'active') skip = `Status is ${row.status.replace('_', ' ')}`;
-    else if (row.academicStanding === 'dismissal_recommended') skip = 'Dismissal recommended — Registrar decision pending';
+    else if (row.academicStanding === 'dismissal_recommended') skip = 'The Registrar must decide about dismissal first';
     else if (row.intakeStartsOn && String(row.intakeStartsOn).slice(0, 10) > String(term.startsOn).slice(0, 10)) skip = 'Intake term is later than this term';
     else if (next > Number(row.totalSemesters ?? 8) + Number(rules.maxExtraSemesters)) skip = 'Exceeds the maximum duration';
     return { studentId: row.id, registrationNo: row.registrationNo, fullName: row.fullName, programCode: row.programCode, batchCode: row.batchCode, semesterNo: skip ? null : next, skip };
