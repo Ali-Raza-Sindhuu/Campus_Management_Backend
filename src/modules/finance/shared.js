@@ -117,7 +117,7 @@ export async function autoJournal({ sourceType, sourceId, date, narration, lines
   for (const line of lines) {
     const debit = round2(line.debit ?? 0); const credit = round2(line.credit ?? 0);
     if (debit === 0 && credit === 0) continue;
-    resolved.push({ accountId: line.accountId ?? await accountId(line.code, transaction), debit, credit, memo: line.memo ?? null });
+    resolved.push({ accountId: line.accountId ?? await accountId(line.code, transaction), debit, credit, memo: line.memo ?? null, costCenterId: line.costCenterId ?? null });
   }
   const debits = round2(resolved.reduce((sum, line) => sum + line.debit, 0));
   const credits = round2(resolved.reduce((sum, line) => sum + line.credit, 0));

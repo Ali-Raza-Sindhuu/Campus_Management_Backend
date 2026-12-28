@@ -1,6 +1,7 @@
 import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
+import { checkOrderBill, openCostCenter } from './purchasing.service.js';
 import { assertSod, autoJournal, exec, fail, notFound, one, round2, rows } from './shared.js';
 
 /** Budgets, vendors and vendor bills — docs/13 §10.0 F25, F26 (A-610, A-611, A-613). */
@@ -47,8 +48,8 @@ export async function createVendor(data, actor) {
 }
 
 // ── Vendor bills (F25): entered → approved by another person → paid by someone other than the approver ─
-const BILL = `SELECT b.id, b.bill_no, b.bill_date, b.due_date, b.description, b.subtotal, b.tax, b.total, b.paid, b.total - b.paid AS balance, b.status, b.created_by, b.approved_by, v.code AS vendor_code, v.name AS vendor_name,
-  cu.full_name AS created_by_name, au.full_name AS approved_by_name FROM bills b JOIN vendors v ON v.id = b.vendor_id LEFT JOIN users cu ON cu.id = b.created_by LEFT JOIN users au ON au.id = b.approved_by`;
+const BILL = `SELECT b.id, b.bill_no, b.bill_date, b.due_date, b.description, b.subtotal, b.tax, b.total, b.paid, b.total - b.paid AS balance, b.status, b.created_by, b.approved_by, b.purchase_order_id, o.order_no, cc.code AS cost_center_code, cc.name AS cost_center_name, v.code AS vendor_code, v.name AS vendor_name,
+  cu.full_name AS created_by_name, au.full_name AS approved_by_name FROM bills b JOIN vendors v ON v.id = b.vendor_id LEFT JOIN purchase_orders o ON o.id = b.purchase_order_id LEFT JOIN cost_centers cc ON cc.id = b.cost_center_id LEFT JOIN users cu ON cu.id = b.created_by LEFT JOIN users au ON au.id = b.approved_by`;
 const BILL_NUMBERS = ['subtotal', 'tax', 'total', 'paid', 'balance'];
 export const listBills = () => rows(`${BILL} ORDER BY b.bill_date DESC, b.id DESC`, {}, undefined, BILL_NUMBERS);
 export async function getBill(id) {
@@ -67,10 +68,12 @@ export async function createBill(data, actor) {
   for (const [index, line] of data.lines.entries()) if (line.expenseAccountId) await expenseAccount(line.expenseAccountId, `lines.${index}.expenseAccountId`);
   const subtotal = round2(data.lines.reduce((sum, line) => sum + line.amount, 0));
   const id = await sequelize.transaction(async (transaction) => {
+    await openCostCenter(data.costCenterId, 'costCenterId', transaction);
+    const orderCenter = data.purchaseOrderId ? await checkOrderBill({ ...data, total: round2(subtotal + data.tax) }, transaction) : null;
     const same = await one('SELECT id, status FROM bills WHERE vendor_id = :vendorId AND bill_no = :billNo FOR UPDATE', { vendorId: data.vendorId, billNo: data.billNo }, transaction, []);
     if (same && same.status !== 'cancelled') throw fail(409, 'DUPLICATE_CODE', 'This vendor bill number is already recorded.', [{ path: 'billNo', message: 'Duplicate bill number' }]);
     if (same) await exec("UPDATE bills SET bill_no = CONCAT(LEFT(bill_no, 40), ' (cancelled ', id, ')') WHERE id = :id", { id: same.id }, transaction);
-    const billId = await insertRow('bills', { vendorId: data.vendorId, billNo: data.billNo, billDate: data.billDate, dueDate: data.dueDate ?? null, description: data.description, subtotal, tax: data.tax, total: round2(subtotal + data.tax), paid: 0, status: 'draft', createdBy: actor.userId }, transaction);
+    const billId = await insertRow('bills', { vendorId: data.vendorId, purchaseOrderId: data.purchaseOrderId ?? null, costCenterId: data.costCenterId ?? orderCenter, billNo: data.billNo, billDate: data.billDate, dueDate: data.dueDate ?? null, description: data.description, subtotal, tax: data.tax, total: round2(subtotal + data.tax), paid: 0, status: 'draft', createdBy: actor.userId }, transaction);
     for (const line of data.lines) await insertRow('bill_lines', { billId, description: line.description, amount: line.amount, expenseAccountId: line.expenseAccountId ?? null }, transaction);
     return billId;
   });
@@ -79,7 +82,7 @@ export async function createBill(data, actor) {
 }
 
 const lockedBill = async (id, transaction) => {
-  const bill = await one('SELECT id, bill_no, bill_date, status, total, tax, paid, created_by, approved_by FROM bills WHERE id = :id FOR UPDATE', { id }, transaction, ['total', 'tax', 'paid']);
+  const bill = await one('SELECT id, bill_no, bill_date, status, total, tax, paid, created_by, approved_by, cost_center_id FROM bills WHERE id = :id FOR UPDATE', { id }, transaction, ['total', 'tax', 'paid']);
   if (!bill) throw notFound('Bill');
   return bill;
 };
@@ -92,7 +95,7 @@ export async function approveBill(id, actor) {
     const lines = await rows('SELECT amount, expense_account_id FROM bill_lines WHERE bill_id = :id', { id }, transaction);
     await exec("UPDATE bills SET status = 'approved', approved_by = :userId WHERE id = :id", { id, userId: actor.userId }, transaction);
     await autoJournal({ sourceType: 'bill', sourceId: id, date: bill.billDate, narration: `Vendor bill ${bill.billNo} approved`,
-      lines: [...lines.map((line) => (line.expenseAccountId ? { accountId: line.expenseAccountId, debit: line.amount } : { code: '5140', debit: line.amount })), { code: '5140', debit: bill.tax, memo: 'Tax' }, { code: '2150', credit: bill.total }], userId: actor.userId }, transaction);
+      lines: [...lines.map((line) => ({ ...(line.expenseAccountId ? { accountId: line.expenseAccountId } : { code: '5140' }), debit: line.amount, costCenterId: bill.costCenterId })), { code: '5140', debit: bill.tax, memo: 'Tax', costCenterId: bill.costCenterId }, { code: '2150', credit: bill.total }], userId: actor.userId }, transaction);
   });
   await audit({ userId: actor.userId, action: 'approve', entityType: 'bill', entityId: id, context: actor.context });
   return { id, status: 'approved' };

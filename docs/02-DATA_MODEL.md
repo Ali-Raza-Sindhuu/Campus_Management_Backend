@@ -232,12 +232,12 @@ Migration 0028 creates M09. Result publication requires a locked assessment sche
 | `fiscal_years` / `fiscal_periods` | id, code, starts_on, ends_on, status (`open`,`closed`) |
 | `journal_entries` [v] | id, entry_no U, entry_date, fiscal_period_id FK, source_type, source_id, narration, status (`draft`,`posted`,`reversed`), posted_by |
 | `journal_lines` | id, journal_entry_id FK, account_id FK, debit, credit, cost_center_id FK (department), memo — Σdebit = Σcredit enforced in service |
-| `cost_centers` | id, code U, name, department_id FK |
+| `cost_centers` | id, code U, name, department_id FK null, status (F28) |
 | `budgets` [v] | id, fiscal_year_id FK, expense_account_id FK (one budget per account and year), name, amount, status (`draft`,`approved`), created_by. Spent is never stored: it is read from posted journals (F26) |
 | `vendors` [v] | id, code U, name, ntn, strn, contact, bank details, status |
 | `bills` / `bill_lines` | bill: id, vendor_id FK, bill_no (U per vendor), bill_date, due_date, subtotal, tax, total, paid, status (`draft`,`approved`,`partially_paid`,`paid`,`cancelled`), created_by, approved_by; line: description, amount, expense_account_id FK |
 | `bill_payments` | id, bill_id FK, bank_account_id FK, amount, paid_on, method (`bank_transfer`,`cheque`,`cash`), reference, paid_by FK (F25) |
-| `purchase_orders` | not built |
+| `purchase_orders` [v] / `purchase_order_lines` (migration 0064) | order: order_no U, vendor_id, cost_center_id null, order_date, needed_by, description, subtotal, tax, total, status (`draft`,`approved`,`partly_received`,`received`,`cancelled`), created_by, approved_by, approved_at; line: description, quantity, unit_price, amount, expense_account_id null, received_qty. `bills` has purchase_order_id and cost_center_id (F27, F28) |
 
 | `student_finance_profiles` | id, student_id FK U, guardian_atl (on FBR Active Taxpayers List — decides 236I), guardian_ntn, notes, updated_by |
 | `finance_sequences` | name PK (`invoice-YY`, `receipt-YY`, `consumer-YY`, …), next_value — gap-free numbering under row lock |

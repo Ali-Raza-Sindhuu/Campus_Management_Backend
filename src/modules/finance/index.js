@@ -10,6 +10,7 @@ import * as payments from './payments.service.js';
 import * as aid from './aid.service.js';
 import * as ledger from './ledger.service.js';
 import * as payables from './payables.service.js';
+import * as purchasing from './purchasing.service.js';
 import { one, rows } from './shared.js';
 
 /** M10 Finance v3.1 — routes per backend docs/03 §5 "Finance v3.1", rules docs/13 §10.0 (F1–F26). */
@@ -208,7 +209,7 @@ route('post', '/fiscal-periods/:id/:action', 'finance.accounts.update', async (r
 route('get', '/journals', 'finance.journals.view', async (request, response) => ok(response, await ledger.listJournals(z.object({ status: z.enum(['draft', 'posted', 'reversed']).optional(), source: z.string().max(30).optional() }).parse(request.query))));
 route('get', '/journals/:id', 'finance.journals.view', async (request, response) => ok(response, await ledger.getJournal(param(request))));
 route('post', '/journals', 'finance.journals.create', async (request, response) => {
-  const body = z.object({ entryDate: day, narration: z.string().trim().min(3).max(500), lines: z.array(z.object({ accountId: id, debit: z.coerce.number().min(0), credit: z.coerce.number().min(0), memo: z.string().trim().max(240).optional() })
+  const body = z.object({ entryDate: day, narration: z.string().trim().min(3).max(500), lines: z.array(z.object({ accountId: id, debit: z.coerce.number().min(0), credit: z.coerce.number().min(0), memo: z.string().trim().max(240).optional(), costCenterId: id.optional() })
     .refine((line) => line.debit > 0 || line.credit > 0, { message: 'Enter a debit or a credit' })).min(2).max(40) }).parse(request.body);
   created(response, await ledger.createJournal(body, actor(request)), 'Journal saved as draft');
 });
@@ -224,7 +225,7 @@ route('post', '/vendors', 'finance.vendors.create', async (request, response) =>
 route('get', '/bills', 'finance.vendors.view', async (_request, response) => ok(response, await payables.listBills()));
 route('get', '/bills/:id', 'finance.vendors.view', async (request, response) => ok(response, await payables.getBill(param(request))));
 route('post', '/bills', 'finance.vendors.create', async (request, response) => {
-  const body = z.object({ vendorId: id, billNo: z.string().trim().min(2).max(60), billDate: day, dueDate: day.optional(), description: z.string().trim().min(3).max(500), tax: z.coerce.number().min(0).default(0),
+  const body = z.object({ vendorId: id, billNo: z.string().trim().min(2).max(60), billDate: day, dueDate: day.optional(), description: z.string().trim().min(3).max(500), tax: z.coerce.number().min(0).default(0), purchaseOrderId: id.optional(), costCenterId: id.optional(),
     lines: z.array(z.object({ description: z.string().trim().min(2).max(240), amount: money, expenseAccountId: id.optional() })).min(1).max(30) }).parse(request.body);
   created(response, await payables.createBill(body, actor(request)), 'Bill saved as draft');
 });
@@ -234,6 +235,22 @@ route('post', '/bills/:id/pay', 'finance.vendors.update', async (request, respon
   const body = z.object({ amount: money, paidOn: day, bankAccountId: id, method: z.enum(['bank_transfer', 'cheque', 'cash']), reference: z.string().trim().max(120).optional() }).parse(request.body);
   created(response, await payables.payBill(param(request), body, actor(request)), 'Payment recorded and booked');
 });
+
+// Cost centres (F28) and purchase orders (F27)
+const centre = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,30}$/, 'Use 2–30 letters, digits or -'), name: z.string().trim().min(2, 'Enter a name').max(150), departmentId: id.nullish(), status: z.enum(['active', 'inactive']).default('active') });
+route('get', '/cost-centers', 'finance.accounts.view', async (_request, response) => ok(response, await purchasing.listCostCenters()));
+route('post', '/cost-centers', 'finance.accounts.create', async (request, response) => created(response, await purchasing.saveCostCenter(null, centre.parse(request.body), actor(request)), 'Cost centre added'));
+route('put', '/cost-centers/:id', 'finance.accounts.update', async (request, response) => ok(response, await purchasing.saveCostCenter(param(request), centre.parse(request.body), actor(request)), 'Cost centre saved'));
+const quantity = z.coerce.number().positive('Enter a number above 0').max(1_000_000);
+const order = z.object({ vendorId: id, costCenterId: id.optional(), orderDate: day, neededBy: day.optional(), description: z.string().trim().min(3, 'Say what the order is for').max(500), tax: z.coerce.number().min(0).max(1e10).default(0),
+  lines: z.array(z.object({ description: z.string().trim().min(2).max(240), quantity, unitPrice: money, expenseAccountId: id.optional() })).min(1).max(40) });
+route('get', '/purchase-orders', 'finance.vendors.view', async (_request, response) => ok(response, await purchasing.listOrders()));
+route('get', '/purchase-orders/:id', 'finance.vendors.view', async (request, response) => ok(response, await purchasing.getOrder(param(request))));
+route('post', '/purchase-orders', 'finance.vendors.create', async (request, response) => created(response, await purchasing.saveOrder(null, order.parse(request.body), actor(request)), 'Order saved as draft'));
+route('put', '/purchase-orders/:id', 'finance.vendors.update', async (request, response) => ok(response, await purchasing.saveOrder(param(request), order.extend({ version: id }).parse(request.body), actor(request)), 'Order saved'));
+route('post', '/purchase-orders/:id/approve', 'finance.vendors.update', async (request, response) => ok(response, await purchasing.approveOrder(param(request), version.parse(request.body).version, actor(request)), 'Order approved'));
+route('post', '/purchase-orders/:id/receive', 'finance.vendors.update', async (request, response) => ok(response, await purchasing.receiveOrder(param(request), z.object({ version: id, lines: z.array(z.object({ id, quantity })).min(1, 'Enter what arrived') }).parse(request.body), actor(request)), 'Goods received'));
+route('post', '/purchase-orders/:id/cancel', 'finance.vendors.update', async (request, response) => ok(response, await purchasing.cancelOrder(param(request), version.parse(request.body).version, actor(request)), 'Order cancelled'));
 
 route('get', '/reports/:name', 'finance.reports.view', async (request, response) => {
   const name = z.enum(['trial-balance', 'income-statement', 'balance-sheet', 'aging', 'collections', 'scholarships', 'programmes', 'defaulters']).parse(request.params.name);

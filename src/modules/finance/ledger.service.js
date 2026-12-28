@@ -2,6 +2,7 @@ import { plural } from '../../shared/lib/plural.js';
 import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
+import { openCostCenter } from './purchasing.service.js';
 import { assertSod, autoJournal, exec, fail, isoDay, nextNumber, notFound, one, periodFor, round2, rows } from './shared.js';
 
 /** Accounting — docs/13 §10.0 F21, F22 (A-609 accounting, A-612 reports, A-601 overview). */
@@ -92,11 +93,12 @@ export async function createJournal(data, actor) {
   const ids = [...new Set(data.lines.map((line) => line.accountId))];
   const accounts = await rows("SELECT id FROM chart_of_accounts WHERE id IN (:ids) AND is_postable = 1 AND status = 'active'", { ids }, undefined, []);
   if (accounts.length !== ids.length) throw fail(422, 'VALIDATION_FAILED', 'Every line needs an active, postable account (not a heading).');
+  for (const [index, line] of data.lines.entries()) await openCostCenter(line.costCenterId, `lines.${index}.costCenterId`);
   const id = await sequelize.transaction(async (transaction) => {
     const fiscalPeriodId = await periodFor(data.entryDate, transaction);
     const entryNo = await nextNumber('JV', data.entryDate, transaction);
     const journalId = await insertRow('journal_entries', { entryNo, entryDate: data.entryDate, fiscalPeriodId, sourceType: null, sourceId: null, narration: data.narration, status: 'draft', version: 1, createdBy: actor.userId }, transaction);
-    for (const line of data.lines) await insertRow('journal_lines', { journalEntryId: journalId, accountId: line.accountId, debit: line.debit, credit: line.credit, memo: line.memo ?? null }, transaction);
+    for (const line of data.lines) await insertRow('journal_lines', { journalEntryId: journalId, accountId: line.accountId, debit: line.debit, credit: line.credit, memo: line.memo ?? null, costCenterId: line.costCenterId ?? null }, transaction);
     return journalId;
   });
   await audit({ userId: actor.userId, action: 'create', entityType: 'journal_entry', entityId: id, after: { narration: data.narration, debit }, context: actor.context });
@@ -132,9 +134,9 @@ export async function reverseJournal(id, reason, actor) {
     const original = await one('SELECT id, entry_no, status, created_by FROM journal_entries WHERE id = :id FOR UPDATE', { id }, transaction, []);
     if (!original) throw notFound('Journal');
     if (original.status !== 'posted') throw fail(409, 'INVALID_STATE', 'Only a posted journal can be reversed.');
-    const lines = await rows('SELECT account_id, debit, credit, memo FROM journal_lines WHERE journal_entry_id = :id', { id }, transaction);
+    const lines = await rows('SELECT account_id, debit, credit, memo, cost_center_id FROM journal_lines WHERE journal_entry_id = :id', { id }, transaction);
     const entry = await autoJournal({ sourceType: 'journal_reversal', sourceId: id, date: isoDay(), narration: `Reversal of ${original.entryNo}: ${reason}`,
-      lines: lines.map((line) => ({ accountId: line.accountId, debit: line.credit, credit: line.debit, memo: line.memo })), userId: actor.userId }, transaction);
+      lines: lines.map((line) => ({ accountId: line.accountId, debit: line.credit, credit: line.debit, memo: line.memo, costCenterId: line.costCenterId })), userId: actor.userId }, transaction);
     await exec("UPDATE journal_entries SET status = 'reversed', version = version + 1 WHERE id = :id", { id }, transaction);
     return entry;
   });
