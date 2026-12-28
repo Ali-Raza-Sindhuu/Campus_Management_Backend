@@ -20,7 +20,7 @@ const modules = {
   },
   students: {
     students: CRUD, 'status-requests': [...CRUD, 'approve'], transfers: [...CRUD, 'approve'], holds: CRUD, 'discipline-cases': [...CRUD, 'approve'],
-    'id-cards': CRUD, clearance: [...CRUD, 'approve'], imports: ['view', 'create'], 'term-activation': ['view', 'create'], standing: ['view', 'update'], projects: ['view', 'create', 'update'],
+    'id-cards': CRUD, clearance: [...CRUD, 'approve'], imports: ['view', 'create'], 'term-activation': ['view', 'create'], standing: ['view', 'update'], projects: ['view', 'create', 'update'], letters: ['view', 'create', 'update', 'approve'],
   },
   exams: {
     schedule: [...CRUD, 'publish'], seating: CRUD, 'section-results': ['view', 'update', 'approve', 'controller-approve', 'publish', 'export'],
@@ -40,7 +40,7 @@ const modules = {
   hostel: { hostels: CRUD, applications: [...CRUD, 'approve'], allocations: CRUD, 'fee-plans': CRUD, incidents: CRUD },
   transport: { routes: CRUD, vehicles: CRUD, subscriptions: CRUD },
   content: { pages: [...CRUD, 'publish'], posts: [...CRUD, 'publish'], banners: [...CRUD, 'publish'], faqs: CRUD, leadership: CRUD, 'contact-messages': ['view', 'update', 'delete', 'export'], media: CRUD },
-  comms: { announcements: [...CRUD, 'publish'] },
+  comms: { announcements: [...CRUD, 'publish'], tickets: ['view', 'update'] },
   reports: { catalogue: ['view', 'export'] },
   settings: { institution: ['view', 'update'], sequences: ['view', 'update'], 'document-templates': CRUD, system: ['view', 'update'] },
   access: { users: [...CRUD, 'manage'], roles: CRUD, permissions: ['view'], sessions: ['view', 'delete'], 'audit-logs': ['view', 'export'] },

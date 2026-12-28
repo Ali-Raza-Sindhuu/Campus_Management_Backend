@@ -22,7 +22,8 @@ export const { createApplicantInvoice, syncAdmissionInvoices, voucherPrintData }
 export const { recordSettledPayment } = payments;
 export const { endWardAwardsForEmployee } = aid;
 /** For Students: discipline / ID-card fines (ST12, ST13) and the finance summary used by Student 360 and clearance (ST14, ST17). */
-export { billedStudents, billService } from './services.service.js';
+export { billedStudents, billService, billStudent } from './services.service.js';
+export const { cancelInvoice } = billing;
 export const raiseStudentFine = aid.createFine;
 export const studentFinanceAccount = billing.studentAccount;
 

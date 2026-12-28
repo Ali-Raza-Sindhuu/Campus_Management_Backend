@@ -71,7 +71,7 @@ app.get('/api/v1/health/ready', (_request, response) => {
 // Public namespace — docs/03-API_AND_ACCESS_CONTROL.md §5.3
 const publicApi = express.Router();
 publicApi.use(publicReadLimiter);
-for (const module of [settings, academic, campus, content, admissions, finance, hr, library, hostel, transport]) publicApi.use(module.publicRouter);
+for (const module of [settings, academic, campus, content, admissions, finance, hr, library, hostel, transport, students]) publicApi.use(module.publicRouter);
 app.use('/api/v1/public', publicApi);
 
 // Member authentication — docs/03 §1 and docs/01 §3

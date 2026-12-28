@@ -9,6 +9,8 @@ import * as services from './services.service.js';
 import * as importer from './import.service.js';
 import * as photos from './photo.service.js';
 import * as projects from './projects.service.js';
+import * as letters from './letters.service.js';
+import { honeypot, publicFormLimiter } from '../../shared/http/rateLimits.js';
 import { memoryImageUpload } from '../../shared/files/storage.js';
 import { HOLD_BLOCKS, HOLD_TYPES, STATUSES } from './shared.js';
 
@@ -36,6 +38,10 @@ const personal = {
   fullName: text(2, 150), fatherName: text(2, 150), cnic: optional(cnic), dob: optional(z.iso.date()), gender: optional(z.enum(['male', 'female', 'other'])),
   nationality: optional(text(2, 60)), domicile: optional(text(2, 60)), phone: optional(phone), address: optional(text(3, 500)),
 };
+
+/** Anybody who holds a printed letter can check it (ST25). */
+export const publicRouter = Router();
+publicRouter.post('/letters/verify', publicFormLimiter, honeypot, handle(async (request, response) => ok(response, await letters.verifyLetter(z.object({ letterNo: text(5, 20), code: z.string().trim().length(8, 'The code has 8 signs') }).parse(request.body)))));
 
 export const adminRouter = Router();
 const route = (method, path, permission, controller) => adminRouter[method](path, requirePermission(permission), handle(controller));
@@ -129,6 +135,20 @@ route('post', '/students/projects', 'students.projects.create', async (request, 
 route('put', '/students/projects/:id', 'students.projects.update', async (request, response) => ok(response, await projects.updateProject(id.parse(request.params.id), project.parse(request.body), actor(request)), 'Project saved'));
 route('post', '/students/projects/:id/:action', 'students.projects.update', async (request, response) => ok(response, await projects.moveProject(id.parse(request.params.id), z.enum(['approve', 'complete', 'cancel']).parse(request.params.action), actor(request))));
 
+// Letters and certificates (ST21–ST25)
+const letterRequest = { typeId: id, purpose: text(3, 240), addressedTo: optional(text(3, 160)) };
+const letterType = z.object({ code: z.string().trim().toUpperCase().regex(/^[A-Z0-9_]{2,20}$/, 'Use letters, numbers and _'), name: text(3, 120), body: text(40, 4000), feeAmount: z.coerce.number().min(0).max(100_000), statuses: z.array(z.enum(STATUSES)).min(1, 'Choose at least one'),
+  holdBlock: optional(z.enum(HOLD_BLOCKS)), cleanRecord: z.boolean().default(false), status: z.enum(['active', 'inactive']), version: version.optional() });
+route('get', '/students/letter-types', 'students.letters.view', async (_request, response) => ok(response, { types: await letters.listTypes(), words: letters.PLACEHOLDERS }));
+route('post', '/students/letter-types', 'students.letters.update', async (request, response) => created(response, await letters.saveType(null, letterType.parse(request.body), actor(request)), 'Letter added'));
+route('put', '/students/letter-types/:id', 'students.letters.update', async (request, response) => ok(response, await letters.saveType(id.parse(request.params.id), letterType.extend({ version }).parse(request.body), actor(request)), 'Letter saved'));
+route('get', '/students/letters', 'students.letters.view', async (request, response) => ok(response, await letters.listLetters(z.object({ status: z.enum(['requested', 'issued', 'rejected', 'cancelled']).optional(), typeId: id.optional(), search: z.string().trim().max(100).optional() }).parse(request.query))));
+route('post', '/students/letters', 'students.letters.create', async (request, response) => created(response, await letters.createLetter(z.object({ studentId: id, ...letterRequest }).parse(request.body), actor(request)), 'Letter requested'));
+route('get', '/students/letters/:id', 'students.letters.view', async (request, response) => ok(response, await letters.getLetter(id.parse(request.params.id))));
+route('get', '/students/letters/:id/print', 'students.letters.view', async (request, response) => ok(response, await letters.letterPrint(id.parse(request.params.id))));
+route('post', '/students/letters/:id/issue', 'students.letters.approve', async (request, response) => ok(response, await letters.issueLetter(id.parse(request.params.id), z.object({ version }).parse(request.body), actor(request)), 'Letter issued'));
+route('post', '/students/letters/:id/reject', 'students.letters.approve', async (request, response) => ok(response, await letters.rejectLetter(id.parse(request.params.id), z.object({ note: text(5, 500), version }).parse(request.body), actor(request)), 'Request rejected'));
+
 adminRouter.get('/students/:id', scopedView, recordInScope('Student'), handle(async (request, response) => ok(response, await records.getStudent(id.parse(request.params.id)))));
 route('patch', '/students/:id', 'students.students.update', async (request, response) => ok(response, await records.updateStudent(id.parse(request.params.id), z.object({
   ...Object.fromEntries(Object.entries(personal).map(([key, schema]) => [key, schema.optional()])), personalEmail: optional(z.email()), bloodGroup: optional(z.enum(['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'])),
@@ -154,5 +174,9 @@ own('get', '/requests', async (request, response) => ok(response, await lifecycl
 own('post', '/status-requests', async (request, response) => created(response, await lifecycle.createStatusRequest(request.auth.userId, z.object({
   requestType: z.enum(['freeze_semester', 'withdraw', 'readmit']), termId: id.optional(), reason: text(10, 2000) }).parse(request.body)), 'Request submitted'));
 own('post', '/transfers', async (request, response) => created(response, await lifecycle.requestTransfer(request.auth.userId, z.object({ toProgramId: id, reason: text(10, 2000) }).parse(request.body)), 'Transfer request submitted'));
+own('get', '/letters', async (request, response) => ok(response, await letters.myLetters(request.auth.userId)));
+own('post', '/letters', async (request, response) => created(response, await letters.requestLetter(z.object(letterRequest).parse(request.body), actor(request)), 'Request sent'));
+own('post', '/letters/:id/cancel', async (request, response) => ok(response, await letters.cancelLetter(String(request.params.id).slice(0, 26), actor(request)), 'Request cancelled'));
+own('get', '/letters/:id/print', async (request, response) => ok(response, await letters.ownLetterPrint(String(request.params.id).slice(0, 26), request.auth.userId)));
 own('get', '/clearance', async (request, response) => ok(response, await services.myClearance(request.auth.userId)));
 own('post', '/clearance', async (request, response) => created(response, await services.requestOwnClearance(request.auth.userId), 'Clearance started'));
