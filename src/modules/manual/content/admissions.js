@@ -34,7 +34,7 @@ export default [
       'Search by application number or applicant, or use "Filters" and the date range.',
       'Switch between "Table" and "Board", or click "Export CSV".',
       'Click "Walk-in application" to record a person at the counter, then click "Record application".',
-      'Click "Open" to review. Use "Start scrutiny", "Verify" or "Reject" on documents, and "Mark paid" on a challan.',
+      'Click the applicant to review. Use "Start scrutiny", "Verify" or "Reject" on documents, and "Mark paid" on a challan.',
       'Decide with "Mark eligible", "Mark ineligible", "Request correction" or "Withdraw".',
     ],
     note: 'One application per CNIC in a cycle, and the cycle must be open. Eligibility needs every required document verified, the processing fee paid and at least one programme preference meeting its rules. A fee payment cannot be undone. Withdrawing revokes any live offer and cannot be undone.',
@@ -45,9 +45,9 @@ export default [
           field('Processing fee', 'Fee received at the counter', 'select'), field('Counter receipt no. *', 'RCPT-000123'), field('Original CNIC seen', 'Yes', 'check')]),
       ],
       actions: ['Cancel', 'Record application'],
-      data: table(['Application no.', 'Applicant', 'First preference', 'Channel', 'Fee', 'Docs', 'Status'], [
-        ['APP-FA27-00012', 'Ayesha Example', 'BSCS', 'Walk-in', 'Paid', '3/4', 'Under scrutiny'],
-        ['APP-FA27-00013', 'Bilal Sample', 'BBA', 'Online', 'Unpaid', '0/4', 'Submitted'],
+      data: table(['Applicant', 'First choice', 'Quota', 'Submitted', 'Fee', 'Documents', 'Status'], [
+        ['Ayesha Example', 'BS Computer Science', 'Open merit', '4 Jun 2027', 'Paid', '3 of 4', 'Under scrutiny'],
+        ['Bilal Sample', 'BBA', 'Open merit', '5 Jun 2027', 'Unpaid', '0 of 4', 'Submitted'],
       ]),
     },
     flow: {
@@ -263,9 +263,9 @@ export default [
     description: 'Creates admission cycles and sets the programmes, seats, quotas, rules and merit formulas for each.',
     steps: [
       'Click "Create cycle", enter code, name, intake term, dates and fees, then click "Create cycle".',
-      'Click "Seats" on the row, then "Add programme".',
+      'Click the cycle, then "Add programme".',
       'Set total seats, eligibility rules, merit formula, test or interview and quota seats. Click "Save programme seats".',
-      'Back on the list, click "Open". Later use "Close" and then "Archive".',
+      'Back on the list, choose "Open for applications" from the row menu. Later close it, then archive it.',
     ],
     note: 'The cycle code must be unique and the closing time after the opening time. Seats can change only while the cycle is a draft, and quota seats cannot exceed the total. Opening needs at least one programme and a future closing date.',
     form: {
@@ -274,7 +274,7 @@ export default [
         field('Opens *', '1 Jun 2027, 9:00 AM', 'date'), field('Closes *', '10 Jul 2027, 5:00 PM', 'date'), field('Processing fee (PKR) *', '2000'), field('Admission fee (PKR) *', '125000'),
       ])],
       actions: ['Cancel', 'Create cycle'],
-      data: table(['Code', 'Cycle', 'Intake term', 'Programmes', 'Seats', 'Status'], [['FA27', 'Fall 2027 Admissions', 'FA27', '6', '420', 'draft'], ['SP27', 'Spring 2027 Admissions', 'SP27', '3', '120', 'closed']]),
+      data: table(['Cycle', 'Applications', 'Programmes', 'Seats', 'Status'], [['Fall 2027 Admissions', '1 Jun – 10 Jul 2027', '6', '420', 'draft'], ['Spring 2027 Admissions', '1 Dec – 10 Jan 2027', '3', '120', 'closed']]),
     },
     flow: {
       needs: [need('Intake term', 'years-terms', 'The cycle admits into a term'), need('Active programmes', 'programmes', 'Only active ones can be offered'), need('Admissions setup', 'admissions-setup', 'Quotas, rules and formulas')],

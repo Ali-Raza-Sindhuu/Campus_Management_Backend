@@ -4,6 +4,7 @@ import { sequelize } from '../../db/connection.js';
 import { insertRow, select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit, inScope } from '../identity/index.js';
+import { PLANNING_STAGES, stageOf } from './stages.js';
 
 /*
  * A-224 Course offerings (docs/13 §5.1, rules S1–S7). An offering is "course X runs in term T for batch B". Offerings
@@ -15,9 +16,6 @@ const invalid = (path, message) => new AppError(422, 'VALIDATION_FAILED', 'Pleas
 const blocked = (message) => new AppError(409, 'INVALID_STATE', message);
 export const OFFERING_SORTS = { course: 'c.code', title: 'c.title', department: 'd.name', batch: 'b.code', status: 'o.status' };
 const where = (parts) => parts.length ? `WHERE ${parts.join(' AND ')}` : '';
-
-/** S1: offerings are planned before teaching starts. */
-const PLANNING_STAGES = ['planned', 'registration'];
 
 async function getTermRow(termId) {
   const term = await selectOne('SELECT id, code, name, term_type, starts_on, status FROM terms WHERE id = :termId', { termId });
@@ -75,7 +73,7 @@ async function createSectionsFor(offeringId, batchId, transaction) {
 
 export async function createOffering(input, actor) {
   const term = await getTermRow(input.termId);
-  if (!PLANNING_STAGES.includes(term.status)) throw blocked(`${term.code} is ${term.status.replace('_', ' ')}; offerings are added before classes start.`);
+  if (!PLANNING_STAGES.includes(term.status)) throw blocked(`${stageOf(term.code, term.status)}. Offerings are added before classes start.`);
   const course = await selectOne("SELECT id, code, department_id FROM courses WHERE id = :id AND deleted_at IS NULL AND status = 'active'", { id: input.courseId });
   if (!course) throw invalid('courseId', 'Choose an active course.');
   if (input.offeredForBatchId) {
@@ -136,7 +134,7 @@ export async function previewOfferings({ termId, batchIds, semesterNumber }) {
 
 export async function generateOfferings(input, actor) {
   const term = await getTermRow(input.termId);
-  if (!PLANNING_STAGES.includes(term.status)) throw blocked(`${term.code} is ${term.status.replace('_', ' ')}; offerings are generated before classes start.`);
+  if (!PLANNING_STAGES.includes(term.status)) throw blocked(`${stageOf(term.code, term.status)}. Offerings are generated before classes start.`);
   const preview = await previewOfferings(input);
   const chosen = input.courseIds ? preview.candidates.filter((item) => input.courseIds.includes(`${item.batchId}:${item.courseId}`)) : preview.candidates;
   const transaction = await sequelize.transaction();

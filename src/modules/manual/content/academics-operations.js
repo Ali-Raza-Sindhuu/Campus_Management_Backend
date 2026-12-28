@@ -131,7 +131,7 @@ export default [
       'Click Generate from curricula, tick the batches, and tick Also create class sections if wanted.',
       'Click Preview offerings, then Create offerings.',
       'For a single course, click Add offering, choose the Course and click Create offering.',
-      'Click Open when sections are ready; use Close, Cancel or Delete as needed.',
+      'From the row menu choose "Open for registration" when its sections are ready.',
     ],
     note: 'Offerings are added while the term is planned or in registration. Open needs a class section. Cancel is final, frees timetable slots and is refused while students are registered. Delete only works for a planned offering with no sections.',
     form: {
@@ -141,16 +141,16 @@ export default [
         field('Also create class sections', 'Yes', 'check'),
       ])],
       actions: ['Cancel', 'Preview offerings'],
-      data: table(['Course', 'Title', 'Department', 'For batch', 'Sections', 'Seats (enrolled / max)', 'Status'], [
-        ['CS-101', 'Programming Fundamentals', 'Computer Science', 'BSCS-F27', '2', '0 / 90', 'planned'],
-        ['MT-101', 'Calculus', 'Mathematics', 'All batches', '1', '32 / 40', 'open'],
+      data: table(['Course', 'Department', 'For batch', 'Sections', 'Seats', 'Status'], [
+        ['CS-101 · Programming Fundamentals', 'Computer Science', 'BSCS-F27', '2', '0 / 90', 'planned'],
+        ['MT-101 · Calculus', 'Mathematics', 'All batches', '1', '32 / 40', 'open'],
       ]),
     },
     flow: {
       needs: [need('A term', 'years-terms', 'Planned or in registration'), need('Batches', 'batches', 'With sections and a curriculum')],
       stages: [
         stage('Create offerings', 'course-offerings', 'Generate or add courses'),
-        stage('Set up sections', 'class-sections', 'Seats and instructors', [link('Timetable', 'timetable')]),
+        stage('Set up sections', 'class-sections', 'Seats and teachers', [link('Timetable', 'timetable')]),
         stage('Open registration', 'enrollments', 'Students register in open offerings', [link('Windows', 'registration-windows')]),
       ],
       arrows: ['staff', 'open'],
@@ -162,31 +162,31 @@ export default [
     name: 'Class sections',
     path: '/admin/academic/sections',
     permission: 'academic.class-sections.view',
-    description: 'The taught groups of each offering, with seat limits, delivery mode, instructor and schedule status.',
+    description: 'The taught groups of each offering, with seat limits, delivery mode, teacher and schedule status.',
     steps: [
       'Choose the Term.',
       'Click Add class section and choose the Course offering.',
       'Enter Section code, Maximum seats and Delivery, then click Create section.',
-      'From the row menu choose "Choose a teacher", pick the Faculty instructor and click Save assignment.',
-      'Use Delete for an unused planned section, or the cancel icon to cancel one.',
+      'From the row menu choose "Choose a teacher", pick the Teacher and click Save teacher.',
+      'The row menu also cancels a section with no students, or deletes an unused planned one.',
     ],
-    note: 'The instructor must be active faculty, within their teaching load and free at the section times. A section goes live when its offering opens. It cannot be cancelled with registered students, and seats cannot drop below those registered.',
+    note: 'The teacher must be active faculty, within their teaching load and free at the section times. A section goes live when its offering opens. It cannot be cancelled with registered students, and seats cannot drop below those registered.',
     form: {
       sections: [section('Add class section', [
         field('Course offering *', 'CS-101 · Programming Fundamentals · BSCS-F27', 'select'),
         field('Section code *', 'A'), field('Maximum seats *', '45'), field('Delivery *', 'On site', 'select'),
       ])],
       actions: ['Cancel', 'Create section'],
-      data: table(['Offering course', 'Section', 'Batch section', 'Instructor', 'Seats', 'Schedule', 'Status'], [
+      data: table(['Offering course', 'Section', 'Batch section', 'Teacher', 'Seats', 'Schedule', 'Status'], [
         ['CS-101 · Programming Fundamentals', 'A', 'BSCS-F27 · A', 'Ayesha Example', '0 / 45', 'Mon 09:00–10:20 · B-12', 'planned'],
         ['MT-101 · Calculus', 'A', 'Open to all', 'Unassigned', '32 / 40', 'Not scheduled', 'active'],
       ]),
     },
     flow: {
-      needs: [need('Course offerings', 'course-offerings', 'For the chosen term'), need('Active faculty', 'employees', 'To assign as instructors')],
+      needs: [need('Course offerings', 'course-offerings', 'For the chosen term'), need('Active faculty', 'employees', 'To assign as teachers')],
       stages: [
         stage('Create section', 'class-sections', 'Seats and delivery'),
-        stage('Assign instructor', 'class-sections', 'Load limits are checked', [link('Workload', 'faculty-workload')]),
+        stage('Assign teacher', 'class-sections', 'Load limits are checked', [link('Workload', 'faculty-workload')]),
         stage('Schedule it', 'timetable', 'Day, period and room'),
       ],
       arrows: ['staff', 'place'],
@@ -200,21 +200,21 @@ export default [
     permission: 'academic.timetable.view',
     description: 'Place class sections into days, periods and free rooms, check the term and publish the timetable.',
     steps: [
-      'Choose the Term, then View by and Filter view.',
-      'Click Place section, or a button under Unscheduled sections.',
-      'Choose Class section, Day, Slot type, From period, To period and Room, then click Save slot.',
-      'Use the bin icon on a slot to remove it.',
-      'Click Validate all, then Publish timetable.',
+      'Choose the Term, then look by Department, Batch, Room or Teacher.',
+      'Click an empty place on the board, or Place a class.',
+      'Choose Class section, Day, Type, From, To and Room, then click Place class.',
+      'Click a class to see its teacher and room, or to remove it.',
+      'Place every section, then click Publish.',
     ],
-    note: 'Room, instructor, batch and section clashes are refused. Rooms must be teaching rooms with enough seats; labs need a lab. Publishing needs every section scheduled, and any later change unpublishes it. Slots are fixed once exams begin.',
+    note: 'Room, teacher, batch and section clashes are refused. Rooms must be teaching rooms with enough seats; labs need a lab. Publishing needs every section scheduled, and any later change unpublishes it. The timetable is locked once exams begin.',
     form: {
-      sections: [section('Place class section', [
+      sections: [section('Place a class', [
         field('Class section *', 'CS-101 · A · BSCS-F27 A', 'select'),
-        field('Day *', 'Monday', 'select'), field('Slot type *', 'Lecture', 'select'),
-        field('From period *', 'P1 · 09:00', 'select'), field('To period *', 'P1 · ends 10:20', 'select'),
-        field('Room *', 'Main Block · B-12 · classroom · 60 seats', 'select', 'Only free rooms that seat the section'),
+        field('Day *', 'Monday', 'select'), field('Type *', 'Lecture', 'select'),
+        field('From *', 'P1, 09:00', 'select'), field('To *', 'P1, ends 10:20', 'select'),
+        field('Room *', 'B-12, Main Block, classroom, 60 seats', 'select', 'Only free rooms that seat the section'),
       ])],
-      actions: ['Cancel', 'Save slot'],
+      actions: ['Cancel', 'Place class'],
       data: table(['Time', 'Monday', 'Tuesday', 'Wednesday'], [
         ['P1 09:00–10:20', 'CS-101 · A · B-12', '', 'CS-101 · A · B-12'],
         ['P2 10:30–11:50', '', 'MT-101 · A · B-03', ''],
@@ -224,11 +224,11 @@ export default [
       needs: [need('Class sections', 'class-sections', 'For the chosen term'), need('Teaching rooms', 'rooms', 'Active, with enough seats')],
       stages: [
         stage('Place sections', 'timetable', 'Day, period and room'),
-        stage('Validate', 'timetable', 'Clear unscheduled sections'),
+        stage('Check', 'timetable', 'Missing hours and teachers show above the board'),
         stage('Publish', 'timetable', 'The term timetable goes live', [link('Room bookings', 'room-bookings')]),
       ],
       arrows: ['check', 'publish'],
-      returnLabel: 'Remove the slot, place it again and publish once more',
+      returnLabel: 'Remove the class, place it again and publish once more',
     },
   }),
   entry({
@@ -236,28 +236,28 @@ export default [
     name: 'Faculty workload',
     path: '/admin/academic/workload',
     permission: 'academic.class-sections.view',
-    description: 'Shows each instructor’s assigned credit hours against their allowed load for a term, and how many sections have no instructor. It is read-only.',
+    description: 'Shows each teacher’s assigned credit hours against their allowed load for a term, and how many sections have no teacher. It is read-only.',
     steps: [
       'Choose the Term.',
-      'Check Unstaffed sections and Assigned instructors.',
-      'Read the Load bar: green up to 100 %, amber up to 110 %, red above.',
-      'Click View sections to see that instructor’s class sections.',
+      'See how many teachers have sections, and how many sections have no teacher.',
+      'Read the Credit hours bar: green up to 100 %, amber up to 110 %, red above.',
+      'From the row menu choose "See the sections" to see what the teacher teaches.',
     ],
     note: 'Allowed load comes from the HR designation, or 12 credit hours where none is set. Assigning beyond a designation limit is refused on the Class sections page.',
     form: {
       sections: [section('Filter', [field('Term *', 'FA27 · Fall 2027', 'select')])],
       actions: [],
-      data: table(['Instructor', 'Department', 'Sections', 'Assigned credit hours', 'Allowed load', 'Load'], [
-        ['Ayesha Example', 'CS · Computer Science', '3', '9', '12 cr', '75 %'],
-        ['Bilal Example', 'CS · Computer Science', '4', '12', '12 cr', '100 %'],
+      data: table(['Teacher', 'Department', 'Sections', 'Credit hours'], [
+        ['Ayesha Example', 'Computer Science', '3', '9 of 12'],
+        ['Bilal Example', 'Computer Science', '4', '12 of 12'],
       ]),
     },
     flow: {
-      needs: [need('Assigned sections', 'class-sections', 'Instructors set on sections'), need('Load rules', 'hr-setup', 'Limits by designation')],
+      needs: [need('Assigned sections', 'class-sections', 'Teachers set on sections'), need('Load rules', 'hr-setup', 'Limits by designation')],
       stages: [
         stage('Pick the term', 'faculty-workload', 'See load and unstaffed count'),
-        stage('Open sections', 'class-sections', 'Review one instructor’s sections'),
-        stage('Rebalance', 'class-sections', 'Assign another instructor'),
+        stage('Open sections', 'class-sections', 'Review one teacher’s sections'),
+        stage('Rebalance', 'class-sections', 'Assign another teacher'),
       ],
       arrows: ['drill down', 'reassign'],
       returnLabel: 'Change the assignment on Class sections',

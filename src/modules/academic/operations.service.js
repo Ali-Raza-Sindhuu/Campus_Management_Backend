@@ -218,7 +218,7 @@ async function termReadiness(term) {
     selectOne("SELECT code FROM terms WHERE status IN ('in_progress', 'exams') AND id <> :id LIMIT 1", { id: term.id }),
   ]);
   add('offerings', 'warning', offerings.total > 0, offerings.total ? `${plural(offerings.total, 'course offering')} planned` : 'No course offerings yet (Scheduling)');
-  add('staffed', 'warning', staffed.total > 0 && !staffed.unstaffed, staffed.total ? `${staffed.total - (staffed.unstaffed ?? 0)} of ${staffed.total} class sections have an instructor` : 'No class sections yet');
+  add('staffed', 'warning', staffed.total > 0 && !staffed.unstaffed, staffed.total ? `${staffed.total - (staffed.unstaffed ?? 0)} of ${staffed.total} class sections have a teacher` : 'No class sections yet');
   add('holidays', 'warning', holidays.length === 0, holidays.length ? `Holiday during finals: ${holidays.map((row) => `${row.title} (${fmt(row.startsOn)})`).join(', ')}` : 'No holidays fall in the final examinations');
   // Only starting classes needs the other term finished; registration may open while it is still examining.
   add('parallel', term.status === 'registration' ? 'error' : 'warning', !other, other ? `${other.code} is still teaching or examining — classes cannot start until it moves to results` : 'No other term is teaching');

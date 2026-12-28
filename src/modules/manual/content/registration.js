@@ -113,7 +113,7 @@ export default [
       'Open the "By section" tab and click a section to see its roster.',
       'Click "Export CSV" to download the eligibility list.',
     ],
-    note: 'Attendance is present plus late, out of submitted sessions less leave. By default 75% is needed and 70% up to 75% may be condoned once, with a reason of at least 10 characters. Below that is short attendance (SA) and cannot be condoned. Attendance is marked by instructors, not on this page.',
+    note: 'Attendance is present plus late, out of submitted sessions less leave. By default 75% is needed and 70% up to 75% may be condoned once, with a reason of at least 10 characters. Below that is short attendance (SA) and cannot be condoned. Attendance is marked by teachers, not on this page.',
     form: {
       sections: [section('Condone CS301 for Bilal Sample?', [
         field('Attendance', '72.5%', 'readonly'), field('Reason (e.g. medical certificate verified) *', 'Medical certificate checked by the office.', 'area', 'At least 10 characters.'),
@@ -132,7 +132,7 @@ export default [
         stage('Exams use the list', 'exam-eligibility', 'Barred students get no seat in the final'),
       ],
       arrows: ['submitted', 'feeds'],
-      returnLabel: 'Attendance itself is corrected by the instructor, not here',
+      returnLabel: 'Attendance itself is corrected by the teacher, not here',
     },
   }),
 ];

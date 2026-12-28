@@ -26,7 +26,7 @@ export default [
       data: table(['Readiness check', 'Result'], [
         ['Every active programme has an active curriculum', 'Missing: BSDS'],
         ['Next term is defined', 'Done'],
-        ['All sections have an instructor', 'Not done'],
+        ['All sections have a teacher', 'Not done'],
       ]),
     },
     flow: {
@@ -34,7 +34,7 @@ export default [
       stages: [
         stage('Read the summary', 'academics-overview', 'Term, figures and readiness'),
         stage('Fix the gaps', 'curricula', 'Add missing schemes of study', [link('Years & terms', 'years-terms'), link('Calendar', 'academic-calendar')]),
-        stage('Staff the term', 'class-sections', 'Assign instructors', [link('Course offerings', 'course-offerings')]),
+        stage('Staff the term', 'class-sections', 'Assign teachers', [link('Course offerings', 'course-offerings')]),
       ],
       arrows: ['find', 'complete'],
       returnLabel: 'Return to the overview to check readiness again',

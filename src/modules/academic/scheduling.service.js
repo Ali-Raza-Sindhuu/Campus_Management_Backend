@@ -5,6 +5,7 @@ import { insertRow, select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit, inScope } from '../identity/index.js';
 import { teachingLoad } from '../hr/people.service.js';
+import { OPEN_TERM, stageOf } from './stages.js';
 
 /*
  * A-225 Class sections, A-226 Timetable, A-227 Faculty workload (docs/13 §5.1, rules S8–S20).
@@ -30,8 +31,6 @@ export const LAB_MINUTES = 150;
 const contactMinutes = (theory, lab) => theory * THEORY_MINUTES + lab * LAB_MINUTES;
 /** S19: default teaching load until HR designations carry one (credit hours a term). */
 export const DEFAULT_TEACHING_LOAD = 12;
-/** S9: sections are scheduled and staffed before results start. */
-const OPEN_TERM = ['planned', 'registration', 'in_progress'];
 
 const minutes = (time) => { const [h, m] = String(time).split(':').map(Number); return h * 60 + m; };
 const hhmm = (time) => String(time).slice(0, 5);
@@ -91,7 +90,7 @@ async function assertLoad(employeeId, offeringId, excludeSectionId, path) {
   if (load.maxCreditHours === null) return;
   const adding = Number(course.creditHours);
   if (load.creditHours + adding > load.maxCreditHours) {
-    throw new AppError(409, 'TEACHING_LOAD_EXCEEDED', `This instructor already teaches ${load.creditHours} credit hours this term; adding ${adding} would pass the ${load.maxCreditHours}-hour limit for their designation.`, [{ path: path, message: 'Teaching load limit reached.' }]);
+    throw new AppError(409, 'TEACHING_LOAD_EXCEEDED', `This teacher already teaches ${load.creditHours} credit hours this term; adding ${adding} would pass the ${load.maxCreditHours}-hour limit for their designation.`, [{ path: path, message: 'Teaching load limit reached.' }]);
   }
 }
 
@@ -106,7 +105,7 @@ export async function createClassSection(input, actor) {
     FROM course_offerings o JOIN terms t ON t.id = o.term_id WHERE o.id = :id`, { id: input.courseOfferingId });
   if (!offering) throw invalid('courseOfferingId', 'Choose an existing course offering.');
   if (offering.status === 'cancelled') throw invalid('courseOfferingId', 'This offering is cancelled.');
-  if (!OPEN_TERM.includes(offering.termStatus)) throw blocked(`${offering.termCode} is ${offering.termStatus.replace('_', ' ')}; sections can no longer be added.`);
+  if (!OPEN_TERM.includes(offering.termStatus)) throw blocked(`${stageOf(offering.termCode, offering.termStatus)}. Sections can no longer be added.`);
   if (await selectOne('SELECT id FROM class_sections WHERE course_offering_id = :offeringId AND code = :code', { offeringId: offering.id, code: input.code })) throw invalid('code', `Section ${input.code} already exists for this offering.`);
   if (input.batchSectionId) {
     const batchSection = await selectOne('SELECT id, capacity FROM batch_sections WHERE id = :id AND batch_id = :batchId', { id: input.batchSectionId, batchId: offering.offeredForBatchId });
@@ -119,7 +118,7 @@ export async function createClassSection(input, actor) {
   await assertInstructor(input.coInstructorEmployeeId, 'coInstructorEmployeeId');
   await assertLoad(input.instructorEmployeeId, offering.id, null, 'instructorEmployeeId');
   await assertLoad(input.coInstructorEmployeeId, offering.id, null, 'coInstructorEmployeeId');
-  if (input.instructorEmployeeId && input.instructorEmployeeId === input.coInstructorEmployeeId) throw invalid('coInstructorEmployeeId', 'The co-instructor must be someone else.');
+  if (input.instructorEmployeeId && input.instructorEmployeeId === input.coInstructorEmployeeId) throw invalid('coInstructorEmployeeId', 'The second teacher must be someone else.');
   const gradingSchemeId = input.gradingSchemeId ?? (await selectOne('SELECT id FROM grading_schemes WHERE is_default = 1'))?.id ?? null;
   // A section added to an offering that is already open is live at once; otherwise it waits for the offering to open.
   const id = await insertRow('class_sections', { ...input, gradingSchemeId, enrolledCount: 0, status: offering.status === 'open' ? 'active' : 'planned' });
@@ -130,7 +129,7 @@ export async function createClassSection(input, actor) {
 export async function updateClassSection(id, { version, ...changes }, actor) {
   const before = await getClassSection(id);
   if (before.status === 'cancelled') throw blocked('A cancelled section cannot change.');
-  if (!OPEN_TERM.includes(before.termStatus) && Object.keys(changes).some((key) => key !== 'gradingSchemeId')) throw blocked(`${before.termCode} is ${before.termStatus.replace('_', ' ')}; the section is fixed.`);
+  if (!OPEN_TERM.includes(before.termStatus) && Object.keys(changes).some((key) => key !== 'gradingSchemeId')) throw blocked(`${stageOf(before.termCode, before.termStatus)}. Its sections can no longer change.`);
   const columns = { code: 'code', maxSeats: 'max_seats', instructorEmployeeId: 'instructor_employee_id', coInstructorEmployeeId: 'co_instructor_employee_id', gradingSchemeId: 'grading_scheme_id', delivery: 'delivery' };
   const keys = Object.keys(changes).filter((key) => key in columns);
   if (!keys.length) return before;
@@ -145,7 +144,7 @@ export async function updateClassSection(id, { version, ...changes }, actor) {
   if (changes.coInstructorEmployeeId && changes.coInstructorEmployeeId !== before.coInstructorEmployeeId) await assertLoad(changes.coInstructorEmployeeId, before.offeringId, id, 'coInstructorEmployeeId');
   const instructor = changes.instructorEmployeeId === undefined ? before.instructorEmployeeId : changes.instructorEmployeeId;
   const coInstructor = changes.coInstructorEmployeeId === undefined ? before.coInstructorEmployeeId : changes.coInstructorEmployeeId;
-  if (instructor && instructor === coInstructor) throw invalid('coInstructorEmployeeId', 'The co-instructor must be someone else.');
+  if (instructor && instructor === coInstructor) throw invalid('coInstructorEmployeeId', 'The second teacher must be someone else.');
   // S12: a new instructor must be free at every time this section already meets.
   if ((instructor && instructor !== before.instructorEmployeeId) || (coInstructor && coInstructor !== before.coInstructorEmployeeId)) {
     const slots = await select('SELECT day_of_week, start_time, end_time FROM timetable_slots WHERE class_section_id = :id', { id });
@@ -153,7 +152,7 @@ export async function updateClassSection(id, { version, ...changes }, actor) {
       const busy = await selectOne(`SELECT s.code, c.code AS course_code FROM timetable_slots ts JOIN class_sections s ON s.id = ts.class_section_id JOIN course_offerings o ON o.id = s.course_offering_id
         JOIN courses c ON c.id = o.course_id WHERE o.term_id = :termId AND s.id <> :id AND ts.day_of_week = :dayOfWeek AND ts.start_time < :endTime AND ts.end_time > :startTime
         AND (s.instructor_employee_id IN (:people) OR s.co_instructor_employee_id IN (:people)) LIMIT 1`, { ...slot, termId: before.termId, id, people: [instructor, coInstructor].filter(Boolean) });
-      if (busy) throw conflict('The instructor already teaches at this section\'s time.', [{ path: 'instructorEmployeeId', message: `Busy with ${busy.courseCode} ${busy.code} at that time.` }]);
+      if (busy) throw conflict('The teacher already teaches at this section\'s time.', [{ path: 'instructorEmployeeId', message: `Busy with ${busy.courseCode} ${busy.code} at that time.` }]);
     }
   }
   const affected = await sequelize.query(`UPDATE class_sections SET ${keys.map((key) => `\`${columns[key]}\` = :${key}`).concat('version = version + 1').join(', ')} WHERE id = :id AND version = :version`, { replacements: { ...changes, id, version }, type: QueryTypes.BULKUPDATE });
@@ -200,7 +199,7 @@ async function checkSlot(input, excludeId) {
   const section = await getClassSection(input.classSectionId).catch(() => null);
   if (!section) throw invalid('classSectionId', 'Choose an existing class section.');
   if (section.status === 'cancelled') throw invalid('classSectionId', 'This section is cancelled.');
-  if (!OPEN_TERM.includes(section.termStatus)) throw blocked(`${section.termCode} is ${section.termStatus.replace('_', ' ')}; its timetable is fixed.`);
+  if (!OPEN_TERM.includes(section.termStatus)) throw blocked(`${stageOf(section.termCode, section.termStatus)}. Its timetable can no longer change.`);
   if (minutes(input.startTime) >= minutes(input.endTime)) throw invalid('endTime', 'The slot must end after it starts.');
   const periods = await listTeachingPeriods();
   if (periods.length) {
@@ -227,8 +226,8 @@ async function checkSlot(input, excludeId) {
   const errors = [];
   if (self) errors.push({ path: 'startTime', message: 'This section already meets at that time.' });
   if (roomClash) errors.push({ path: 'roomId', message: `Room ${room.code} is taken by ${roomClash.courseCode} ${roomClash.code}.` });
-  if (personClash) errors.push({ path: 'classSectionId', message: `The instructor teaches ${personClash.courseCode} ${personClash.code} then.` });
-  if (batchClash) errors.push({ path: 'classSectionId', message: `Batch section ${section.batchSectionCode} has ${batchClash.courseCode} ${batchClash.code} then.` });
+  if (personClash) errors.push({ path: 'classSectionId', message: `The teacher has ${personClash.courseCode} ${personClash.code} at that time.` });
+  if (batchClash) errors.push({ path: 'classSectionId', message: `Batch section ${section.batchSectionCode} has ${batchClash.courseCode} ${batchClash.code} at that time.` });
   if (errors.length) throw conflict(errors[0].message, errors);
   return section;
 }
@@ -266,7 +265,7 @@ export async function deleteTimetableSlot(id, actor) {
   const before = await selectOne(`SELECT ts.id, ts.class_section_id, ts.day_of_week, ts.start_time, ts.end_time, ts.room_id, o.term_id, t.status AS term_status, t.code AS term_code
     FROM timetable_slots ts JOIN class_sections s ON s.id = ts.class_section_id JOIN course_offerings o ON o.id = s.course_offering_id JOIN terms t ON t.id = o.term_id WHERE ts.id = :id`, { id });
   if (!before) throw notFound('Timetable slot not found');
-  if (!OPEN_TERM.includes(before.termStatus)) throw blocked(`${before.termCode} is ${before.termStatus.replace('_', ' ')}; its timetable is fixed.`);
+  if (!OPEN_TERM.includes(before.termStatus)) throw blocked(`${stageOf(before.termCode, before.termStatus)}. Its timetable can no longer change.`);
   await sequelize.query('DELETE FROM timetable_slots WHERE id = :id', { replacements: { id }, type: QueryTypes.BULKDELETE });
   await markChanged(before.termId);
   await audit({ userId: actor.userId, action: 'delete', entityType: 'timetable_slot', entityId: id, before, context: actor.context });
@@ -277,12 +276,13 @@ export async function listTimetable({ termId, view = 'department', viewId }) {
   const clauses = ['o.term_id = :termId', "s.status <> 'cancelled'"];
   if (viewId && views[view]) clauses.push(`${views[view]} = :viewId`);
   return select(`SELECT ts.id, ts.day_of_week, ts.start_time, ts.end_time, ts.slot_type, ts.room_id, r.code AS room_code, r.capacity AS room_capacity,
-    s.id AS class_section_id, s.code AS section_code, s.max_seats, s.instructor_employee_id, s.batch_section_id,
+    s.id AS class_section_id, s.code AS section_code, s.max_seats, s.enrolled_count, s.instructor_employee_id, e.full_name AS instructor_name, s.batch_section_id,
     c.code AS course_code, c.title AS course_title, d.code AS department_code, b.code AS batch_code, bs.code AS batch_section_code, ob.code AS offered_for_batch_code
     FROM timetable_slots ts JOIN class_sections s ON s.id = ts.class_section_id JOIN course_offerings o ON o.id = s.course_offering_id
     JOIN courses c ON c.id = o.course_id JOIN departments d ON d.id = o.department_id JOIN rooms r ON r.id = ts.room_id
     LEFT JOIN batch_sections bs ON bs.id = s.batch_section_id LEFT JOIN batches b ON b.id = bs.batch_id LEFT JOIN batches ob ON ob.id = o.offered_for_batch_id
-    ${where(clauses)} ORDER BY ts.day_of_week, ts.start_time`, { termId, viewId });
+    LEFT JOIN employees e ON e.id = s.instructor_employee_id
+    ${where(clauses)} ORDER BY ts.day_of_week, ts.start_time, c.code`, { termId, viewId });
 }
 
 /** S16/S17: publish needs every live section scheduled; under-scheduled contact hours and unstaffed sections are reported. */
