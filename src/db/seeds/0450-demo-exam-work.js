@@ -97,7 +97,7 @@ export async function run(sequelize) {
     const teachers = (await rows("SELECT user_id FROM employees WHERE is_faculty = 1 AND status = 'active' AND user_id IS NOT NULL ORDER BY id")).map((row) => Number(row.user_id));
     let turn = 0;
     for (const room of await rows("SELECT a.id FROM exam_room_allocations a JOIN exam_sessions x ON x.id = a.exam_session_id WHERE x.term_id = :id AND x.exam_type = 'final' ORDER BY x.starts_at, a.id", { id: term.id })) {
-      for (const role of ['chief', 'assistant']) {
+      for (const role of ['chief', 'invigilator']) {
         for (let tries = 0; tries < teachers.length; tries += 1) {
           const userId = teachers[turn % teachers.length]; turn += 1;
           try { await assignInvigilator(Number(room.id), userId, role, controller); break; } catch (error) { if (error.status !== 409) throw error; }

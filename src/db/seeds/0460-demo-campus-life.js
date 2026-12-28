@@ -82,9 +82,12 @@ export async function run(sequelize) {
     }
     return list.length;
   });
-  const term = await one("SELECT id FROM terms WHERE status IN ('in_progress', 'active', 'exams') ORDER BY starts_on DESC LIMIT 1");
-  await part('hostel bills', 'service_bills', async () => (await billHostel({ termId: Number(term.id), dueDate: day(14) }, warden)).count, "service = 'hostel'");
-  await part('transport bills', 'service_bills', async () => (await billTransport({ termId: Number(term.id), dueDate: day(14) }, transport)).count, "service = 'transport'");
+  const term = await one('SELECT id FROM terms WHERE ends_on >= :today ORDER BY starts_on LIMIT 1', { today: day() });
+  await part('hostel bills', 'service_bills', async () => (!term ? 0 : (await billHostel({ termId: Number(term.id), dueDate: day(14) }, warden)).count), "service = 'hostel'");
+  await part('transport bills', 'service_bills', async () => {
+    const riders = term && await one("SELECT id FROM transport_subscriptions WHERE term_id = :id AND status = 'active' LIMIT 1", { id: term.id });
+    return riders ? (await billTransport({ termId: Number(term.id), dueDate: day(14) }, transport)).count : 0;
+  }, "service = 'transport'");
 
   await part('library reservations', 'library_reservations', async () => {
     // Two titles whose last copy goes out: one reader waits, for the other a copy has just come back.
@@ -103,6 +106,7 @@ export async function run(sequelize) {
   });
 
   await part('self-assessments', 'appraisal_self_assessments', async () => {
+    if (!await one("SELECT id FROM appraisal_cycles WHERE status = 'open' AND :today BETWEEN starts_on AND ends_on LIMIT 1", { today: day() })) return 0;
     const texts = [['Taught three courses and guided two final projects.', 'Prepare the machine learning lab for spring.', 'Two more lab computers.'], ['Published one paper and ran a workshop for new teachers.', 'Write a second paper with a student.', null], ['Rewrote the slides of two courses.', 'Join the national teacher programme.', 'Time off for four weeks of training.']];
     const staff = await rows(`SELECT e.id, e.user_id FROM employees e WHERE e.is_faculty = 1 AND e.status = 'active' AND e.user_id IS NOT NULL AND NOT EXISTS (SELECT 1 FROM appraisals a WHERE a.employee_id = e.id) ORDER BY e.id LIMIT 3`);
     for (const [index, person] of staff.entries()) { const [achievements, plans, supportNeeded] = texts[index]; await saveSelfAssessment(Number(person.id), { achievements, plans, supportNeeded }, { userId: Number(person.user_id), context: {} }); }

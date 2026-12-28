@@ -22,7 +22,8 @@ export async function run(sequelize) {
       ['FA24-000106', 'freeze_semester', 'I need knee surgery in February and cannot attend classes.', null],
       ['FA25-000154', 'withdraw', 'My family is moving abroad in March and I will continue my studies there.', null],
     ];
-    for (const [no, requestType, reason, decision, note] of list) {
+    // A freeze is asked for a coming term; without one only the other requests are made.
+    for (const [no, requestType, reason, decision, note] of list.filter(([, type]) => type !== 'freeze_semester' || nextTerm)) {
       const { userId } = await student(no).then((row) => ({ userId: Number(row.user_id) }));
       const { id } = await createStatusRequest(userId, { requestType, termId: requestType === 'freeze_semester' ? Number(nextTerm.id) : undefined, reason });
       if (decision) await review('student_status_requests', reviewStatusRequest, id, { decision, note });
