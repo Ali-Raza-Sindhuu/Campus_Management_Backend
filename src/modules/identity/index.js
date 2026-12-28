@@ -8,6 +8,7 @@ import { AppError } from '../../shared/errors/AppError.js';
 import { accessOf, requirePermission as needs, requireSession } from './guards.js';
 import * as access from './access.service.js';
 import * as security from './security.service.js';
+import * as twoStep from './twoStep.service.js';
 
 export { bootstrapIdentity } from './bootstrap.js';
 export { assertInScope, covers, inScope, recordInScope } from './scope.js';
@@ -33,6 +34,7 @@ const loginSchema = z.object({
   password: z.string().min(1, 'Enter your password').max(200),
   portal: z.enum(['admin', 'teacher', 'student']),
   remember: z.boolean().optional(),
+  code: z.string().trim().max(20).optional(),
 });
 const changePasswordSchema = z.object({
   currentPassword: z.string().min(1, 'Enter your current password').max(200),
@@ -71,6 +73,27 @@ authRouter.get('/sessions', requireSession(), handle(async (request, response) =
 authRouter.delete('/sessions/:id', requireSession(), handle(async (request, response) => {
   await auth.revokeSession(request.auth, z.coerce.number().int().positive().parse(request.params.id), context(request));
   ok(response, null, 'Session signed out');
+}));
+
+/* Two-step sign-in of the own account — docs/13 §14.0, SE10–SE12. The sign-in limiter also stops guessing here. */
+const secret = z.string().min(1, 'Enter your password').max(200);
+const code = z.string().trim().min(6, 'Write the 6 digits').max(20).transform((value) => value.replace(/\s/g, ''));
+authRouter.get('/two-step', requireSession(), handle(async (request, response) => ok(response, await twoStep.twoStepState(request.auth.userId))));
+authRouter.post('/two-step/start', loginLimiter, requireSession(), handle(async (request, response) => ok(response, await twoStep.startTwoStep(request.auth, secret.parse(request.body?.password)))));
+authRouter.post('/two-step/confirm', loginLimiter, requireSession(), handle(async (request, response) => {
+  const result = await twoStep.confirmTwoStep(request.auth, code.parse(request.body?.code));
+  await auth.audit({ userId: request.auth.userId, action: 'two_step_on', entityType: 'user', entityId: request.auth.userId, context: context(request) });
+  ok(response, result, 'Two-step sign-in is on');
+}));
+authRouter.post('/two-step/codes', loginLimiter, requireSession(), handle(async (request, response) => {
+  const result = await twoStep.renewCodes(request.auth, secret.parse(request.body?.password));
+  await auth.audit({ userId: request.auth.userId, action: 'two_step_codes', entityType: 'user', entityId: request.auth.userId, context: context(request) });
+  ok(response, result, 'New spare codes');
+}));
+authRouter.post('/two-step/stop', loginLimiter, requireSession(), handle(async (request, response) => {
+  await twoStep.stopTwoStep(request.auth, z.object({ password: secret, code }).parse(request.body));
+  await auth.audit({ userId: request.auth.userId, action: 'two_step_off', entityType: 'user', entityId: request.auth.userId, context: context(request) });
+  ok(response, null, 'Two-step sign-in is off');
 }));
 
 /* ---------- Security center (A-960) — `/api/v1/admin/security/*`, docs/03 §7 ---------- */
@@ -124,6 +147,7 @@ securityRouter.put('/access/users/:id', needs('access.users.update'), act(({ id,
 securityRouter.put('/access/users/:id/roles', needs('access.users.manage'), act(({ id, body, actor, context: at }) => access.setUserRoles(id, roleRows.parse(body.roles), actor, at), 'Roles saved'));
 securityRouter.post('/access/users/:id/status', needs('access.users.manage'), act(({ id, body, actor, context: at }) => access.setUserStatus(id, statusInput.parse(body), actor, at), 'Account updated'));
 securityRouter.post('/access/users/:id/reset-password', needs('access.users.manage'), act(({ id, actor, context: at }) => access.resetPassword(id, actor, at), 'Password reset'));
+securityRouter.post('/access/users/:id/two-step-off', needs('access.users.manage'), act(({ id, actor, context: at }) => access.removeTwoStep(id, actor, at), 'Two-step sign-in is off'));
 securityRouter.post('/access/users/:id/end-sessions', needs('access.sessions.delete'), act(({ id, actor, context: at }) => access.endUserSessions(id, actor, at), 'Sessions ended'));
 
 securityRouter.get('/access/scopes', needs('access.users.view'), handle(async (_request, response) => ok(response, await access.listScopes())));

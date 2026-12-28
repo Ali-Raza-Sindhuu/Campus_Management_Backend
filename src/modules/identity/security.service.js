@@ -6,6 +6,7 @@ import { AppError } from '../../shared/errors/AppError.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { audit } from './auth.service.js';
 import { PASSWORD_RULES } from './crypto.js';
+import { twoStepCounts } from './twoStep.service.js';
 
 /**
  * Security center (A-960) — one read model for every security concern of the system:
@@ -13,12 +14,12 @@ import { PASSWORD_RULES } from './crypto.js';
  * docs/03 §7 (security) · docs/13 A-960.
  */
 
-const SECURITY_ACTIONS = ['login', 'login_failed', 'logout', 'password_change', 'session_revoke', 'account_unlock', 'account_disable', 'account_enable', 'password_reset', 'role_assign'];
+const SECURITY_ACTIONS = ['login', 'login_failed', 'logout', 'password_change', 'session_revoke', 'account_unlock', 'account_disable', 'account_enable', 'password_reset', 'role_assign', 'two_step_on', 'two_step_off', 'two_step_codes'];
 
 const count = async (sql, replacements = {}) => Number((await selectOne(sql, replacements))?.total ?? 0);
 
 /** Controls in force — derived from real configuration, so the page can never claim a control that is off. */
-function controls() {
+function controls({ staff, secured }) {
   const secureCookie = Boolean(config.session.secureCookie);
   return [
     { key: 'password-hashing', area: 'Authentication', title: 'Password storage', detail: 'Passwords are stored scrambled and cannot be read back.', status: 'on' },
@@ -26,7 +27,7 @@ function controls() {
     { key: 'lockout', area: 'Authentication', title: 'Account lockout', detail: 'Five wrong passwords lock the account for 15 minutes.', status: 'on' },
     { key: 'login-rate-limit', area: 'Authentication', title: 'Sign-in limit', detail: 'At most 20 tries from one address in 15 minutes.', status: 'on' },
     { key: 'first-login', area: 'Authentication', title: 'First sign-in', detail: 'New and reset accounts must choose their own password.', status: 'on' },
-    { key: 'mfa', area: 'Authentication', title: 'Two-step sign-in', detail: 'Not built yet.', status: 'planned' },
+    { key: 'mfa', area: 'Authentication', title: 'Two-step sign-in', detail: `${secured} of ${plural(staff, 'staff account')} ${secured === 1 ? 'uses' : 'use'} it. Everyone switches it on in their profile.`, status: secured ? 'on' : 'warning' },
     { key: 'session-cookie', area: 'Sessions', title: 'Sign-in cookie', detail: 'Pages cannot read it and other sites cannot use it.', status: secureCookie ? 'on' : 'warning', hint: secureCookie ? null : 'Works without HTTPS on this computer. On the live server HTTPS is required.' },
     { key: 'session-timeouts', area: 'Sessions', title: 'Automatic sign-out', detail: `Signs out after ${config.session.idleMinutes.admin} idle minutes for admins, ${config.session.idleMinutes.student} for others, and always after ${config.session.absoluteHours} hours.`, status: 'on' },
     { key: 'rbac', area: 'Access control', title: 'Permissions', detail: 'Every page and action checks a permission. Nobody can give what they do not have.', status: 'on' },
@@ -79,7 +80,7 @@ export async function getSecurityOverview() {
   const failedByIp = await select(`SELECT ip, COUNT(*) AS attempts, MAX(created_at) AS last_attempt FROM login_attempts
     WHERE success = 0 AND created_at > NOW(3) - INTERVAL 1 DAY GROUP BY ip ORDER BY attempts DESC LIMIT 5`, {}, ['attempts']);
 
-  const list = controls();
+  const list = controls(await twoStepCounts());
   const active = list.filter((control) => control.status === 'on').length;
   // Score: share of controls in force, minus a penalty for live risk signals.
   const penalty = Math.min(15, lockedAccounts * 3 + Math.floor(failed24h / 10));

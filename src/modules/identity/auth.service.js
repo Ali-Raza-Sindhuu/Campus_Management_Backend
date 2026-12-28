@@ -4,6 +4,7 @@ import { sequelize } from '../../db/connection.js';
 import { AppError } from '../../shared/errors/AppError.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { DUMMY_HASH, hashPassword, newToken, passwordProblems, sha256, verifyPassword } from './crypto.js';
+import { useSecondStep } from './twoStep.service.js';
 import { SCOPED_CODES, SHARED_CODES } from './permissions.catalog.js';
 import { ROLE_SCOPE, SUPER_ADMIN } from './roles.catalog.js';
 
@@ -64,9 +65,9 @@ const portalsFor = async (access,userId) => {
   return portals;
 };
 
-export async function login({ identifier, password, portal, remember }, context) {
+export async function login({ identifier, password, portal, remember, code }, context) {
   const lookup = identifier.trim().toLowerCase();
-  const user = await selectOne(`SELECT u.id, u.password_hash, u.status, u.locked_until, u.failed_login_count FROM users u
+  const user = await selectOne(`SELECT u.id, u.password_hash, u.status, u.locked_until, u.failed_login_count, u.mfa_enabled FROM users u
     LEFT JOIN students s ON s.user_id=u.id LEFT JOIN employees e ON e.user_id=u.id WHERE LOWER(u.username)=:lookup OR LOWER(u.email)=:lookup OR LOWER(s.registration_no)=:lookup OR LOWER(e.employee_no)=:lookup LIMIT 1`, { lookup });
   const valid = await verifyPassword(password, user?.passwordHash ?? DUMMY_HASH);
   const record = (success) => run('INSERT INTO login_attempts (identifier, realm, ip, success) VALUES (:lookup, \'member\', :ip, :success)', { lookup, ip: context.ip, success: success ? 1 : 0 }, QueryTypes.INSERT);
@@ -79,18 +80,27 @@ export async function login({ identifier, password, portal, remember }, context)
     await record(false);
     throw new AppError(423, 'ACCOUNT_LOCKED', `Too many failed attempts. Try again after ${new Date(user.lockedUntil).toLocaleTimeString('en-GB', { hour: '2-digit', minute: '2-digit' })}.`);
   }
-  if (!valid) {
+  // SE10: a wrong second code counts like a wrong password, so five of them lock the account too.
+  const refuse = async (error) => {
     await record(false);
     const failures = user.failedLoginCount + 1;
     await run(`UPDATE users SET failed_login_count = :failures, locked_until = ${failures >= MAX_FAILURES ? `DATE_ADD(NOW(3), INTERVAL ${LOCK_MINUTES} MINUTE)` : 'locked_until'} WHERE id = :id`, { failures: failures >= MAX_FAILURES ? 0 : failures, id: user.id });
     await audit({ userId: user.id, action: 'login_failed', entityType: 'user', entityId: user.id, context });
-    throw invalidCredentials();
-  }
+    throw error;
+  };
+  if (!valid) await refuse(invalidCredentials());
 
   const access = await loadAccess(user.id);
   if (!(await portalsFor(access,user.id)).includes(portal)) {
     await record(false);
     throw new AppError(403, 'PORTAL_NOT_ALLOWED', 'Your account does not have access to this portal.');
+  }
+
+  let step = null;
+  if (Number(user.mfaEnabled) === 1) {
+    if (!code) throw new AppError(401, 'TWO_STEP_REQUIRED', 'Write the code from your authenticator app.');
+    step = await useSecondStep(user.id, code);
+    if (!step) await refuse(new AppError(401, 'TWO_STEP_WRONG', 'This code is not correct or was used already.'));
   }
 
   const token = newToken();
@@ -99,7 +109,7 @@ export async function login({ identifier, password, portal, remember }, context)
   { userId: user.id, tokenHash: sha256(token), portal, ip: context.ip, userAgent: context.userAgent?.slice(0, 255) ?? null }, QueryTypes.INSERT);
   await run('UPDATE users SET failed_login_count = 0, locked_until = NULL, last_login_at = NOW(3) WHERE id = :id', { id: user.id });
   await record(true);
-  await audit({ userId: user.id, action: 'login', entityType: 'user', entityId: user.id, after: { portal }, context });
+  await audit({ userId: user.id, action: 'login', entityType: 'user', entityId: user.id, after: { portal, ...(step ? { secondStep: step } : {}) }, context });
   return { token, remember: Boolean(remember) };
 }
 

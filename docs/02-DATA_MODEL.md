@@ -31,7 +31,8 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 
 | Table | Key columns |
 |---|---|
-| `users` [v] | id, public_id, username U, email U (official), personal_email, phone, full_name, avatar_file_id, password_hash, must_change_password, status (`active`,`locked`,`disabled`), last_login_at, failed_login_count, locked_until, mfa_enabled |
+| `users` [v] | id, public_id, username U, email U (official), personal_email, phone, full_name, avatar_file_id, password_hash, must_change_password, status (`active`,`locked`,`disabled`), last_login_at, failed_login_count, locked_until, mfa_enabled, mfa_secret (AES-256-GCM), mfa_last_step |
+| `user_recovery_codes` | id, user_id FK, code_hash (keyed), used_at, U(user_id, code_hash) |
 | `roles` [v] | id, code U (`REGISTRAR`), name, description, is_system (cannot delete), status |
 | `schema_migrations` / `schema_seeds` | name PK, applied_at — which migration and seed files ran (written by `src/db/cli.js`) |
 | `permissions` | id, code U (`finance.invoices.approve`), module, resource, action, description — **seeded from code**, not edited in UI |

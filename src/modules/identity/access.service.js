@@ -7,6 +7,7 @@ import { AppError } from '../../shared/errors/AppError.js';
 import { insertRow, json, toApi } from '../../shared/db/query.js';
 import { audit, loadAccess } from './auth.service.js';
 import { hashPassword, publicId } from './crypto.js';
+import { clearTwoStep } from './twoStep.service.js';
 import { ROLE_SCOPE, SUPER_ADMIN } from './roles.catalog.js';
 
 /**
@@ -116,7 +117,7 @@ export const userCounts = () => one(`SELECT COUNT(*) AS total, SUM(EXISTS (SELEC
 {}, undefined, ['total', 'staff', 'employees', 'students', 'locked', 'disabled', 'neverSignedIn', 'temporary']);
 
 export async function userDetail(id) {
-  const user = await one(`SELECT u.id, u.username, u.email, u.phone, u.full_name, u.status, u.must_change_password, u.last_login_at, u.failed_login_count, u.locked_until, u.locked_until > NOW(3) AS is_locked, u.version, u.created_at, c.full_name AS created_by_name,
+  const user = await one(`SELECT u.id, u.username, u.email, u.phone, u.full_name, u.status, u.must_change_password, u.mfa_enabled = 1 AS has_two_step, u.last_login_at, u.failed_login_count, u.locked_until, u.locked_until > NOW(3) AS is_locked, u.version, u.created_at, c.full_name AS created_by_name,
       e.id AS employee_id, e.employee_no, e.status AS employee_status, e.is_faculty, g.title AS designation, d.name AS department_name, s.id AS student_id, s.registration_no, s.status AS student_status
     ${USER_FROM} LEFT JOIN users c ON c.id = u.created_by LEFT JOIN designations g ON g.id = e.designation_id LEFT JOIN departments d ON d.id = e.department_id WHERE u.id = :id`, { id });
   if (!user) throw fail(404, 'NOT_FOUND', 'User not found.');
@@ -242,6 +243,18 @@ export async function resetPassword(id, actor, context) {
   });
   await audit({ userId: actor.userId, action: 'password_reset', entityType: 'user', entityId: id, after: { sessionsEnded: result.ended }, context });
   return { username: result.username, temporaryPassword: password };
+}
+
+/** SE12 — for a lost phone: the second step is taken away and every session ends. The own account uses the profile. */
+export async function removeTwoStep(id, actor, context) {
+  if (isSelf(actor, id)) throw fail(409, 'OWN_ACCOUNT', 'Switch off your own two-step sign-in from your profile.');
+  await sequelize.transaction(async (t) => {
+    await mustManage(actor, id, t);
+    if (!await clearTwoStep(id, t)) throw fail(409, 'INVALID_STATE', 'Two-step sign-in is already off.');
+    await endSessions(id, t);
+  });
+  await audit({ userId: actor.userId, action: 'two_step_off', entityType: 'user', entityId: id, context });
+  return userDetail(id);
 }
 
 export async function endUserSessions(id, actor, context) {

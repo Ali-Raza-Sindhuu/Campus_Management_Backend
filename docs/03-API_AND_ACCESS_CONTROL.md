@@ -9,7 +9,7 @@ Base: `/api/v1`. **No other mount points** (the duplicate `/api/*` mounts are re
 | Namespace | Auth | Used by | Example |
 |---|---|---|---|
 | `/api/v1/public/*` | none (rate-limited) | Public website | `GET /public/programs?faculty=ENG` |
-| `/api/v1/auth/*` | none / session | All member portals | `POST /auth/login` (`{identifier, password, portal, remember}`), `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`, `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/forgot-password` (P2), `POST /auth/reset-password` (P2) |
+| `/api/v1/auth/*` | none / session | All member portals | `POST /auth/login` (`{identifier, password, portal, remember, code?}`; `401 TWO_STEP_REQUIRED` asks for the code), `POST /auth/logout`, `GET /auth/me`, `POST /auth/change-password`, `GET /auth/two-step`, `POST /auth/two-step/start|confirm|codes|stop`, `GET /auth/sessions`, `DELETE /auth/sessions/:id`, `POST /auth/forgot-password` (P2), `POST /auth/reset-password` (P2) |
 | `/api/v1/applicant/*` | applicant session | Applicant portal | `GET /applicant/applications/:publicId` |
 | `/api/v1/admin/*` | member session + permission | Admin portal | `GET /admin/campus/rooms` |
 | `/api/v1/student/*` | member session + student entitlement | Student portal | `GET /student/timetable` |
