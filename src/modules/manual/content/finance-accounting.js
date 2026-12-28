@@ -154,6 +154,37 @@ export default [
     },
   }),
   entry({
+    id: 'purchase-orders', name: 'Purchase orders', path: '/admin/finance/purchase-orders', permission: 'finance.vendors.view',
+    description: 'What the university ordered from a vendor, who approved it, what has arrived and what is billed.',
+    steps: [
+      'Press New order, choose the Vendor and Cost centre, enter Order date, What for and the items with quantity and price, then Save.',
+      'Another person opens the order and presses Approve.',
+      'Press Print for the order sheet that goes to the vendor.',
+      'When goods come, press Receive goods and enter what arrived; it can come in parts.',
+      'Press Enter bill when the invoice comes. The bill is filled in from the goods that arrived.',
+    ],
+    note: 'You cannot approve an order you wrote. A bill can never be higher than the goods that arrived. Only a draft can be edited, and an order with received goods cannot be cancelled.',
+    form: {
+      sections: [
+        section('New purchase order', [field('Vendor *', 'Example Printers', 'select'), field('Cost centre', 'Library', 'select'), field('Order date *', '2026-09-05', 'date'), field('Needed by', '2026-09-20', 'date'), field('What for *', 'Barcode labels for the library', 'area')]),
+        section('Goods and services', [field('What *', 'Label sheets, pack of 100'), field('Quantity', '10'), field('Price', '950'), field('Tax (PKR)', '0')]),
+      ],
+      actions: ['Cancel', 'Save'],
+      data: table(['Order', 'Vendor', 'For', 'Total', 'Status'], [['PO-26-000012', 'Example Printers', 'Barcode labels for the library', 'PKR 9,500', 'Approved'],
+        ['PO-26-000011', 'Example Cooling', 'Service of the server room unit', 'PKR 42,000', 'Partly received']]),
+    },
+    flow: {
+      needs: [need('Vendor', 'vendors', 'The supplier must exist and be active'), need('Cost centre', 'accounting', 'Optional: shows which unit spends')],
+      stages: [
+        stage('Write and approve', 'purchase-orders', 'One person writes, another approves'),
+        stage('Receive goods', 'purchase-orders', 'Count what arrived, in parts if needed'),
+        stage('Enter the bill', 'vendor-bills', 'Up to the value of the received goods', [link('Accounting', 'accounting')]),
+      ],
+      arrows: ['send', 'invoice'],
+      returnLabel: 'Cancel order works until the first goods arrive.',
+    },
+  }),
+  entry({
     id: 'vendor-bills', name: 'Vendor bills', path: '/admin/finance/bills', permission: 'finance.vendors.view',
     description: 'Records supplier invoices from entry to payment. A second person approves, and someone other than the approver pays.',
     steps: [
@@ -188,12 +219,13 @@ export default [
   }),
   entry({
     id: 'accounting', name: 'Accounting', path: '/admin/finance/accounting', permission: 'finance.journals.view',
-    description: 'The double-entry ledger: journals, the chart of accounts and fiscal years with monthly periods.',
+    description: 'The double-entry ledger: journals, the chart of accounts, cost centres and fiscal years with monthly periods.',
     steps: [
       'On Journals, press Manual journal, enter Date, Narration and balanced debit and credit lines, then Save draft.',
       'Open a draft; a different person presses Post (manual drafts can also be deleted).',
       'Open a posted journal and press Reverse with a reason.',
       'On Chart of accounts, press New account to add a 4–6 digit code.',
+      'On Cost centres, press New cost centre; choose it on a journal line, a bill or an order to see what each unit spends.',
       'On Fiscal years, use Open fiscal year, and Close or Reopen a month.',
     ],
     note: 'Debits must equal credits. The creator cannot post. Nothing posts into a closed period, and a month with drafts cannot close. HR payroll arrives as a draft.',

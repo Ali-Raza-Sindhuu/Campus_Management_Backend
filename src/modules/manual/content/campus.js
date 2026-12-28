@@ -99,9 +99,10 @@ export default [
       'Click "New request", choose a room or only the building, describe the problem and click "Add request".',
       'Tick "Close the room until this is fixed" if nobody should use it.',
       'Open a card, choose "Who does it" and click "Start work", or "Put on hold".',
+      'Press "Add photo" to show the problem, and later the finished work.',
       'Click "Resolve", write what was done and click "Mark resolved".',
     ],
-    note: 'Work cannot start until someone is assigned, and resolving needs a note. A closed room reopens when its last blocking request is resolved. Resolved cards show for 30 days; "Open again" reopens one.',
+    note: 'Work cannot start until someone is assigned, and resolving needs a note. A request holds up to 4 photos of the problem and 4 of the work. A closed room reopens when its last blocking request is resolved. Resolved cards show for 30 days; "Open again" reopens one.',
     form: {
       sections: [
         section('Where', [field('Room', 'CSB-1-101, Seminar Hall A', 'select'), field('Or building', '', 'select')]),
@@ -131,6 +132,7 @@ export default [
       'Click a row to see details; use "Edit" or "Report a problem".',
       'Click "Move or dispose", choose what happens and save with "Move" or "Dispose".',
       'Click "Categories" to add, rename or delete the kinds of items.',
+      'Click "Labels" to print barcode labels of the items shown in the list.',
     ],
     note: 'Each item gets its own tag. Without a room it goes to the store. Items with a serial number are added one at a time. Disposal needs a reason and is final. The category cannot be changed later.',
     form: {

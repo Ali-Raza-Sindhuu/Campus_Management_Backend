@@ -50,10 +50,11 @@ export default [
       'On the Profile tab, check your name, username, official email, phone and last sign-in.',
       'Open the Security tab and fill Current password, New password and Confirm new password.',
       'Click Update password.',
+      'Under Two-step sign-in press Switch on, scan the picture with an authenticator app, type the 6 digits and keep the 8 spare codes in a safe place.',
       'Under Active sessions, click Sign out beside a device you do not recognise.',
       'Open Roles & access to see your roles and the permissions per module.',
     ],
-    note: 'A new password needs at least 10 characters with an uppercase letter, a lowercase letter and a number. Changing it signs out your other sessions. Profile details are read-only here.',
+    note: 'With two-step sign-in on, every sign-in asks a code from your phone; a spare code works once. A new password needs at least 10 characters with an uppercase letter, a lowercase letter and a number. Changing it signs out your other sessions. Profile details are read-only here.',
     form: {
       sections: [section('Change password', [
         field('Current password', '••••••••••', 'text'),

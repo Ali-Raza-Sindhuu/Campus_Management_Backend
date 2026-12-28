@@ -69,9 +69,10 @@ export default [
       'Press Publish to show it on the careers page; Close stops it.',
       'Click a vacancy to see its pipeline and open a candidate.',
       'Move to the next stage: interview needs a date, selected needs a board score, offered needs salary and joining date.',
+      'For an offered candidate choose Reply by and press Create link, then Copy link, and send it. The candidate accepts or declines on that page.',
       'Use Reject with a reason, or press Hire for an offered candidate and add father’s name, date of birth and gender.',
     ],
-    note: 'Stages cannot be skipped or reversed. A closed vacancy cannot be edited or re-published. It closes automatically once all posts are filled.',
+    note: 'An offer link is shown only once; New link closes the old one. Stages cannot be skipped or reversed. A closed vacancy cannot be edited or re-published. It closes automatically once all posts are filled.',
     form: {
       sections: [section('Vacancy', [
         field('Title *', 'Lecturer — Software Engineering'), field('Department *', 'CS · Computer Science', 'select'), field('Designation *', 'Lecturer (BPS-18)', 'select'),

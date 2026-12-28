@@ -6,11 +6,12 @@ export default [
     description: 'The titles the library holds, their copies and how many are on the shelf.',
     steps: [
       'Search by title, author, ISBN or barcode, or filter by Type and Copies.',
-      'Click "Add title", fill Title and Authors, set the number of copies and Room, then "Save".',
+      'Click "Add title", type the ISBN and press "Fill from ISBN", or fill Title and Authors yourself. Set the number of copies and Room, then "Save".',
       'Open a title and use "Add copies", or "Change" on one copy to set its state, room or shelf.',
+      'Press "Labels" to print barcode labels for all copies, or the printer sign beside one copy.',
       'Use "Edit" for details, or "More actions" then "Delete title".',
     ],
-    note: 'Each copy gets its own accession number and barcode. An ISBN is listed once. A title ever lent or reserved cannot be deleted. A copy on loan or kept for a reader changes only at the desk.',
+    note: '"Fill from ISBN" needs the internet and does not know every book; check the fields before you save. Each copy gets its own accession number and barcode. An ISBN is listed once. A title ever lent or reserved cannot be deleted. A copy on loan or kept for a reader changes only at the desk.',
     form: {
       sections: [
         section('The work', [field('Title *', 'Introduction to Example Systems'), field('Authors *', 'A. Sample, B. Example', 'text', 'Separate them with commas.'), field('Type', 'Book', 'select'), field('ISBN', '9780000000000')]),
@@ -116,6 +117,7 @@ export default [
     steps: [
       'On "Vehicles", click "Add vehicle" with number plate, seats and driver, then "Save".',
       'On "Routes", click "Add route", enter Code, Name, fare, stops with pickup times and vehicles, then "Save".',
+      'In "Place on the map" of a stop, paste its Google Maps link or the two numbers; the routes are then drawn as a map for students and visitors.',
       'On "Riders", click "Accept" or "Refuse" on a waiting request, or "Give a seat".',
       'Use "End seat" to free a place, and "Bill term" then "Issue bills" to charge riders.',
     ],
@@ -123,7 +125,7 @@ export default [
     form: {
       sections: [
         section('Route', [field('Name *', 'Model Town to Campus'), field('Code *', 'R-01'), field('Fare for a term *', 'PKR 18,000')]),
-        section('Stops', [field('Stop 1', 'Model Town'), field('Pickup', '07:00'), field('Stop 2', 'Example Chowk'), field('Pickup', '07:20')]),
+        section('Stops', [field('Stop 1', 'Model Town'), field('Pickup', '07:00'), field('Place on the map', '31.4720, 74.3180'), field('Stop 2', 'Example Chowk'), field('Pickup', '07:20')]),
         section('Vehicles', [field('ABC-123, 45 seats', 'Yes', 'check')]),
       ],
       actions: ['Cancel', 'Save'],

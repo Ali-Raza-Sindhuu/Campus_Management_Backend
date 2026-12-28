@@ -37,10 +37,11 @@ export default [
       'Search or filter by account type, State and Role, then open a person.',
       'For staff without an HR record, press "New user", fill in the fields and press "Create account".',
       'Give the person the temporary password; it is shown only once.',
-      'Press "Change roles", add a role (with its Department or Faculty if asked), then "Save roles".',
+      'Press "Change roles", add a role (with its Department, Faculty or Hostel if asked), then "Save roles".',
+      'If a person lost their phone, press "Switch off" beside Two-step sign-in, after you checked who is asking.',
       'Use "Reset password", "Unlock", "Disable" or "Enable account" as needed.',
     ],
-    note: 'Employees and students get accounts from HR and Admissions. You cannot change your own roles or disable yourself, or manage someone with more access than you. Disabling needs a reason. At least one active Super Admin must remain.',
+    note: 'A Hostel Warden is given for all hostels or for one; then only that hostel opens. Employees and students get accounts from HR and Admissions. You cannot change your own roles or disable yourself, or manage someone with more access than you. Disabling needs a reason. At least one active Super Admin must remain.',
     form: {
       sections: [section('New user', [
         field('Full name *', 'Ayesha Example'),
