@@ -3,6 +3,7 @@ import multer from 'multer';
 import { UniqueConstraintError } from 'sequelize';
 import { ZodError } from 'zod';
 import { AppError } from './AppError.js';
+import './validationMessages.js';
 import { logger } from '../lib/logger.js';
 
 export function notFoundHandler(_request, response) {

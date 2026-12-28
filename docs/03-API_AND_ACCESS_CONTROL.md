@@ -72,7 +72,7 @@ Paths are **kebab-case plural** (`/class-sections`, `/room-bookings`). JSON fiel
 | 409 | `SCHEDULE_CONFLICT` | Room/instructor/batch clash — `errors[]` lists clashes |
 | 409 | `CAPACITY_EXCEEDED` | Section/room/bed full |
 | 413 | `FILE_TOO_LARGE` | |
-| 422 | `VALIDATION_FAILED` | Map `errors[].path` to form fields |
+| 422 | `VALIDATION_FAILED` | Map `errors[].path` to form fields. Every message is a plain sentence: the schema's own, or the default from `shared/errors/validationMessages.js` ("Must be 1000 or more", never "expected number to be >=1000") |
 | 423 | `ACCOUNT_LOCKED` | 5 failed sign-ins → locked 15 min; show message on login form |
 | 423 | `WINDOW_CLOSED` | Registration/application window closed |
 | 423 | `NOT_ACTIVATED` · `HOLD_BLOCKS` · `STANDING_BLOCK` · `WITHDRAW_CLOSED` | Registration v3.3 (RG2, RG12): term not activated, a hold blocks registration, dismissal recommended, withdrawal deadline passed |
