@@ -112,3 +112,8 @@ describe('Support tickets', () => {
     assert.equal((await ask({ category: 'it', subject: 'One too many', body: 'Please help me with the portal.' })).code, 'TOO_MANY_OPEN');
   });
 });
+
+test('a JS date is stored as the same moment, whatever the clock of the server', async () => {
+  const now = new Date(); const [row] = await query('SELECT CAST(:now AS DATETIME(3)) AS stored, TIMESTAMPDIFF(SECOND, :now, NOW(3)) AS age', { now });
+  assert.equal(new Date(row.stored).getTime(), now.getTime()); assert.ok(Math.abs(Number(row.age)) < 60);
+});

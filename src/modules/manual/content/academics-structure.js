@@ -232,6 +232,39 @@ export default [
     },
   }),
   entry({
+    id: 'courses',
+    name: 'Course catalogue',
+    path: '/admin/academic/courses',
+    permission: 'academic.courses.view',
+    description: 'Every course of the university with its credits, learning outcomes and prerequisites. Curricula and classes take their courses from here.',
+    steps: [
+      'Click Add course and fill in Course code, Title, Department and Type.',
+      'Enter Theory credits, Lab credits and Contact hours.',
+      'Under Course learning outcomes write each CLO with its Bloom level, and map it to programme outcomes.',
+      'Under Prerequisites add the courses a student must pass first, with a minimum grade, and add Equivalent courses if there are any.',
+      'Save. Use the row menu to Edit, Deactivate or Delete; the map view shows how the courses depend on each other.',
+    ],
+    note: 'A course that a curriculum uses cannot be deleted, only deactivated. The code of a deleted course is never used again. A learning outcome that an assessment measures cannot be removed.',
+    form: {
+      sections: [
+        section('Course', [field('Course code *', 'CS-101'), field('Title *', 'Programming Fundamentals'), field('Department *', 'Computer Science', 'select'), field('Type *', 'Core', 'select'), field('Theory credits *', '3'), field('Lab credits', '1')]),
+        section('Outcomes and prerequisites', [field('CLO1', 'Write simple programs that solve a given problem'), field('Bloom level', 'Apply', 'select'), field('Prerequisite', 'None', 'select')]),
+      ],
+      actions: ['Cancel', 'Save'],
+      data: table(['Code', 'Course', 'Department', 'Credits', 'Status'], [['CS-101', 'Programming Fundamentals', 'Computer Science', '3+1', 'Active'], ['CS-201', 'Data Structures', 'Computer Science', '3+1', 'Active']]),
+    },
+    flow: {
+      needs: [need('A department', 'departments', 'Owns the course')],
+      stages: [
+        stage('Add the course', 'courses', 'Credits, outcomes and prerequisites'),
+        stage('Use it in a scheme', 'curricula', 'Placed in a semester of a programme'),
+        stage('Teach it', 'course-offerings', 'Offered in a term, then split into classes'),
+      ],
+      arrows: ['choose', 'offer'],
+      returnLabel: 'Prerequisites are checked again at registration.',
+    },
+  }),
+  entry({
     id: 'curricula',
     name: 'Curricula',
     path: '/admin/academic/curricula',

@@ -38,4 +38,31 @@ export default [
       returnLabel: 'Correct the text, or withdraw it and write a new one.',
     },
   }),
+  entry({
+    id: 'support-tickets', name: 'Support tickets', path: '/admin/comms/tickets', permission: 'comms.tickets.view',
+    description: 'Questions of students to your office, answered in one conversation.',
+    steps: [
+      'Choose a ticket on the left. The conversation opens on the right.',
+      'Write the answer, add a file if needed, and press "Send" or "Answer and close".',
+      'Tick "Internal note" to write only to colleagues.',
+      'Press "Take" to make the ticket yours, or "Move" to give it to another office.',
+      'Press "Close" when it is finished. A new message of the student opens it again.',
+    ],
+    note: 'You see only the tickets of your own office. The student never sees an internal note. A student can have five open tickets.',
+    form: {
+      sections: [section('Answer', [field('Message *', 'The late fee is taken off. Please print the voucher again.', 'area'), field('File', 'voucher.pdf'), field('Internal note', 'No', 'check')])],
+      actions: ['Answer and close', 'Send'],
+      data: table(['Subject', 'Student', 'Office', 'Status'], [['Voucher shows a late fee', 'Ayesha Example', 'Fees and payments', 'Answered'], ['Bus leaves before the time', 'Bilal Sample', 'Transport', 'Open']]),
+    },
+    flow: {
+      needs: [need('Student login', 'all-students', 'Students write from their portal'), need('Role of the office', 'roles', 'Decides which tickets you see')],
+      stages: [
+        stage('Student asks', 'support-tickets', 'Chooses the office and writes'),
+        stage('Office answers', 'support-tickets', 'With notes, files, or a move to another office'),
+        stage('Closed', 'support-tickets', 'The student gets a notification each time'),
+      ],
+      arrows: ['reaches the office', 'solved'],
+      returnLabel: 'The student writes again and the ticket is open.',
+    },
+  }),
 ];

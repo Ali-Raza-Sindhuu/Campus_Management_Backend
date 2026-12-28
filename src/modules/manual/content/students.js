@@ -211,6 +211,33 @@ export default [
     },
   }),
   entry({
+    id: 'letters', name: 'Letters', path: '/admin/students/letters', permission: 'students.letters.view',
+    description: 'Bonafide, character and other letters: students ask, pay the fee, and the office issues them.',
+    steps: [
+      'Open a request in the list. The finished letter is shown on paper.',
+      'Read it. If it cannot be given, the reason stands beside it, for example an unpaid fee.',
+      'Press "Issue letter", or "Reject" with a reason.',
+      'Press "Print". The student can print the same letter in the portal.',
+      'For a student at the counter, press "New letter". In "Letter types" you change the words and the fee.',
+    ],
+    note: 'An issued letter never changes, even if the student record changes later. A paid request can only be issued. Every letter has a number and a code that anyone can check on the website. Changing letter types needs its own permission.',
+    form: {
+      sections: [section('New letter', [field('Student *', 'Ayesha Example · NBU-FA24-000101', 'select'), field('Letter *', 'Bonafide letter, PKR 300', 'select'), field('Purpose *', 'Bank account'), field('Addressed to', 'To whom it may concern')])],
+      actions: ['Cancel', 'Save request'],
+      data: table(['Letter', 'Student', 'Purpose', 'Fee', 'Status'], [['Bonafide letter', 'Ayesha Example', 'Bank account', 'Paid', 'Issued'], ['Character certificate', 'Bilal Sample', 'Scholarship', 'Not paid', 'Requested']]),
+    },
+    flow: {
+      needs: [need('Student record', 'all-students', 'Name, programme and CGPA fill the letter'), need('No open hold or case', 'holds', 'Some letters are stopped by them')],
+      stages: [
+        stage('Student asks', 'letters', 'In the portal or at the counter'),
+        stage('Fee is paid', 'payments', 'The voucher is made with the request', [link('Vouchers', 'vouchers-invoices')]),
+        stage('Issue and print', 'letters', 'The words are fixed, with number and code'),
+      ],
+      arrows: ['voucher', 'paid'],
+      returnLabel: 'Rejected? The student reads the reason and asks again.',
+    },
+  }),
+  entry({
     id: 'final-projects', name: 'Final projects', path: '/admin/students/projects', permission: 'students.projects.view',
     description: 'Records each student’s final project or thesis with its supervisors.',
     steps: [

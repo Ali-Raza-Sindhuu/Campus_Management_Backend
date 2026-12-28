@@ -19,6 +19,18 @@ export const sequelize = new Sequelize(config.database.name, config.database.use
   },
 });
 
+/**
+ * Sequelize writes a JS date in `replacements` with the clock of the server, not with `timezone` above. On a server that is not on UTC
+ * such a time would be stored hours wrong, so every date becomes UTC text here, before the query is built.
+ */
+const utcText = (value) => (value instanceof Date ? (Number.isNaN(value.getTime()) ? null : value.toISOString().slice(0, 23).replace('T', ' ')) : Array.isArray(value) ? value.map(utcText) : value);
+const runQuery = sequelize.query.bind(sequelize);
+sequelize.query = (sql, options) => {
+  const values = options?.replacements;
+  if (!values) return runQuery(sql, options);
+  return runQuery(sql, { ...options, replacements: Array.isArray(values) ? values.map(utcText) : Object.fromEntries(Object.entries(values).map(([name, value]) => [name, utcText(value)])) });
+};
+
 let ready = false;
 
 export async function connectDatabase() {
