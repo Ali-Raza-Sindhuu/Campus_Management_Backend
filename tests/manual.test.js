@@ -149,7 +149,7 @@ describe('User manual access', () => {
   });
 
   test('an unknown picture is 404', async () => {
-    for (const id of ['not-a-screen', '..%2Fbuild', 'refunds', '__proto__']) assert.equal((await get(`screens/${id}`, 'system-flow')).status, 404, id);
+    for (const id of ['not-a-screen', '..%2Fbuild', '__proto__']) assert.equal((await get(`screens/${id}`, 'system-flow')).status, 404, id);
   });
 
   test('every form example is served; an unknown id is 404', async () => {

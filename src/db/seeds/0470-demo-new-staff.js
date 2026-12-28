@@ -4,7 +4,7 @@ import { updateOnboardingTask } from '../../modules/hr/employees.service.js';
 import { insertRow } from '../../shared/db/query.js';
 import { day, demoTools } from './demo.js';
 
-/** Two people who have just been hired and are being onboarded (docs/13 HR4, HR16), one more aid application, and a department with a history. */
+/** Two people who have just been hired and are being onboarded (docs/13 HR4, HR16), one more aid application, a department with a history, and a marks sheet a teacher has not finished. */
 export const productionSafe = false;
 
 export async function run(sequelize) {
@@ -47,4 +47,15 @@ export async function run(sequelize) {
     await updateDepartment(Number(department.id), { version: Number(department.version), phone: department.phone === '042 3578 1201' ? '042 3578 1202' : '042 3578 1201' }, coordinator);
     return 1;
   }, `entity_type = 'department' AND entity_id = '${Number(department?.id ?? 0)}'`);
+
+  // One project sheet a teacher is still marking, so the marks form has something to finish (EX5).
+  await part('marks being entered', 'assessment_components', async () => {
+    const sheet = await one(`SELECT c.id FROM assessment_components c JOIN assessment_schemes s ON s.id = c.scheme_id JOIN class_sections cs ON cs.id = s.class_section_id JOIN employees e ON e.id = cs.instructor_employee_id
+      WHERE e.employee_no = 'EMP-2016-0001' AND s.status = 'locked' AND c.component_type = 'project' AND c.is_published = 1
+        AND EXISTS (SELECT 1 FROM assessment_components f WHERE f.scheme_id = s.id AND f.component_type = 'final' AND f.is_published = 0) ORDER BY c.id LIMIT 1`);
+    if (!sheet) return 0;
+    await sequelize.query('UPDATE assessment_components SET is_published = 0 WHERE id = :id', { replacements: sheet });
+    await sequelize.query('DELETE FROM assessment_marks WHERE component_id = :id ORDER BY student_enrollment_id DESC LIMIT 3', { replacements: sheet });
+    return 1;
+  }, "is_published = 0 AND component_type <> 'final'");
 }
