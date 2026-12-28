@@ -39,6 +39,7 @@ export default [
       'Click "New room", choose Building and Floor, enter Number and Seats, then "Add room".',
       'Click a row to open the room; use "Edit" or "Book".',
       'Under "More actions" choose "Close room", "Put under maintenance" or "Open again".',
+      'Click "Features" to keep the list of equipment a room can have.',
     ],
     note: 'The room code is made from building, floor and number and cannot change. Exam seats cannot exceed capacity, and capacity cannot drop below a class that meets there. Closing a room first lists the classes and bookings affected.',
     form: {
@@ -129,6 +130,7 @@ export default [
       'Click "Add items", choose Category, Name, number of items and Room, then "Add to register".',
       'Click a row to see details; use "Edit" or "Report a problem".',
       'Click "Move or dispose", choose what happens and save with "Move" or "Dispose".',
+      'Click "Categories" to add, rename or delete the kinds of items.',
     ],
     note: 'Each item gets its own tag. Without a room it goes to the store. Items with a serial number are added one at a time. Disposal needs a reason and is final. The category cannot be changed later.',
     form: {

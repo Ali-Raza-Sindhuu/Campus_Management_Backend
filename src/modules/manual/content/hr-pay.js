@@ -62,15 +62,16 @@ export default [
   }),
   entry({
     id: 'payroll', name: 'Payroll', path: '/admin/hr/payroll', permission: 'hr.payroll-runs.view',
-    description: 'Runs monthly payroll: calculate payslips, review changes, approve and post to Finance. Pay setup holds scales, tax slabs and loans.',
+    description: 'Runs monthly payroll: calculate payslips, review changes, approve and post to Finance. Pay setup holds scales, salary parts, tax slabs and loans.',
     steps: [
       'Press New run, choose the Month and press Create run.',
       'Press Calculate (or Recalculate) to build payslips.',
       'Check the Changed > 10% list and click a payslip to see earnings and deductions.',
       'Another person presses Approve.',
       'Press Post to Finance to create the draft payroll journal.',
+      'For an extra allowance or deduction, open Pay setup, then Salary parts.',
     ],
-    note: 'Only staff with a salary structure are paid; joiners are prorated and absences deducted. The calculator cannot approve. Approved runs cannot be recalculated.',
+    note: 'An extra salary part stays when a new pay package is given, until it is ended. Only staff with a salary structure are paid; joiners are prorated and absences deducted. The calculator cannot approve. Approved runs cannot be recalculated.',
     form: {
       sections: [section('New payroll run', [field('Month *', '2026-09')])],
       actions: ['Cancel', 'Create run'],

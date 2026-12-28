@@ -205,6 +205,7 @@ export default [
       'Choose Class section, Day, Type, From, To and Room, then click Place class.',
       'Click a class to see its teacher and room, or to remove it.',
       'Place every section, then click Publish.',
+      'Class periods adds a period to the day or deletes one no class uses.',
     ],
     note: 'Room, teacher, batch and section clashes are refused. Rooms must be teaching rooms with enough seats; labs need a lab. Publishing needs every section scheduled, and any later change unpublishes it. The timetable is locked once exams begin.',
     form: {

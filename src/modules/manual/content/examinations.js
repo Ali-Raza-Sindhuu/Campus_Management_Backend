@@ -100,7 +100,7 @@ export default [
       'The HOD clicks "Approve for the department"; the Controller clicks "Approve as Controller".',
       'Click "Publish to students". Use "Return" with a note to send it back for correction.',
     ],
-    note: 'Nobody approves a result they submitted, or one for a section they teach at the department stage. The Dean decides only when no HOD can. Components must all be published before submitting. Returning unpublishes the marks. Short attendance gives F with the remark SA.',
+    note: 'Nobody approves a result they submitted, or one for a section they teach at the department stage. The Dean decides only when no HOD can. Marks of the final paper can be saved only after the paper is held. Components must all be published before submitting. Returning unpublishes the marks. Short attendance gives F with the remark SA.',
     form: {
       sections: [section('Assessment scheme and marks', [
         field('Component', 'Midterm exam'), field('Type', 'Midterm', 'select'), field('Total marks', '30'), field('Weight %', '25'), field('Ayesha Example, Midterm exam', '24'),
