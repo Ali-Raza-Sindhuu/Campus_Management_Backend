@@ -313,6 +313,15 @@ export async function applySiteContent(sequelize) {
       counts.added += 1;
     });
   }
+  // Bus routes, fares and hostel charges now come live from their modules: the typed copies go, where nobody has edited them.
+  await once('fix:live-services', async () => {
+    for (const cms of pages.filter((page) => ['hostel', 'transport'].includes(page.slug))) {
+      const [, meta] = await run('UPDATE cms_pages SET sections = ? WHERE slug = ? AND version = 1', [JSON.stringify(cms.sections), cms.slug]);
+      counts.updated += meta?.affectedRows ?? 0;
+    }
+    const [, question, answer] = faqs.find((row) => row[1].includes('transport'));
+    await run("UPDATE faqs SET answer = ? WHERE question = ? AND answer LIKE '%18 routes%'", [answer, question]);
+  });
   for (const [table, keyColumn, column, map] of ASSIGNMENTS) {
     for (const [key, photo] of Object.entries(map)) {
       // Demo records may not exist yet (production, or before `npm run seed`): try again on the next run.

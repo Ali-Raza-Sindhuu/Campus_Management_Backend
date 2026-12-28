@@ -54,7 +54,7 @@ const employeeBody=z.object({fullName:text(150).min(3),fatherName:text(150).min(
 const employeeQuery=z.object({q:z.string().trim().max(80).optional(),departmentId:id.optional(),designationId:id.optional(),status:z.enum(['onboarding','active','on_leave','suspended','resigned','terminated','retired']).optional(),employmentType:employmentType.optional(),isFaculty:z.enum(['0','1']).optional()});
 
 adminRouter.get('/hr/dashboard',requirePermission('hr.employees.view'),handle(async(_req,res)=>ok(res,await people.hrDashboard())));
-adminRouter.get('/hr/lookups',requirePermission('hr.employees.view'),handle(async(_req,res)=>ok(res,await people.hrLookups())));
+adminRouter.get('/hr/lookups',requirePermission(['hr.employees.view','hr.setup.view','hr.salary-structures.view']),handle(async(_req,res)=>ok(res,await people.hrLookups())));
 adminRouter.get('/hr/employees',requirePermission('hr.employees.view'),handle(async(req,res)=>ok(res,await people.listEmployees(employeeQuery.parse(req.query)))));
 adminRouter.post('/hr/employees',requirePermission('hr.employees.create'),handle(async(req,res)=>created(res,await people.createEmployee(employeeBody.parse(req.body),actor(req)),'Employee created')));
 adminRouter.get('/hr/employees/:id',requirePermission('hr.employees.view'),handle(async(req,res)=>ok(res,await people.getEmployee(id.parse(req.params.id)))));

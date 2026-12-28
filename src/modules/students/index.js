@@ -43,7 +43,8 @@ const route = (method, path, permission, controller) => adminRouter[method](path
 // Records (ST1–ST3, ST16, ST17)
 // Reading students is limited to the departments of a HOD or Dean (docs/13 RS5–RS7).
 const scopedView = requirePermission('students.students.view', { scoped: true });
-adminRouter.get('/students/lookups', scopedView, handle(async (request, response) => ok(response, await records.lookups(request.scope))));
+// Codes of programmes, batches and terms only: every page that filters by them may read the list.
+adminRouter.get('/students/lookups', requirePermission(['students.students.view', 'students.status-requests.view', 'students.term-activation.view', 'registration.windows.view', 'registration.enrollments.view', 'registration.attendance.view'], { scoped: true }), handle(async (request, response) => ok(response, await records.lookups(request.scope))));
 adminRouter.get('/students/summary', scopedView, handle(async (request, response) => ok(response, await records.studentKpis(request.scope))));
 adminRouter.get('/students', scopedView, handle(async (request, response) => {
   const query = z.object({
