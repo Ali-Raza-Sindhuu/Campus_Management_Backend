@@ -8,19 +8,19 @@ const step = (at, text) => ({ node: at, text });
 
 export const systemMap = {
   nodes: [
-    node('settings', 'Settings', 'Settings', 'Institution, numbers, rules', 0, 0),
+    node('settings', 'Settings', 'Settings', 'Names, numbers, rules', 0, 0),
     node('campus', 'Campus', 'Campus', 'Buildings, rooms, assets', 1, 0),
     node('hr', 'Human resources', 'Human resources', 'Staff, leave, payroll', 2, 0),
     node('access', 'Security & access', 'Security & access', 'Users, roles, audit log', 0, 1),
-    node('academics', 'Academics', 'Academics', 'Programmes, courses, terms', 1, 1),
+    node('academics', 'Academics', 'Academics', 'Courses, plans, terms', 1, 1),
     node('registration', 'Registration', 'Registration', 'Courses and attendance', 2, 1),
     node('exams', 'Examinations', 'Examinations', 'Exams, results, degrees', 3, 1),
     node('website', 'Website', 'Website', 'Pages, news, messages', 0, 2),
     node('admissions', 'Admissions', 'Admissions', 'Applications to offers', 1, 2),
     node('students', 'Students', 'Students', 'The student record', 2, 2),
     node('finance', 'Finance', 'Finance', 'Fees, payments, ledger', 3, 2),
-    node('reports', 'Reports', 'Reports', 'Figures from every module', 4, 2),
-    node('services', 'Campus services', 'Campus services', 'Library, hostel, transport', 2, 3),
+    node('reports', 'Reports', 'Reports', 'Figures of all modules', 4, 2),
+    node('services', 'Campus services', 'Campus services', 'Books, beds, buses', 2, 3),
     node('comms', 'Communication', 'Communication', 'Announcements', 3, 3),
   ],
   edges: [

@@ -23,7 +23,7 @@ const page = ({ slug, title, permission }, body) => adminRouter.get(`/manual/${s
 page(featuresPage, { modules: manual.modules, covers: manual.covers, features: manual.features });
 page(systemPage, { system: systemMap });
 page(productionPage, manual.production);
-page(flowsPage, { modules: manual.modules, features: manual.features, flows: manual.flows });
+page(flowsPage, { modules: manual.modules, covers: manual.covers, features: manual.features, flows: manual.flows });
 
 adminRouter.get('/manual/modules-flows/forms/:id', requirePermission(flowsPage.permission), handle(async (request, response) => {
   if (!Object.hasOwn(manual.forms, request.params.id)) throw new AppError(404, 'NOT_FOUND', 'Manual form example not found.');

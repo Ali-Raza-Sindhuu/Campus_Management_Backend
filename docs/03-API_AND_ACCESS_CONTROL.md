@@ -191,7 +191,7 @@ Read-only written content, no database reads. Every response is `Cache-Control: 
 | `GET /admin/manual/software-features` | `manual.software-features.view` | `{ revision, title, modules, covers, features }` — `covers` maps a module to its photograph |
 | `GET /admin/manual/system-flow` | `manual.system-flow.view` | `{ revision, title, system }` — nodes, edges and `stories: [{ id, title, steps: [{ node, text }] }]` |
 | `GET /admin/manual/production-flow` | `manual.production-flow.view` | `{ revision, title, production, features }` — `production = { student, phases, stations: [{ id, phase, title, photo, who, text, screens: [feature id], entry: { label, value } }] }`; `features` holds only the ones used |
-| `GET /admin/manual/modules-flows` | `manual.modules-flows.view` | `{ revision, title, modules, features, flows }` — `flows` keyed by feature id |
+| `GET /admin/manual/modules-flows` | `manual.modules-flows.view` | `{ revision, title, modules, covers, features, flows }` — `flows` keyed by feature id |
 | `GET /admin/manual/modules-flows/forms/:id` | `manual.modules-flows.view` | one example form; `404` for an unknown id |
 | `GET /admin/manual/screens/:id` | any `manual.*.view` | the picture of a real screen (`image/webp`, cached privately for a day); `404` without a picture |
 
