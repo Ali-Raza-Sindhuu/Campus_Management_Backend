@@ -1,21 +1,38 @@
+import { readdirSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { MODULES } from './content/index.js';
+import { production } from './production.js';
 
-/** Turns the per-module entries into the three payloads. Flows and forms are maps keyed by feature id. */
+/** Pictures of the real screens, one per feature id (docs/13 §15). */
+export const SCREENS = fileURLToPath(new URL('./screens/', import.meta.url));
+const pictures = new Set(readdirSync(SCREENS).filter((name) => name.endsWith('.webp')).map((name) => name.slice(0, -5)));
+
+/** Turns the per-module entries into the payloads. Flows and forms are maps keyed by feature id. */
 const features = [];
 const flows = {};
 const forms = {};
 for (const { group, items } of MODULES) {
   for (const { form, flow, ...definition } of items) {
-    const feature = { group, permission: null, ...definition };
+    const picture = pictures.has(definition.id);
+    const feature = { group, permission: null, ...definition, picture };
+    if (!picture && form) feature.sample = { ...form.data, action: form.actions.at(-1) ?? null };
     features.push(feature);
     if (flow) flows[feature.id] = { title: `${feature.name} flow`, returnLabel: '', ...flow };
     if (form) {
       forms[feature.id] = {
-        id: feature.id, title: feature.name, where: `${group} › ${feature.name}`, path: feature.path, permission: feature.permission,
+        id: feature.id, title: feature.name, group, picture, where: `${group} › ${feature.name}`, path: feature.path, permission: feature.permission,
         purpose: feature.description, instructions: feature.steps, rule: feature.note, ...form,
       };
     }
   }
 }
 
-export const manual = { revision: '2026-12-26', modules: MODULES.map((module) => module.group), features, flows, forms };
+const used = new Set(production.stations.flatMap((station) => station.screens));
+
+export const manual = {
+  revision: '2026-12-28',
+  modules: MODULES.map((module) => module.group),
+  covers: Object.fromEntries(MODULES.map((module) => [module.group, `/media/site/${module.photo}.jpg`])),
+  features, flows, forms, pictures,
+  production: { production, features: features.filter((feature) => used.has(feature.id)) },
+};

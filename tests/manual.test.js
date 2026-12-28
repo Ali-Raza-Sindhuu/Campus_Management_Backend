@@ -6,11 +6,12 @@ import { QueryTypes } from 'sequelize';
 import { app } from '../src/app.js';
 import { connectDatabase, sequelize } from '../src/db/connection.js';
 import { publicId } from '../src/modules/identity/crypto.js';
-import { manual } from '../src/modules/manual/build.js';
+import { manual, SCREENS } from '../src/modules/manual/build.js';
 import { MANUAL_PAGES } from '../src/modules/manual/pages.js';
+import { SYSTEM_ROLES } from '../src/modules/identity/roles.catalog.js';
 import { systemMap } from '../src/modules/manual/system-map.js';
 
-/** User Manual (docs/13 A-981 … A-983): the content is complete and every page has its own permission. */
+/** User Manual (docs/13 A-981 … A-984): the content is complete and every page has its own permission. */
 const suffix = Date.now().toString(36).slice(-5);
 const state = { users: [], roles: [], cookies: {} };
 let server;
@@ -81,6 +82,38 @@ describe('User manual content', () => {
     for (const edge of systemMap.edges) assert.ok(ids.has(edge.from) && ids.has(edge.to), `${edge.from} → ${edge.to}`);
   });
 
+  test('every story walks along the connections of the map', () => {
+    for (const story of systemMap.stories) {
+      for (const [n, { node, text }] of story.steps.entries()) {
+        assert.ok(text && systemMap.nodes.some((item) => item.id === node), `${story.id}: ${node}`);
+        const last = story.steps[n - 1]?.node;
+        assert.ok(!last || systemMap.edges.some((edge) => edge.from === last && edge.to === node), `${story.id}: ${last} → ${node} is not joined`);
+      }
+    }
+    const spots = systemMap.nodes.map((node) => `${node.column},${node.row}`);
+    assert.equal(new Set(spots).size, spots.length, 'two modules on one spot');
+  });
+
+  test('the production line has 12 complete stations, in the order of its phases', () => {
+    const { phases, stations } = manual.production.production;
+    assert.equal(stations.length, 12);
+    const order = stations.map((station) => phases.findIndex((phase) => phase.id === station.phase));
+    assert.deepEqual(order, [...order].sort((a, b) => a - b));
+    for (const station of stations) {
+      assert.ok(station.title && station.who && station.text && station.entry.label && station.entry.value, station.id);
+      assert.ok(station.screens.length >= 2 && station.screens.every((id) => manual.production.features.some((feature) => feature.id === id)), `${station.id}: screens`);
+      for (const who of station.who.split(' and ').filter((name) => name !== 'teachers')) assert.ok(SYSTEM_ROLES.some((role) => role.name === who), `${station.id}: no role "${who}"`);
+    }
+  });
+
+  test('every photograph and screen picture is a real file, and a screen without one brings sample rows', () => {
+    const photos = [...Object.values(manual.covers), ...manual.production.production.stations.map((station) => station.photo)];
+    for (const photo of photos) assert.ok(existsSync(new URL(`../src/db/content/assets/site/${photo.split('/').pop()}`, import.meta.url)), photo);
+    assert.equal(Object.keys(manual.covers).length, manual.modules.length);
+    for (const id of manual.pictures) assert.ok(manual.features.some((feature) => feature.id === id) && existsSync(`${SCREENS}${id}.webp`), id);
+    for (const feature of manual.features) assert.ok(feature.picture || feature.sample.rows.length, feature.id);
+  });
+
   const nav = new URL('../../Campus_Management_Frontend/src/portals/admin/nav.js', import.meta.url);
   test('every live admin page is documented', { skip: !existsSync(nav) && 'the frontend repository is not beside this one' }, () => {
     const live = readFileSync(nav, 'utf8').split('\n').filter((line) => line.includes("status: 'live'"))
@@ -93,7 +126,7 @@ describe('User manual content', () => {
 
 describe('User manual access', () => {
   test('401 without a session, 403 without the permission', async () => {
-    for (const path of [...MANUAL_PAGES.map((page) => page.slug), 'modules-flows/forms/faculties']) {
+    for (const path of [...MANUAL_PAGES.map((page) => page.slug), 'modules-flows/forms/faculties', 'screens/faculties']) {
       assert.equal((await get(path)).status, 401, path);
       assert.equal((await get(path, 'none')).status, 403, path);
     }
@@ -108,7 +141,15 @@ describe('User manual access', () => {
       }
       const form = await get('modules-flows/forms/faculties', page.slug);
       assert.equal(form.status, page.slug === 'modules-flows' ? 200 : 403, `${page.slug} → form`);
+      const picture = await get('screens/faculties', page.slug);
+      assert.equal(picture.status, 200, `${page.slug} → picture`);
+      assert.equal(picture.headers.get('content-type'), 'image/webp');
+      assert.match(picture.headers.get('cache-control'), /private/);
     }
+  });
+
+  test('an unknown picture is 404', async () => {
+    for (const id of ['not-a-screen', '..%2Fbuild', 'refunds', '__proto__']) assert.equal((await get(`screens/${id}`, 'system-flow')).status, 404, id);
   });
 
   test('every form example is served; an unknown id is 404', async () => {

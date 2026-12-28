@@ -17,21 +17,21 @@ import reports from './reports.js';
 import settings from './settings.js';
 import access from './access.js';
 
-/** The 14 admin modules in sidebar order, after the dashboard and profile. */
+/** The 14 admin modules in sidebar order, after the dashboard and profile. `photo` is the cover (db/content/assets/site). */
 export const MODULES = [
-  { group: 'Overview', items: overview },
-  { group: 'Academics', items: [...academicsStructure, ...academicsOperations] },
-  { group: 'Registration', items: registration },
-  { group: 'Examinations', items: examinations },
-  { group: 'Admissions', items: admissions },
-  { group: 'Students', items: students },
-  { group: 'Campus', items: campus },
-  { group: 'Finance', items: [...financeBilling, ...financeAccounting] },
-  { group: 'Human resources', items: [...hrPeople, ...hrPay] },
-  { group: 'Campus services', items: services },
-  { group: 'Website', items: website },
-  { group: 'Communication', items: communication },
-  { group: 'Reports', items: reports },
-  { group: 'Settings', items: settings },
-  { group: 'Security & access', items: access },
+  { group: 'Overview', photo: 'campus-courtyard', items: overview },
+  { group: 'Academics', photo: 'lecture-theatre', items: [...academicsStructure, ...academicsOperations] },
+  { group: 'Registration', photo: 'classroom', items: registration },
+  { group: 'Examinations', photo: 'exam-hall', items: examinations },
+  { group: 'Admissions', photo: 'graduate', items: admissions },
+  { group: 'Students', photo: 'team-meeting', items: students },
+  { group: 'Campus', photo: 'glass-building', items: campus },
+  { group: 'Finance', photo: 'ledger', items: [...financeBilling, ...financeAccounting] },
+  { group: 'Human resources', photo: 'meeting-room', items: [...hrPeople, ...hrPay] },
+  { group: 'Campus services', photo: 'library-hall', items: services },
+  { group: 'Website', photo: 'open-office', items: website },
+  { group: 'Communication', photo: 'symposium', items: communication },
+  { group: 'Reports', photo: 'chalkboard-equations', items: reports },
+  { group: 'Settings', photo: 'technology-park', items: settings },
+  { group: 'Security & access', photo: 'server-aisle', items: access },
 ];
