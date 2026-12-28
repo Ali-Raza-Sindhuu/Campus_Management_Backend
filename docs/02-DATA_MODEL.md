@@ -168,7 +168,8 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 | `student_medical_records` | id, student_id FK, conditions (encrypted), allergies, emergency_notes |
 | `id_cards` | id, student_id/employee_id, card_no U, issued_on, expires_on, status (`issued`,`lost`,`reissued`,`returned`) |
 | `clearance_requests` / `clearance_items` | request: id, student_id, purpose (`graduation`,`withdrawal`), status; item: id, request_id, office (`library`,`finance`,`hostel`,`department`,`transport`), status, cleared_by, remarks |
-| `student_requests` [v] | id, request_no U, student_id FK, request_type (`bonafide_letter`,`transcript_copy`,`character_certificate`,`id_card_reissue`,`name_correction`), status, fee_invoice_id, output_file_id |
+| `letter_types` [v] | id, code U, name, body (text with `{{words}}`), fee_amount, statuses JSON (who may ask), hold_block null, clean_record, status (`active`,`inactive`) — migration 0061, docs/13 ST21 |
+| `student_letters` [v] | id, public_id, letter_no U (`LTR-26-00001`), student_id FK, letter_type_id FK, purpose, addressed_to, status (`requested`,`issued`,`rejected`,`cancelled`), body (frozen at issue), verify_code CHAR(8), invoice_id FK null, created_by, decided_by, decided_at, note — ST22–ST25 |
 
 ## M08 Registration & Attendance
 
@@ -325,11 +326,12 @@ Current M11 implementation: employee records and linked faculty accounts, vacanc
 
 | Table | Key columns |
 |---|---|
-| `notifications` (not built) | id, recipient_realm, recipient_id, category, title, body, link, read_at, created_at |
+| `notifications` | id, user_id FK, portal (`admin`,`student`,`teacher`), category, title, body, link, read_at, created_at — migration 0061, docs/13 §13.3 |
 | `announcements` [v] | id, title, body (plain text), important, audience (`everyone`,`students`,`teachers`,`employees`), department_id / program_id / batch_id null, status (`draft`,`published`,`withdrawn`), publish_at, expires_at, corrected_at, withdrawn_reason, created_by, published_by — migration 0055, docs/13 §13.1 |
 | `announcement_reads` | announcement_id, user_id PK, read_at |
 | `email_outbox` (not built: no mail service) | id, to_email, template_code, variables JSON, status, attempts, sent_at, last_error |
-| `support_tickets` / `support_ticket_messages` (not built) | id, ticket_no, requester (realm,id), category, assigned_role, status |
+| `support_tickets` [v] | id, public_id, ticket_no U (`TKT-26-00001`), requester_id FK users, category (`fees`,`records`,`exams`,`library`,`hostel`,`transport`,`it`), subject, status (`open`,`answered`,`closed`), assigned_to, last_message_at, closed_by, closed_at — docs/13 §13.2 |
+| `support_ticket_messages` | id, ticket_id FK, author_id, kind (`question`,`answer`,`note`), body, file_id FK null (private file) |
 
 ## M17 Reports
 

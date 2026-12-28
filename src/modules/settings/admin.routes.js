@@ -24,7 +24,7 @@ const FACTS = {
   highlights: z.array(z.object({ title: must(60, 'Write the title'), text: must(200, 'Write the text') })).min(1, 'Keep at least one').max(4),
   libraryHours: z.object({ weekdays: must(60, 'Write the hours'), saturday: must(60, 'Write the hours'), sunday: must(60, 'Write the hours') }),
 };
-const documents = z.object({ version, examSigner: must(80, 'Write the post'), slipNote: text(300), transcriptNote: text(300), idCardNote: text(220), idCardSigner: must(80, 'Write the post') });
+const documents = z.object({ version, examSigner: must(80, 'Write the post'), slipNote: text(300), transcriptNote: text(300), idCardNote: text(220), idCardSigner: must(80, 'Write the post'), letterSigner: must(80, 'Write the post').default('Registrar') });
 const rules = z.object({
   version, reason: z.string().trim().min(5, 'Say who decided this and when').max(300),
   creditLoad: z.object({ min: whole(1, 30), normalMax: whole(1, 30), overloadMax: whole(1, 36), overloadMinCgpa: number(0, 4) }), probationMaxCredits: whole(1, 30), lateRegistrationFee: whole(0, 1_000_000), withdrawWeeks: whole(1, 20),
