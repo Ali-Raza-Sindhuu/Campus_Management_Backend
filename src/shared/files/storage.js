@@ -1,9 +1,11 @@
 import { createHash, randomUUID } from 'node:crypto';
-import { mkdir, writeFile } from 'node:fs/promises';
+import { mkdir, unlink, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import multer from 'multer';
 import { config } from '../../config/env.js';
 import { AppError } from '../errors/AppError.js';
+import { QueryTypes } from 'sequelize';
+import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../db/query.js';
 
 const PDF_SIGNATURE = Buffer.from('%PDF-');
@@ -74,6 +76,42 @@ export async function storePrivateImage(file, { folder, ownerType, field = 'phot
     sizeBytes: file.size, sha256: createHash('sha256').update(file.buffer).digest('hex'), ownerType,
   }, transaction);
 }
+
+const KINDS = 'PDF, JPG, PNG or WEBP';
+/**
+ * Stores a scan or attachment (PDF or image) privately. The kind is read from the bytes, never from the name; `accept` is a list
+ * of allowed mime types. Returns files.id.
+ */
+export async function storePrivateFile(file, { folder, ownerType, field = 'file', accept = ['application/pdf', ...Object.values(IMAGE_MIME)] }, transaction) {
+  if (!file) throw new AppError(422, 'VALIDATION_FAILED', 'Choose a file', [{ path: field, message: 'Choose a file' }]);
+  const extension = file.buffer.subarray(0, 5).equals(PDF_SIGNATURE) ? 'pdf' : imageExtension(file.buffer);
+  const mime = extension === 'pdf' ? 'application/pdf' : IMAGE_MIME[extension];
+  if (!mime || !accept.includes(mime)) {
+    const kinds = accept.map((item) => item.split('/')[1].replace('jpeg', 'jpg').toUpperCase()).join(', ') || KINDS;
+    throw new AppError(422, 'VALIDATION_FAILED', `Choose a file of this kind: ${kinds}`, [{ path: field, message: `Accepted: ${kinds}` }]);
+  }
+  const publicId = randomUUID();
+  const relative = path.join(folder, `${publicId}.${extension}`);
+  const absolute = path.resolve(config.storage.directory, relative);
+  await mkdir(path.dirname(absolute), { recursive: true });
+  await writeFile(absolute, file.buffer, { flag: 'wx' });
+  return insertRow('files', {
+    publicId, disk: 'private', path: relative.replaceAll('\\', '/'), originalName: (file.originalname || `${field}.${extension}`).slice(0, 255), mime,
+    sizeBytes: file.size, sha256: createHash('sha256').update(file.buffer).digest('hex'), ownerType,
+  }, transaction);
+}
+
+/** Deletes a private file and its row. Call it after the last reference is gone. */
+export async function removePrivateFile(id) {
+  if (!id) return;
+  const [file] = await sequelize.query('SELECT path FROM files WHERE id = :id', { replacements: { id }, type: QueryTypes.SELECT });
+  if (!file) return;
+  await sequelize.query('DELETE FROM files WHERE id = :id', { replacements: { id }, type: QueryTypes.RAW });
+  await unlink(privateFilePath(file.path)).catch(() => {});
+}
+
+/** Streams a private file: never cached, never guessed by the browser. */
+export const sendPrivateFile = (response, { path: relative, mime }) => response.set({ 'Cache-Control': 'private, no-store', 'Content-Type': mime, 'X-Content-Type-Options': 'nosniff', 'Content-Disposition': 'inline' }).sendFile(privateFilePath(relative));
 
 /** Absolute path of a private file, refusing anything that would escape the private root. */
 export function privateFilePath(relative) {

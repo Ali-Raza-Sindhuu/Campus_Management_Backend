@@ -18,7 +18,7 @@ import { one, rows } from './shared.js';
 export const listFeeStructures = setup.listPublicFeeStructures;
 export const { listPublicScholarships } = setup;
 export const { createPayrollJournal, createSettlementJournal } = ledger;
-export const { createApplicantInvoice, syncAdmissionInvoices } = billing;
+export const { createApplicantInvoice, syncAdmissionInvoices, voucherPrintData } = billing;
 export const { recordSettledPayment } = payments;
 export const { endWardAwardsForEmployee } = aid;
 /** For Students: discipline / ID-card fines (ST12, ST13) and the finance summary used by Student 360 and clearance (ST14, ST17). */

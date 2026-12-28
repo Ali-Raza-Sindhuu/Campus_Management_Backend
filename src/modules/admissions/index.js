@@ -12,9 +12,13 @@ import * as operations from './operations.service.js';
 import * as decisions from './decisions.service.js';
 import * as grievances from './grievances.service.js';
 import * as fees from './fees.service.js';
+import { issuePassword, officeDocumentFile, publicResults } from './applicant.service.js';
+import { applicantRouter, signIn } from './applicant.routes.js';
+import { complaint, onlineApplicationBody, trackQuery, walkInBody } from './schemas.js';
+import { sendPrivateFile } from '../../shared/files/storage.js';
 import { auditContext, requirePermission } from '../identity/index.js';
 
-export { getProgramAdmission, listOpenCycles };
+export { applicantRouter, getProgramAdmission, listOpenCycles };
 
 const leadSchema = z.object({
   name: z.string().trim().min(2, 'Enter your full name').max(150),
@@ -27,38 +31,6 @@ const leadSchema = z.object({
 
 });
 
-/** One application form for both channels — docs/12 P-04 and docs/13 A-305. */
-const applicationBody = z.object({
-  cycleId: z.coerce.number().int().positive(),
-  personal: z.object({
-    fullName: z.string().trim().min(3).max(150), cnic: z.string().trim().regex(/^\d{5}-\d{7}-\d$/, 'Use the format 00000-0000000-0'),
-    dateOfBirth: z.iso.date(), gender: z.enum(['male','female','other']), email: z.email().max(190), phone: z.string().trim().min(10).max(40),
-    address: z.string().trim().min(5).max(300), city: z.string().trim().min(2).max(80),
-  }),
-  guardian: z.object({ name: z.string().trim().min(3).max(150), relation: z.string().trim().min(2).max(40), phone: z.string().trim().min(10).max(40), occupation: z.string().trim().max(80).optional().default('') }),
-  isInternational: z.boolean().optional().default(false),
-  preferences: z.array(z.object({ cycleProgramId: z.coerce.number().int().positive(), quotaTypeId: z.coerce.number().int().positive() })).min(1).max(3),
-  qualifications: z.array(z.object({
-    level: z.string().trim().min(2).max(30), boardUniversity: z.string().trim().min(2).max(150), institution: z.string().trim().min(2).max(190),
-    passingYear: z.coerce.number().int().min(1980).max(2100), rollNo: z.string().trim().max(50).optional().default(''),
-    totalMarks: z.coerce.number().positive(), obtainedMarks: z.coerce.number().nonnegative(),
-  }).refine((row) => row.obtainedMarks <= row.totalMarks, { message: 'Obtained marks cannot exceed total marks', path: ['obtainedMarks'] })).min(1).max(4),
-  feeStatus: z.enum(['paid','unpaid']).default('unpaid'), feeReference: z.string().trim().max(80).optional().default(''),
-  note: z.string().trim().max(500).optional().default(''),
-  documentsSeen: z.array(z.coerce.number().int().positive()).max(30).optional().default([]),
-});
-const onlineApplicationBody = applicationBody.omit({ feeStatus: true, feeReference: true, note: true, documentsSeen: true }).extend({
-  password: z.string().min(10, 'Use at least 10 characters').max(200)
-    .regex(/[A-Z]/, 'Add an upper-case letter').regex(/[a-z]/, 'Add a lower-case letter').regex(/[0-9]/, 'Add a digit'),
-  consent: z.literal(true, { error: 'Please confirm the declaration' }),
-});
-const trackQuery = z.object({
-  applicationNo: z.string().trim().min(5).max(30).transform((value) => value.toUpperCase()),
-  cnic: z.string().trim().regex(/^\d{5}-\d{7}-\d$/, 'Use the format 00000-0000000-0'),
-});
-
-const complaint = { category: z.enum(grievances.GRIEVANCE_CATEGORIES), description: z.string().trim().min(20, 'Write at least 20 characters').max(2000) };
-
 export const publicRouter = Router();
 
 publicRouter.get('/admissions/open-cycles', handle(async (_request, response) => ok(response, await listOpenCycles())));
@@ -67,13 +39,17 @@ publicRouter.get('/admissions/eligibility', handle(async (_request, response) =>
 publicRouter.get('/admissions/apply-options', handle(async (_request, response) => ok(response, await applications.applyOptions())));
 publicRouter.post('/admissions/applications', publicFormLimiter, honeypot, handle(async (request, response) => {
   const { password, consent: _consent, ...input } = onlineApplicationBody.parse(request.body);
-  const { id, challan } = await applications.createApplication(input, { channel: 'online', password, actor: { userId: null, context: auditContext(request) } });
-  const { applicationNo } = await selectOne('SELECT application_no FROM admission_applications WHERE id=:id', { id });
-  created(response, { applicationNo, challan: challan && { challanNo: challan.challanNo, amount: challan.amount, dueOn: challan.dueOn, status: challan.status } }, 'Your application has been submitted.');
+  const { id, challan, accountId } = await applications.createApplication(input, { channel: 'online', password, actor: { userId: null, context: auditContext(request) } });
+  await signIn(accountId, request, response); // AD16: the new applicant is already in their account
+  const { applicationNo, publicId } = await selectOne('SELECT application_no, public_id FROM admission_applications WHERE id=:id', { id });
+  created(response, { applicationNo, publicId, challan: challan && { challanNo: challan.challanNo, amount: challan.amount, dueOn: challan.dueOn, status: challan.status } }, 'Your application has been submitted.');
 }));
 // POST, so that the CNIC never appears in an address or a server log (AD14).
 publicRouter.post('/admissions/applications/track', publicFormLimiter, handle(async (request, response) => ok(response, await applications.trackApplication(trackQuery.parse(request.body)))));
 publicRouter.post('/admissions/applications/complaints', publicFormLimiter, honeypot, handle(async (request, response) => created(response, await grievances.raisePublicGrievance(trackQuery.extend(complaint).parse(request.body), auditContext(request)), 'Your complaint has been sent.')));
+/** AD21 — the CNIC stays out of the address here too. */
+publicRouter.post('/admissions/results', publicFormLimiter, honeypot, handle(async (request, response) => ok(response, await publicResults(z.object({
+  rollNo: z.string().trim().min(3, 'Enter the roll number').max(40).transform((value) => value.toUpperCase()), cnic: trackQuery.shape.cnic }).parse(request.body)))));
 publicRouter.post('/admissions/leads', publicFormLimiter, honeypot, handle(async (request, response) => {
   const lead = leadSchema.parse(request.body);
   const program = lead.programCode ? await selectOne('SELECT id FROM programs WHERE code = :code', { code: lead.programCode }) : null;
@@ -180,7 +156,7 @@ adminRouter.get('/admissions/scrutiny', requirePermission('admissions.scrutiny.v
   paginated(response,await applications.listApplications(query),query);
 }));
 adminRouter.post('/admissions/applications/walk-in', requirePermission('admissions.applications.create'), handle(async (request, response) => {
-  created(response, await applications.createWalkInApplication(applicationBody.parse(request.body), actorOf(request)), 'Walk-in application recorded');
+  created(response, await applications.createWalkInApplication(walkInBody.parse(request.body), actorOf(request)), 'Walk-in application recorded');
 }));
 adminRouter.get('/admissions/applications/:id', requirePermission('admissions.applications.view'), handle(async (request, response) => ok(response,await applications.getApplication(idParam.parse(request.params.id)))));
 for(const [action,permission] of [['start-scrutiny','admissions.scrutiny.update'],['request-correction','admissions.applications.update'],['mark-eligible','admissions.applications.approve'],['mark-ineligible','admissions.applications.approve'],['resubmit','admissions.applications.update'],['withdraw','admissions.applications.update']]) adminRouter.post(`/admissions/applications/:id/${action}`,requirePermission(permission),handle(async(request,response)=>{
@@ -195,6 +171,10 @@ adminRouter.post('/admissions/applications/:id/documents/:docId/verify',requireP
   const body=z.object({status:z.enum(['verified','rejected']),remarks:z.string().trim().max(500).optional().nullable(),isPublicRemark:z.boolean().default(false),version}).parse(request.body);
   ok(response,await applications.verifyApplicationDocument(idParam.parse(request.params.id),idParam.parse(request.params.docId),body,actorOf(request)),'Document review saved');
 }));
+
+adminRouter.get('/admissions/applications/:id/documents/:docId/file', requirePermission('admissions.applications.view'), handle(async (request, response) => sendPrivateFile(response, await officeDocumentFile(idParam.parse(request.params.id), idParam.parse(request.params.docId)))));
+/** AD16 — one-time password of the applicant portal, shown once. */
+adminRouter.post('/admissions/applications/:id/portal-password', requirePermission('admissions.applications.update'), handle(async (request, response) => ok(response, await issuePassword(idParam.parse(request.params.id), actorOf(request)), 'One-time password created')));
 
 const testSessionBody=z.object({cycleId:idParam,testName:z.string().trim().min(2).max(150),startsAt:z.iso.datetime(),durationMin:z.coerce.number().int().min(15).max(480),rooms:z.array(z.object({roomId:idParam,seatCapacity:z.coerce.number().int().min(1).max(1000)})).min(1).max(20)});
 adminRouter.get('/admissions/test-sessions',requirePermission('admissions.tests.view'),handle(async(request,response)=>{

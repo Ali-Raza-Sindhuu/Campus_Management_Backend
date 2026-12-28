@@ -32,19 +32,19 @@ export async function nextRegistrationNo(termCode, transaction) {
 }
 
 /** Creates the member account for a student. Returns { userId, initialPassword? }. */
-export async function createStudentAccount({ registrationNo, email, phone, fullName, passwordHash }, transaction) {
+export async function createStudentAccount({ registrationNo, email, phone, fullName, passwordHash, mustChange = !passwordHash }, transaction) {
   const clash = await one('SELECT id FROM users WHERE email = :email OR username = :username', { email, username: registrationNo }, transaction);
   if (clash) throw fail(409, 'IDENTITY_CONFLICT', `The email ${email} or registration number ${registrationNo} already belongs to another member account.`);
   const initialPassword = passwordHash ? null : `S${randomBytes(9).toString('base64url')}7a`;
   const [userId] = await sequelize.query(`INSERT INTO users (public_id, username, email, personal_email, phone, full_name, password_hash, must_change_password, status)
     VALUES (:publicId, :username, :email, :email, :phone, :fullName, :hash, :mustChange, 'active')`,
-  { replacements: { publicId: publicId(), username: registrationNo, email, phone: phone ?? null, fullName, hash: passwordHash ?? await hashPassword(initialPassword), mustChange: passwordHash ? 0 : 1 }, transaction });
+  { replacements: { publicId: publicId(), username: registrationNo, email, phone: phone ?? null, fullName, hash: passwordHash ?? await hashPassword(initialPassword), mustChange: mustChange ? 1 : 0 }, transaction });
   return { userId, initialPassword };
 }
 
 /** Called by Admissions inside its enrolment transaction; safe to retry by handoff id (ST1). */
 export async function provisionEnrollment(handoffId, transaction) {
-  const handoff = await one(`SELECT h.*, a.email AS applicant_email, a.phone AS applicant_phone, a.password_hash AS applicant_password, c.code AS term_code
+  const handoff = await one(`SELECT h.*, a.email AS applicant_email, a.phone AS applicant_phone, a.password_hash AS applicant_password, a.must_change_password AS applicant_must_change, c.code AS term_code
     FROM admission_enrollment_handoffs h JOIN applicant_accounts a ON a.id = h.applicant_account_id JOIN terms c ON c.id = h.admission_term_id WHERE h.id = :handoffId`, { handoffId }, transaction);
   if (!handoff) throw notFound('Enrollment handoff');
   if (handoff.provisionedStudentId) return Number(handoff.provisionedStudentId);
@@ -54,7 +54,7 @@ export async function provisionEnrollment(handoffId, transaction) {
   // docs/01 §6.1: enrolment allocates batch and section — the section with the most free seats.
   const section = handoff.batchId ? await one(`SELECT bs.id, bs.capacity, (SELECT COUNT(*) FROM students st WHERE st.batch_section_id = bs.id) AS taken
     FROM batch_sections bs WHERE bs.batch_id = :batchId ORDER BY (bs.capacity - (SELECT COUNT(*) FROM students st WHERE st.batch_section_id = bs.id)) DESC, bs.code LIMIT 1`, { batchId: handoff.batchId }, transaction, ['capacity', 'taken']) : null;
-  const { userId } = await createStudentAccount({ registrationNo, email: handoff.applicantEmail, phone: handoff.applicantPhone, fullName: handoff.fullName, passwordHash: handoff.applicantPassword }, transaction);
+  const { userId } = await createStudentAccount({ registrationNo, email: handoff.applicantEmail, phone: handoff.applicantPhone, fullName: handoff.fullName, passwordHash: handoff.applicantPassword, mustChange: Boolean(Number(handoff.applicantMustChange)) }, transaction);
   const snapshot = json(handoff.personalSnapshot, {});
   const cnic = /^\d{5}-\d{7}-\d$/.test(snapshot.cnic ?? '') ? await cnicColumns(snapshot.cnic, null, transaction).catch(() => ({})) : {};
   const studentId = await insertRow('students', {

@@ -78,7 +78,7 @@ export async function getDashboard(access) {
 
   if (can(access, 'access.users.view')) {
     widgets.access = await selectOne(`SELECT (SELECT COUNT(*) FROM users WHERE status = 'active') AS users,
-      (SELECT COUNT(*) FROM auth_sessions WHERE revoked_at IS NULL AND expires_at > NOW(3)) AS active_sessions,
+      (SELECT COUNT(*) FROM auth_sessions WHERE realm = 'member' AND revoked_at IS NULL AND expires_at > NOW(3)) AS active_sessions,
       (SELECT COUNT(*) FROM roles WHERE status = 'active') AS roles`, {}, ['users', 'activeSessions', 'roles']);
   }
 

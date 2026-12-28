@@ -201,7 +201,7 @@ export async function updateOffer(id,action,{expiresAt,reason},actor) {
       await sequelize.query("UPDATE admission_fee_challans SET status='void',version=version+1 WHERE offer_id=:id AND status='unpaid'",{replacements:{id},type:QueryTypes.BULKUPDATE});
       await syncAdmissionInvoices();
     }
-    await insertRow('admission_application_events',{applicationId:offer.applicationId,fromStatus:'offered',toStatus:action==='accept'?'offer_accepted':'offer_declined',actorUserId:actor.userId,isPublic:1,note:reason||(action==='accept'?'Offer accepted.':'Offer declined.')});
+    await insertRow('admission_application_events',{applicationId:offer.applicationId,fromStatus:'offered',toStatus:action==='accept'?'offer_accepted':'offer_declined',actorUserId:actor.userId,actorApplicantId:actor.applicantId??null,isPublic:1,note:reason||(action==='accept'?'Offer accepted.':'Offer declined.')});
   }else if(action==='confirm-enrollment'){
     if(offer.status!=='fee_paid')throw conflict('Confirm enrollment after the applicant accepts the offer and the admission-fee challan is paid.');
     const documents=await selectOne(`SELECT COUNT(*) AS total FROM admission_application_documents d JOIN admission_document_types t ON t.id=d.document_type_id WHERE d.application_id=:applicationId AND t.is_mandatory=1 AND d.status<>'verified'`,{applicationId:offer.applicationId},['total']);
@@ -226,7 +226,7 @@ export async function updateOffer(id,action,{expiresAt,reason},actor) {
       await tx.commit();
     }catch(error){await tx.rollback();throw error;}
   }else throw invalid('action','Unsupported offer action.');
-  await audit({userId:actor.userId,action,entityType:'admission_offer',entityId:id,before:{status:offer.status},after:{status:action,reason,expiresAt},context:actor.context});
+  await audit({userId:actor.userId,realm:actor.applicantId?'applicant':'member',action,entityType:'admission_offer',entityId:id,before:{status:offer.status},after:{status:action,reason,expiresAt},context:actor.context});
   return listOffers({});
 }
 

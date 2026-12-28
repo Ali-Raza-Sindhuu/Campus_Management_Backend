@@ -67,8 +67,9 @@ export const config = {
   },
   session: {
     cookieName: 'cms_session',
+    applicantCookieName: 'cms_applicant_session',
     secureCookie: env.SESSION_COOKIE_SECURE ? env.SESSION_COOKIE_SECURE === 'true' : env.NODE_ENV === 'production',
-    idleMinutes: { admin: 30, teacher: 120, student: 120 },
+    idleMinutes: { admin: 30, teacher: 120, student: 120, applicant: 120 },
     absoluteHours: 8,
   },
   dataKey: env.DATA_ENCRYPTION_KEY ?? 'northbridge-development-data-key-not-for-production',

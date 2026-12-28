@@ -111,8 +111,8 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 
 | Table | Key columns |
 |---|---|
-| `applicant_accounts` | id, public_id, email U, phone, password_hash, email_verified_at, full_name, status |
-| `applicant_otps` | id, applicant_account_id/email, purpose, code_hash, expires_at, attempts, consumed_at |
+| `applicant_accounts` | id, public_id, email U, phone, password_hash, email_verified_at (unused: no mail service), full_name, status, must_change_password, failed_login_count, locked_until, last_login_at (migration 0060) |
+| `applicant_otps` (unused: no mail service) | id, applicant_account_id/email, purpose, code_hash, expires_at, attempts, consumed_at |
 | `admission_cycles` [v] | id, code U (`FA26`), name, intake_term_id FK, opens_at, closes_at, application_fee, status (`draft`,`open`,`closed`,`archived`) |
 | `admission_cycle_programs` | id, cycle_id FK, program_id FK, total_seats, requires_test, requires_interview, eligibility_rule_set_id FK, merit_formula_id FK, status — U(cycle, program) |
 | `quota_types` | id, code U (`OPEN`,`SPORTS`,`DISABLED`,`HAFIZ`,`EMPLOYEE_WARD`,`FATA`,`OVERSEAS`), name |

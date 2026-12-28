@@ -77,6 +77,9 @@ app.use('/api/v1/public', publicApi);
 // Member authentication — docs/03 §1 and docs/01 §3
 app.use('/api/v1/auth', identity.authRouter);
 
+// Applicants — their own cookie and accounts, docs/03 §5.4
+app.use('/api/v1/applicant', admissions.applicantRouter);
+
 // Admin namespace — every route needs a session in the admin portal; permissions are checked per route.
 const adminApi = express.Router();
 adminApi.use(identity.requireSession(), identity.requirePortal('admin'));

@@ -113,8 +113,8 @@ export async function changeApplicationStatus(id, action, { note='', isPublic=fa
     await sequelize.query("UPDATE admission_fee_challans SET status='void',version=version+1 WHERE application_id=:id AND status='unpaid'",{replacements:{id},type:QueryTypes.BULKUPDATE});
     await syncAdmissionInvoices();
   }
-  await sequelize.query('INSERT INTO admission_application_events (application_id,from_status,to_status,actor_user_id,note,is_public) VALUES (:id,:from,:to,:actorId,:note,:isPublic)',{replacements:{id,from:app.status,to:transition.to,actorId:actor.userId,note:note||null,isPublic:Number(isPublic)},type:QueryTypes.INSERT});
-  await audit({userId:actor.userId,action,entityType:'admission_application',entityId:id,before:{status:app.status},after:{status:transition.to,note,isPublic},context:actor.context});
+  await sequelize.query('INSERT INTO admission_application_events (application_id,from_status,to_status,actor_user_id,actor_applicant_id,note,is_public) VALUES (:id,:from,:to,:actorId,:applicantId,:note,:isPublic)',{replacements:{id,from:app.status,to:transition.to,actorId:actor.userId,applicantId:actor.applicantId??null,note:note||null,isPublic:Number(isPublic)},type:QueryTypes.INSERT});
+  await audit({userId:actor.userId,realm:actor.applicantId?'applicant':'member',action,entityType:'admission_application',entityId:id,before:{status:app.status},after:{status:transition.to,note,isPublic},context:actor.context});
   return getApplication(id);
 }
 
@@ -152,9 +152,9 @@ export async function applyOptions() {
 /**
  * Creates a SUBMITTED application in one transaction: applicant account, personal/guardian data, ranked preferences,
  * qualifications (percent computed), one pending row per active document type and the first public timeline event.
- * `channel` is 'online' (the applicant, with their own password) or 'walk_in' (staff at the admissions office).
+ * `channel` is 'online' (the applicant, with their own password, or signed in with `accountId`) or 'walk_in' (staff at the admissions office).
  */
-export async function createApplication(input, { channel, actor = null, password = null }) {
+export async function createApplication(input, { channel, actor = null, password = null, accountId = null }) {
   const cycle = await selectOne('SELECT id, code, status, application_fee, closes_at FROM admission_cycles WHERE id=:id', { id: input.cycleId }, ['applicationFee']);
   if (!cycle) throw notFound('Admission cycle not found');
   if (cycle.status !== 'open') throw invalidState('Applications can only be submitted while the admission cycle is open.');
@@ -166,15 +166,16 @@ export async function createApplication(input, { channel, actor = null, password
 
   const email = input.personal.email.toLowerCase();
   let challan = null;
+  let account = null;
   const id = await sequelize.transaction(async (transaction) => {
-    const [existing] = await sequelize.query('SELECT id FROM applicant_accounts WHERE email=:email', { replacements: { email }, type: QueryTypes.SELECT, transaction });
-    if (existing && channel === 'online') throw new AppError(409, 'EMAIL_IN_USE', 'This email is already registered with an application. Use another email or contact the admissions office.', [{ path: 'personal.email', message: 'Email already registered' }]);
-    const accountId = existing?.id ?? await insertRow('applicant_accounts', {
+    const [existing] = accountId ? [{ id: accountId }] : await sequelize.query('SELECT id FROM applicant_accounts WHERE email=:email', { replacements: { email }, type: QueryTypes.SELECT, transaction });
+    if (existing && channel === 'online' && !accountId) throw new AppError(409, 'EMAIL_IN_USE', 'This email already has an applicant account. Sign in to apply.', [{ path: 'personal.email', message: 'This email already has an account. Sign in to apply.' }]);
+    account = existing?.id ?? await insertRow('applicant_accounts', {
       publicId: publicId(), email, phone: input.personal.phone, passwordHash: await hashPassword(password ?? newToken()),
       emailVerifiedAt: null, fullName: input.personal.fullName, status: 'active',
     }, transaction);
     const applicationId = await insertRow('admission_applications', {
-      publicId: publicId(), applicationNo: await nextApplicationNo(cycle.id, cycle.code, transaction), applicantAccountId: accountId,
+      publicId: publicId(), applicationNo: await nextApplicationNo(cycle.id, cycle.code, transaction), applicantAccountId: account,
       cycleId: cycle.id, channel, recordedBy: channel === 'walk_in' ? actor.userId : null, personal: input.personal, guardian: input.guardian,
       isInternational: input.isInternational ? 1 : 0, feeStatus: input.feeStatus ?? 'unpaid', feeReference: input.feeReference || null,
       status: 'submitted', submittedAt: new Date(),
@@ -208,12 +209,12 @@ export async function createApplication(input, { channel, actor = null, password
       ? `Application entered at the admissions office${input.feeStatus === 'paid' ? '; processing fee received at the counter' : ''}${seen.size ? `; ${plural(seen.size, 'original document')} seen` : ''}.${input.note ? ` ${input.note}` : ''}`
       : 'Application submitted online.';
     await insertRow('admission_application_events', {
-      applicationId, fromStatus: null, toStatus: 'submitted', actorUserId: actor?.userId ?? null, actorApplicantId: channel === 'online' ? accountId : null, isPublic: 1, note,
+      applicationId, fromStatus: null, toStatus: 'submitted', actorUserId: actor?.userId ?? null, actorApplicantId: channel === 'online' ? account : null, isPublic: 1, note,
     }, transaction);
     return applicationId;
   });
   await audit({ userId: actor?.userId ?? null, realm: channel === 'online' ? 'applicant' : 'member', action: 'create', entityType: 'admission_application', entityId: id, after: { channel, cycleId: cycle.id }, context: actor?.context ?? {} });
-  return { id, challan };
+  return { id, challan, accountId: account };
 }
 
 export const createWalkInApplication = async (input, actor) => getApplication((await createApplication(input, { channel: 'walk_in', actor })).id);
@@ -230,8 +231,13 @@ export async function trackApplication({ applicationNo, cnic }) {
     WHERE ap.application_id=:id ORDER BY ap.preference_order`, { id });
   rest.challans = await publicChallans(id);
   rest.grievances = await publicGrievances(id);
-  rest.events = (await select('SELECT to_status, note, is_public, created_at FROM admission_application_events WHERE application_id=:id ORDER BY created_at, id', { id }, ['isPublic']))
+  rest.events = await publicEvents(id);
+  return rest;
+}
+
+/** The timeline an applicant may read (AD14). */
+export async function publicEvents(id) {
+  return (await select('SELECT to_status, note, is_public, created_at FROM admission_application_events WHERE application_id=:id ORDER BY created_at, id', { id }, ['isPublic']))
     .filter((event) => event.toStatus || event.isPublic)
     .map(({ isPublic, note, ...event }) => ({ ...event, note: isPublic ? note : null }));
-  return rest;
 }

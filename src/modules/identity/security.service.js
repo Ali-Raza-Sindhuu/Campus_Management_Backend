@@ -42,7 +42,7 @@ function controls() {
 
 export async function getSecurityOverview() {
   const [activeSessions, lockedAccounts, mustChange, failed24h, success24h, adminUsers, totalUsers] = await Promise.all([
-    count('SELECT COUNT(*) AS total FROM auth_sessions WHERE revoked_at IS NULL AND expires_at > NOW(3)'),
+    count('SELECT COUNT(*) AS total FROM auth_sessions WHERE realm = \'member\' AND revoked_at IS NULL AND expires_at > NOW(3)'),
     count('SELECT COUNT(*) AS total FROM users WHERE locked_until IS NOT NULL AND locked_until > NOW(3)'),
     count("SELECT COUNT(*) AS total FROM users WHERE must_change_password = 1 AND status = 'active'"),
     count('SELECT COUNT(*) AS total FROM login_attempts WHERE success = 0 AND created_at > NOW(3) - INTERVAL 1 DAY'),

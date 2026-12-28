@@ -160,11 +160,15 @@ Public forms are rate-limited (10 / 15 min per IP) and carry a hidden honeypot f
 
 **Security (v2.0):** `GET /admin/security/overview` (`access.audit-logs.view`) · `DELETE /admin/security/sessions/:id` (`access.sessions.delete`) · `POST /admin/security/users/:id/unlock` (`access.users.manage`). Every state-changing request (not GET/HEAD/OPTIONS) that carries an `Origin` header outside `FRONTEND_ORIGINS` is refused with 403 `ORIGIN_NOT_ALLOWED` (CSRF defence on top of SameSite cookies).
 
-**Later phase (P2):** `GET careers/offers/:token` + `POST careers/offers/:token/decision` · `GET admissions/results?rollNo=&cnic=` · campus map coordinates endpoint.
+**Built in v6.0:** `POST admissions/results` (§5.4). The campus map reads `GET campus/buildings`.
 
 ### 5.4 Applicant endpoints (`/applicant/*`)
 
-`POST auth/register` · `POST auth/verify-otp` · `POST auth/login` · `POST auth/logout` · `POST auth/forgot-password` · `GET me` · `GET applications` · `POST applications` · `GET/PATCH applications/:id` (draft sections: personal, qualifications, preferences) · `POST applications/:id/documents` · `POST applications/:id/submit` · `GET applications/:id/timeline` · `GET applications/:id/challan.pdf` · `POST applications/:id/payment-proof` · `GET applications/:id/roll-slip.pdf` · `GET applications/:id/results` · `GET offers/:id` · `GET offers/:id/letter.pdf` · `POST offers/:id/accept|decline` · `GET/POST grievances` · `GET notifications`
+**Built in v6.0 (2026-12-28), rules docs/13 AD16–AD20.** Cookie `cms_applicant_session`, `auth_sessions.realm = applicant`, idle 2 h, absolute 8 h. Every id is a `public_id`; another applicant's id answers 404.
+
+`POST auth/login` (`{email, password}`; the same limits and lock as members) · `POST auth/logout` · `POST auth/change-password` · `GET me` · `PATCH profile` (`{phone}`) · `GET dashboard` (open cycle, applications with `next`) · `POST applications` (the application form without a password; the email is the account's) · `GET applications/:id` · `PUT applications/:id` (personal, guardian, qualifications; only in `correction_requested`) · `POST applications/:id/resubmit` (`{note}`) · `POST applications/:id/withdraw` (`{reason}`) · `POST applications/:id/documents/:docId` (multipart `file`) · `GET applications/:id/documents/:docId/file` · `POST applications/:id/complaints` · `POST offers/:id/accept|decline` · `GET vouchers/:voucherNo`
+
+The form `POST /public/admissions/applications` also signs the new applicant in. Office side: `GET /admin/admissions/applications/:id/documents/:docId/file` (`admissions.applications.view`) · `POST /admin/admissions/applications/:id/portal-password` (`admissions.applications.update`, answers the one-time password once). Public: `POST /public/admissions/results` (`{rollNo, cnic}`, AD21).
 
 ### 5.5 Student endpoints (`/student/*`)
 

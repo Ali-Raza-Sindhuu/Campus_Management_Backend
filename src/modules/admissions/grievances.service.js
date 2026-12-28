@@ -15,14 +15,15 @@ export const listGrievances = ({ status } = {}) => select(`SELECT g.id, g.applic
 /** What the applicant sees: never the internal note or who answered (AD14). */
 export const publicGrievances = (applicationId) => select('SELECT category, description, status, response, created_at, resolved_at FROM admission_grievances WHERE application_id = :applicationId ORDER BY created_at DESC, id DESC', { applicationId });
 
-async function create(application, { category, description }, actor) {
+/** Also used by the applicant portal. */
+export async function create(application, { category, description }, actor) {
   const id = await sequelize.transaction(async (transaction) => {
     await sequelize.query('SELECT id FROM admission_applications WHERE id = :id FOR UPDATE', { replacements: { id: application.id }, transaction });
     const [{ total }] = await sequelize.query("SELECT COUNT(*) AS total FROM admission_grievances WHERE application_id = :id AND status <> 'resolved'", { replacements: { id: application.id }, type: QueryTypes.SELECT, transaction });
     if (Number(total) >= MAX_OPEN) throw new AppError(409, 'TOO_MANY_OPEN', `${MAX_OPEN} complaints of this application are still open. Please wait for the answers.`);
     return insertRow('admission_grievances', { applicationId: application.id, category, description, status: 'open' }, transaction);
   });
-  await audit({ userId: actor.userId, action: 'create', entityType: 'admission_grievance', entityId: id, after: { applicationId: application.id, category }, context: actor.context });
+  await audit({ userId: actor.userId, realm: actor.userId ? 'member' : 'applicant', action: 'create', entityType: 'admission_grievance', entityId: id, after: { applicationId: application.id, category }, context: actor.context });
   return id;
 }
 

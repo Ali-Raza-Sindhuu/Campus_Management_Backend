@@ -17,14 +17,14 @@ export { audit } from './auth.service.js';
 /** Audit context of a request (IP, user agent, request id) for `audit({ context })`. */
 export const auditContext = (request) => ({ ip: request.ip, userAgent: request.get('user-agent') ?? null, requestId: request.id });
 
-const loginLimiter = rateLimit({
+export const loginLimiter = rateLimit({
   windowMs: 15 * 60 * 1000, limit: 20, standardHeaders: 'draft-7', legacyHeaders: false,
   handler: (_request, response) => response.status(429).json({ success: false, code: 'RATE_LIMITED', message: 'Too many sign-in attempts. Please wait a few minutes.', errors: [] }),
 });
 
 const context = (request) => ({ ip: request.ip, userAgent: request.get('user-agent') ?? null, requestId: request.id });
 
-const cookieOptions = (maxAgeMs) => ({
+export const cookieOptions = (maxAgeMs) => ({
   httpOnly: true, sameSite: 'lax', secure: config.session.secureCookie, path: '/', ...(maxAgeMs ? { maxAge: maxAgeMs } : {}),
 });
 
