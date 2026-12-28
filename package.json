@@ -16,6 +16,7 @@
     "migrate:status": "node src/db/cli.js status",
     "db:fresh": "node src/db/cli.js fresh",
     "seed": "node src/db/cli.js seed",
+    "seed:demo": "node src/db/cli.js seed --demo",
     "setup": "node src/db/cli.js create && node src/db/cli.js migrate && node src/db/cli.js seed",
     "check": "node scripts/check-syntax.js",
     "package:cpanel": "node scripts/package-cpanel.js",

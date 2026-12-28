@@ -52,7 +52,8 @@ const SESSION_SQL = `SELECT x.id, x.term_id, x.exam_type, x.class_section_id, x.
     b.code AS batch_code, emp.full_name AS instructor_name,
     (SELECT COUNT(*) FROM student_enrollments e WHERE e.class_section_id = s.id AND e.status IN ('registered', 'completed')) AS enrolled,
     (SELECT GROUP_CONCAT(r.code ORDER BY r.code SEPARATOR ', ') FROM exam_room_allocations a JOIN rooms r ON r.id = a.room_id WHERE a.exam_session_id = x.id) AS rooms,
-    (SELECT COUNT(*) FROM exam_seats z JOIN exam_room_allocations a ON a.id = z.exam_room_allocation_id WHERE a.exam_session_id = x.id) AS assigned_seats
+    (SELECT COUNT(*) FROM exam_seats z JOIN exam_room_allocations a ON a.id = z.exam_room_allocation_id JOIN student_enrollments y ON y.id = z.student_enrollment_id
+      WHERE a.exam_session_id = x.id AND y.status IN ('registered', 'completed')) AS assigned_seats
   FROM exam_sessions x JOIN class_sections s ON s.id = x.class_section_id JOIN course_offerings o ON o.id = s.course_offering_id JOIN courses c ON c.id = o.course_id
   LEFT JOIN batches b ON b.id = o.offered_for_batch_id LEFT JOIN employees emp ON emp.id = s.instructor_employee_id`;
 
@@ -224,7 +225,7 @@ export async function allocateExamRoom(sessionId, input, actor) {
 }
 
 export const listExamAllocations = (sessionId) => rows(`SELECT a.id, a.exam_session_id, a.room_id, a.seats_allocated, r.code AS room_code, r.name AS room_name, r.exam_capacity,
-  (SELECT COUNT(*) FROM exam_seats s WHERE s.exam_room_allocation_id = a.id) AS assigned_seats FROM exam_room_allocations a JOIN rooms r ON r.id = a.room_id WHERE a.exam_session_id = :sessionId ORDER BY r.code`, { sessionId });
+  (SELECT COUNT(*) FROM exam_seats s JOIN student_enrollments y ON y.id = s.student_enrollment_id WHERE s.exam_room_allocation_id = a.id AND y.status IN ('registered', 'completed')) AS assigned_seats FROM exam_room_allocations a JOIN rooms r ON r.id = a.room_id WHERE a.exam_session_id = :sessionId ORDER BY r.code`, { sessionId });
 
 /** Releases a room: its seats and duties are removed and the room booking is cancelled. */
 export async function removeExamRoom(allocationId, actor) {

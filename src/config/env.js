@@ -41,12 +41,15 @@ if (env.NODE_ENV === 'production' && !env.DATA_ENCRYPTION_KEY) {
   process.exit(1);
 }
 
+/** Browsers send an origin without a trailing slash; "https://site.pk/" copied from the address bar must still match. */
+export const originList = (value) => value.split(',').map((origin) => origin.trim().replace(/\/+$/, '')).filter(Boolean);
+
 /** The only reader of process.env in the application. */
 export const config = {
   nodeEnv: env.NODE_ENV,
   isProduction: env.NODE_ENV === 'production',
   port: env.APP_PORT,
-  frontendOrigins: env.FRONTEND_ORIGIN.split(',').map((origin) => origin.trim()).filter(Boolean),
+  frontendOrigins: originList(env.FRONTEND_ORIGIN),
   database: {
     host: env.DB_HOST,
     port: env.DB_PORT,

@@ -4,11 +4,13 @@
  *   npm run package:cpanel -- --api-url=https://api.northbridge.edu.pk/api/v1   # option A: website + api subdomain
  *   npm run package:cpanel -- --one-domain                                     # option B: Node serves both
  *
+ * The website address in .env.example comes from --site, or from the API address (api.example.pk -> example.pk).
+ *
  * Output in dist/cpanel/: northbridge-api.zip (+ northbridge-web.zip for option A).
  * Never packed: .env files, node_modules, storage/, tests, docs, .git. Run `npm install --omit=dev` on the server.
  */
 import { execFileSync, execSync } from 'node:child_process';
-import { cpSync, existsSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -28,6 +30,10 @@ if (!existsSync(path.join(frontend, 'package.json'))) {
   process.exit(1);
 }
 
+// The exact website addresses the API must accept, with and without www.
+const host = (arg('site') ?? (oneDomain ? '' : new URL(apiUrl).host.replace(/^api\./, ''))).replace(/^https?:\/\//, '').replace(/\/.*$/, '').replace(/^www\./, '');
+const origins = host && `https://${host},https://www.${host}`;
+
 const run = (command, cwd, env = {}) => execSync(command, { cwd, stdio: 'inherit', env: { ...process.env, ...env } });
 function zip(folder, file) {
   rmSync(file, { force: true });
@@ -45,7 +51,10 @@ run('npm run build', frontend, { VITE_API_BASE_URL: apiUrl });
 console.log('2/3 Staging the API');
 const api = path.join(out, 'api');
 for (const item of ['package.json', 'package-lock.json', 'passenger.cjs', 'src']) cpSync(path.join(backend, item), path.join(api, item), { recursive: true });
-cpSync(path.join(backend, 'deploy', 'cpanel.env.example'), path.join(api, '.env.example'));
+let settings = readFileSync(path.join(backend, 'deploy', 'cpanel.env.example'), 'utf8');
+if (origins) settings = settings.replace(/^FRONTEND_ORIGIN=.*$/m, `FRONTEND_ORIGIN=${origins}`);
+if (oneDomain) settings = settings.replace(/^# (SERVE_FRONTEND_DIR=web)$/m, '$1');
+writeFileSync(path.join(api, '.env.example'), settings);
 mkdirSync(path.join(api, 'storage', 'private'), { recursive: true });
 mkdirSync(path.join(api, 'storage', 'public'), { recursive: true });
 writeFileSync(path.join(api, 'storage', 'private', '.htaccess'), 'Require all denied\n');
@@ -55,6 +64,7 @@ console.log('3/3 Zipping');
 zip(api, path.join(out, 'northbridge-api.zip'));
 if (!oneDomain) zip(path.join(frontend, 'dist'), path.join(out, 'northbridge-web.zip'));
 rmSync(api, { recursive: true, force: true });
+console.log(`Website address in .env.example: ${origins || 'not set; pass --site=https://your-domain'}`);
 console.log(oneDomain
   ? 'Done. Upload northbridge-api.zip to the Node app folder and set SERVE_FRONTEND_DIR=web (docs/05 option B).'
   : 'Done. northbridge-web.zip → public_html, northbridge-api.zip → the API app folder (docs/05 option A).');

@@ -28,6 +28,8 @@ The script builds the frontend with the right `VITE_API_BASE_URL` and writes to 
 - `northbridge-web.zip` (A only): the built React site plus `.htaccess`. The `.htaccess` sends every React route (`/admin/…`, `/print/voucher/…`) to `index.html`, forces HTTPS and sets cache headers.
 - `northbridge-api.zip`: `src/`, `package.json`, `package-lock.json`, `passenger.cjs`, `.env.example` (from `deploy/cpanel.env.example`) and empty `storage/` folders. In option B it also holds `web/`, the built site.
 
+The website address (`FRONTEND_ORIGIN`) in `.env.example` is filled in from the API address: `api.example.pk` gives `https://example.pk,https://www.example.pk`. If the website has another address, add `--site=https://…`.
+
 The zips never contain `.env`, `node_modules`, `storage/` data, tests or docs.
 
 ## 3. One-time server setup
@@ -59,7 +61,7 @@ The zips never contain `.env`, `node_modules`, `storage/` data, tests or docs.
    | Variable | Value |
    |---|---|
    | `NODE_ENV` | `production` |
-   | `FRONTEND_ORIGIN` | the exact website origins, comma-separated: `https://northbridge.edu.pk,https://www.northbridge.edu.pk` |
+   | `FRONTEND_ORIGIN` | the exact website origins, comma-separated: `https://northbridge.edu.pk,https://www.northbridge.edu.pk`. List both, with and without `www`. A trailing `/` is ignored. |
    | `TRUST_PROXY` | `1`. Apache is one hop in front of Node, so client IPs used for login lockout and rate limits are real. |
    | `DB_HOST`, `DB_NAME`, `DB_USER`, `DB_PASSWORD` | from step 1. `DB_HOST` is usually `localhost`. |
    | `ADMIN_PASSWORD` | 12+ characters. It creates the first Super Admin, who must change it at first sign-in. |
@@ -74,7 +76,9 @@ The zips never contain `.env`, `node_modules`, `storage/` data, tests or docs.
    npm run migrate          # schema, roles and permissions, first Super Admin, website content and photos
    ```
 
-   For a **demo server only**, also run `npm run seed -- --demo`. It adds the demo programmes, students, admissions cycle, HR staff and Finance records. Never run it on the live university server: the demo users share the `ADMIN_PASSWORD`. Without `--demo`, production runs only the production-safe seeds.
+   No *Terminal* on your plan? On the app screen, **Run JS script** runs the same `package.json` scripts: `migrate`, then `seed:demo` if wanted.
+
+   For a **demo server only**, also run `npm run seed:demo`. It adds the demo programmes, students, admissions cycle, HR staff and Finance records. Never run it on the live university server: the demo users share the `ADMIN_PASSWORD`, so it must be set (12+ characters) or the command refuses to run. Without `--demo`, production runs only the production-safe seeds.
 8. **Start.** Press **Restart** on the app screen. Then check `https://api.northbridge.edu.pk/api/v1/health/ready`, which should return `{"success":true,"data":{"status":"ready"}}`.
 9. **Website (A).**
    - Upload `northbridge-web.zip` into `public_html` and extract it.
@@ -84,12 +88,14 @@ The zips never contain `.env`, `node_modules`, `storage/` data, tests or docs.
 ## 4. Updating (each release)
 
 1. Run `npm run package:cpanel …` again on your computer.
-2. API:
-   - Upload and extract `northbridge-api.zip` over `northbridge-api`. Your `.env` and `storage/` stay, because the zip has neither.
+2. Back up first: export the database in *phpMyAdmin* and download `storage/` (§5).
+3. API:
+   - Delete the old `src` folder, then upload and extract `northbridge-api.zip` over the app folder. Your `.env` and `storage/` stay, because the zip has neither.
    - Run `npm install --omit=dev` only if `package.json` changed.
    - Run `npm run migrate`: new migrations only, and content items already placed are never restored.
+   - Demo server only: run `npm run seed:demo` again. It adds only the demo parts this database does not have yet.
    - Press **Restart**.
-3. Website (A): delete the old `public_html/assets` folder, then extract the new `northbridge-web.zip`. File names are content-hashed and `index.html` is sent with `no-cache`, so users get the new version on their next page load.
+4. Website (A): delete the old `public_html/assets` folder, then extract the new `northbridge-web.zip`. File names are content-hashed and `index.html` is sent with `no-cache`, so users get the new version on their next page load.
 
 ## 5. Files, backups, logs
 
@@ -112,7 +118,8 @@ The zips never contain `.env`, `node_modules`, `storage/` data, tests or docs.
 
 | Symptom | Cause and fix |
 |---|---|
-| The site loads, but every sign-in says the request is not allowed (`ORIGIN_NOT_ALLOWED`) | `FRONTEND_ORIGIN` does not exactly match the address in the browser. Check for `www`, `https` and a trailing slash, then restart. |
+| The site loads, but every sign-in says the request is not allowed (`ORIGIN_NOT_ALLOWED`) | `FRONTEND_ORIGIN` does not exactly match the address in the browser. Check for `www` and `https`, then restart. |
+| The site opens, but lists are empty or say they could not load, and the browser console mentions CORS | The same cause: `FRONTEND_ORIGIN` does not name the website. |
 | Sign-in succeeds, but the next page says signed out | Plain HTTP, or the API sits on an unrelated domain. Use HTTPS on both, with the API on a subdomain of the site (§1). |
 | *Incomplete response* or *We're sorry, but something went wrong* (Passenger) | Open the app's log. Usual causes: Node older than 22, `DATA_ENCRYPTION_KEY` missing in production, wrong DB credentials, or the startup file not set to `passenger.cjs`. |
 | Deep links such as `/admin/finance` give an Apache 404 | `.htaccess` was not uploaded (hidden file), or the host has `mod_rewrite` disabled; ask the host to enable it. |

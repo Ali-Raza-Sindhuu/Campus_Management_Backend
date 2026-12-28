@@ -80,7 +80,10 @@ async function fresh() {
 
 /** `npm run seed` — demo data is skipped in production unless `npm run seed -- --demo` (a demo server, docs/05). */
 async function seed() {
-  const { failed } = await runSeeds(sequelize, { seedsDir, demo: process.argv.includes('--demo'), isProduction: config.isProduction });
+  const demo = process.argv.includes('--demo');
+  // Demo users share this password; without it they would get the development one, which is public in the repository.
+  if (demo && config.isProduction && (config.admin.password ?? '').length < 12) throw new Error('Set ADMIN_PASSWORD (12+ characters) before loading demo data on a server: the demo users get this password');
+  const { failed } = await runSeeds(sequelize, { seedsDir, demo, isProduction: config.isProduction });
   if (failed.length) process.exitCode = 1;
 }
 

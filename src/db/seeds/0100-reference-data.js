@@ -31,7 +31,7 @@ export async function run(sequelize) {
   if (await isEmpty(sequelize, 'academic_policies')) {
     const policies = [['PROBATION_CGPA', 2.0], ['DISMISSAL_CGPA', 1.5], ['MAX_CREDITS_PER_TERM', 21], ['MIN_CREDITS_PER_TERM', 12],
       ['MIN_ATTENDANCE_PERCENT', 75], ['REPEAT_RULES', { maxAttempts: 3, repeatBelowGrade: 'C', gradeCounted: 'best' }]];
-    for (const [code, value] of policies) await insert(sequelize, 'academic_policies', { code, value, effectiveFrom: '2025-09-01' });
+    for (const [code, value] of policies) await insert(sequelize, 'academic_policies', { code, value: JSON.stringify(value), effectiveFrom: '2025-09-01' });
   }
 
   // Bell schedule (docs/13 §5.1 S15): six 80-minute periods, 10-minute breaks; a 3-hour lab takes two periods.
