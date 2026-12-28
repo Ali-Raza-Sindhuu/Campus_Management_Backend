@@ -1,5 +1,6 @@
 import { plural } from '../../shared/lib/plural.js';
 import { audit } from '../identity/index.js';
+import { removePrivateFile, storePrivateImage } from '../../shared/files/storage.js';
 import { addDays, exec, fail, fromLocal, hhmm, insertRow, invalid, notFound, one, rows, today, transaction, weekday } from '../teaching/shared.js';
 
 /**
@@ -384,10 +385,15 @@ export async function freeRoomsFor({ date, startTime, endTime, capacity }) {
 
 const TICKETS = `SELECT m.id, m.ticket_no, m.title, m.description, m.category, m.priority, m.status, m.blocks_room, m.resolution, m.created_at, m.resolved_at, m.version, m.building_id, m.room_id, m.asset_id, m.assigned_employee_id, b.name AS building_name, r.code AS room_code, a.asset_tag, a.name AS asset_name, e.full_name AS assigned_name, u.full_name AS reported_by_name,
   TIMESTAMPDIFF(DAY, m.created_at, COALESCE(m.resolved_at, UTC_TIMESTAMP())) AS age_days FROM maintenance_requests m JOIN buildings b ON b.id = m.building_id LEFT JOIN rooms r ON r.id = m.room_id LEFT JOIN assets a ON a.id = m.asset_id LEFT JOIN employees e ON e.id = m.assigned_employee_id JOIN users u ON u.id = m.reported_by`;
+async function withPhotos(list) {
+  if (!list.length) return list;
+  const photos = await all('SELECT id, request_id, kind FROM maintenance_photos WHERE request_id IN (:ids) ORDER BY id', { ids: list.map((row) => row.id) });
+  return list.map((row) => ({ ...row, photos: photos.filter((photo) => Number(photo.requestId) === Number(row.id)).map(({ id, kind }) => ({ id, kind })) }));
+}
 /** Every open request, and those resolved in the last 30 days. */
-export const listTickets = ({ buildingId, category, assignedId }) => all(`${TICKETS} WHERE (m.status <> 'resolved' OR m.resolved_at > UTC_TIMESTAMP() - INTERVAL 30 DAY) ${buildingId ? 'AND m.building_id = :buildingId' : ''} ${category ? 'AND m.category = :category' : ''} ${assignedId ? 'AND m.assigned_employee_id = :assignedId' : ''}
-  ORDER BY FIELD(m.priority, 'urgent', 'high', 'medium', 'low'), m.created_at LIMIT 400`, { buildingId, category, assignedId });
-const ticket = async (id) => { const row = await get(`${TICKETS} WHERE m.id = :id`, { id }); if (!row) throw notFound('Request'); return row; };
+export const listTickets = async ({ buildingId, category, assignedId }) => withPhotos(await all(`${TICKETS} WHERE (m.status <> 'resolved' OR m.resolved_at > UTC_TIMESTAMP() - INTERVAL 30 DAY) ${buildingId ? 'AND m.building_id = :buildingId' : ''} ${category ? 'AND m.category = :category' : ''} ${assignedId ? 'AND m.assigned_employee_id = :assignedId' : ''}
+  ORDER BY FIELD(m.priority, 'urgent', 'high', 'medium', 'low'), m.created_at LIMIT 400`, { buildingId, category, assignedId }));
+const ticket = async (id) => { const row = await get(`${TICKETS} WHERE m.id = :id`, { id }); if (!row) throw notFound('Request'); return (await withPhotos([row]))[0]; };
 
 async function resolvePlace(input, t) {
   let { roomId = null, buildingId = null } = input;
@@ -431,6 +437,28 @@ export async function updateTicket(id, input, actor) {
   });
   await log(actor, 'update', 'maintenance_request', id, change);
   return ticket(id);
+}
+
+const PHOTO_LIMIT = 4;
+/** CA12 — photos of the problem or of the finished work. */
+export async function addTicketPhoto(id, kind, file, actor) {
+  const room = async (t) => {
+    if (!await get('SELECT id FROM maintenance_requests WHERE id = :id FOR UPDATE', { id }, t)) throw notFound('Request');
+    const { n } = await get('SELECT COUNT(*) AS n FROM maintenance_photos WHERE request_id = :id AND kind = :kind', { id, kind }, t);
+    if (Number(n) >= PHOTO_LIMIT) throw invalid('photo', `A request holds up to ${PHOTO_LIMIT} of these photos.`);
+  };
+  await transaction(room);
+  const fileId = await storePrivateImage(file, { folder: 'maintenance', ownerType: 'maintenance_photo' });
+  try {
+    await transaction(async (t) => { await room(t); await insertRow('maintenance_photos', { requestId: id, kind, fileId, createdBy: actor.userId }, t); });
+  } catch (error) { await removePrivateFile(fileId); throw error; }
+  await log(actor, 'photo', 'maintenance_request', id, { after: { kind } });
+  return ticket(id);
+}
+export async function ticketPhoto(id, photoId) {
+  const file = await get('SELECT f.path, f.mime FROM maintenance_photos p JOIN files f ON f.id = p.file_id WHERE p.id = :photoId AND p.request_id = :id', { id, photoId });
+  if (!file) throw notFound('Photo');
+  return file;
 }
 
 /* ── A-110 Assets ────────────────────────────────────────────────────────── */

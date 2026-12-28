@@ -66,6 +66,7 @@ Legend: **PK** primary key, **FK** foreign key, **U** unique, **[v]** has versio
 | `room_features` | room_id FK, feature_id FK, quantity — PK(room_id, feature_id) |
 | `room_bookings` | id, room_id FK, starts_at, ends_at, booking_type, source_type (`timetable_slot`,`exam_session`,`admission_test_session`,`event`,`maintenance`), source_id, title, booked_by, status (`requested`,`confirmed`,`cancelled`), INDEX(room_id, starts_at, ends_at) |
 | `maintenance_requests` [v] | id, ticket_no U, building_id FK, room_id FK null, asset_id FK null, category (`electrical`,`plumbing`,`it`,`furniture`,`civil`,`hvac`,`cleaning`,`other`), priority, title, description, blocks_room, assigned_employee_id, status (`open`,`in_progress`,`on_hold`,`resolved`), resolution, reported_by, resolved_at |
+| `maintenance_photos` (migration 0063) | id, request_id FK, kind (`problem`,`done`), file_id FK `files`, created_by (CA12) |
 | `asset_categories` | id, code U, name |
 | `assets` [v] | id, asset_tag U, category_id FK, name, make_model, serial_no, room_id FK (current location), custodian_employee_id, purchase_date, purchase_cost, warranty_until, status (`in_use`,`in_store`,`under_repair`,`disposed`) |
 | `asset_movements` | id, asset_id FK, from_room_id, to_room_id, status_after, moved_by, moved_at, reason |

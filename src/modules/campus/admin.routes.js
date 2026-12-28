@@ -1,6 +1,7 @@
 import { Router } from 'express';
 import { z } from 'zod';
 import { created, handle, ok } from '../../shared/http/response.js';
+import { memoryImageUpload, sendPrivateFile } from '../../shared/files/storage.js';
 import { auditContext, requirePermission as needs } from '../identity/index.js';
 import * as campus from './admin.service.js';
 import * as lists from './lists.service.js';
@@ -68,6 +69,10 @@ write('post', '/room-bookings/:id/move', 'campus.room-bookings.update', (request
 read('/maintenance', 'campus.maintenance.view', (request) => campus.listTickets(z.object({ buildingId: optional(id), category: text(20), assignedId: optional(id) }).parse(request.query)));
 write('post', '/maintenance', 'campus.maintenance.create', (request) => campus.createTicket(ticket.parse(request.body), actor(request)), '+Request added');
 write('put', '/maintenance/:id', 'campus.maintenance.update', (request) => campus.updateTicket(param(request), ticketChange.parse(request.body), actor(request)), 'Request updated');
+const addPhoto = (path, kind, code) => r.post(`/campus/maintenance/:id/${path}`, needs(code), memoryImageUpload.single('photo'), handle(async (request, response) => created(response, await campus.addTicketPhoto(param(request), kind, request.file, actor(request)), 'Photo added')));
+addPhoto('photos', 'problem', 'campus.maintenance.create');
+addPhoto('done-photos', 'done', 'campus.maintenance.update');
+r.get('/campus/maintenance/:id/photos/:photoId/file', needs('campus.maintenance.view'), handle(async (request, response) => sendPrivateFile(response, await campus.ticketPhoto(param(request), id.parse(request.params.photoId)))));
 
 const assetQuery = z.object({ ...paging, categoryId: optional(id), buildingId: optional(id), roomId: optional(id), status: optional(z.enum(['in_use', 'in_store', 'under_repair', 'disposed'])), warranty: optional(z.enum(['ending'])) });
 r.get('/campus/assets', needs('campus.assets.view'), handle(async (request, response) => { const query = assetQuery.parse(request.query); page(response, await campus.listAssets(query), query); }));
