@@ -112,7 +112,7 @@ export async function getLetter(id) {
   const letter = await one(`${LETTER} WHERE l.id = :id`, { id });
   if (!letter) throw notFound('Letter');
   const row = shape(letter);
-  if (letter.status !== 'requested') return { ...row, text: letter.body, refusal: null };
+  if (letter.status !== 'requested') return { ...row, text: letter.body, refusal: null, ...(letter.status === 'issued' ? { verifyCode: letter.verifyCode } : {}) };
   const type = typeRow(await one('SELECT * FROM letter_types WHERE id = :id', { id: letter.letterTypeId })); const student = await mustStudent(letter.studentId);
   let text = null; let why = await refusal(student, type);
   try { text = fill(type, await facts(student), letter.purpose); } catch (error) { why ??= error.message; }
