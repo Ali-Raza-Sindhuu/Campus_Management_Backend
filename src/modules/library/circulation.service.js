@@ -1,5 +1,6 @@
 import { json } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
+import { notify } from '../comms/index.js';
 import { raiseStudentFine } from '../finance/index.js';
 import { addDays, dateOnly, exec, fail, insertRow, invalid, notFound, one, rows, today, transaction } from '../teaching/shared.js';
 
@@ -246,13 +247,16 @@ export async function listLoans({ q, state, page, pageSize }) {
 
 /** LB6 — a copy that comes free is kept for the first reader waiting, for some days; otherwise it goes on the shelf. */
 async function offerNext(itemId, copyId, t) {
-  const next = await one("SELECT v.id, COALESCE(s.full_name, e.full_name) AS name FROM library_reservations v LEFT JOIN students s ON s.id = v.student_id LEFT JOIN employees e ON e.id = v.employee_id WHERE v.item_id = :itemId AND v.status = 'waiting' ORDER BY v.id LIMIT 1 FOR UPDATE", { itemId }, t);
+  const first = await one("SELECT id FROM library_reservations WHERE item_id = :itemId AND status = 'waiting' ORDER BY id LIMIT 1 FOR UPDATE", { itemId }, t);
+  const next = first && await one('SELECT v.id, v.student_id, i.title, COALESCE(s.full_name, e.full_name) AS name, COALESCE(s.user_id, e.user_id) AS user_id FROM library_reservations v JOIN library_items i ON i.id = v.item_id LEFT JOIN students s ON s.id = v.student_id LEFT JOIN employees e ON e.id = v.employee_id WHERE v.id = :id', { id: first.id }, t);
   if (!next) return null;
   const free = copyId ? { id: copyId } : await one("SELECT id FROM library_copies WHERE item_id = :itemId AND status = 'available' ORDER BY id LIMIT 1 FOR UPDATE", { itemId }, t);
   if (!free) return null;
   const readyUntil = addDays(today(), (await policies(t)).holdDays);
   await exec("UPDATE library_reservations SET status = 'ready', copy_id = :copyId, ready_until = :readyUntil WHERE id = :id", { copyId: free.id, readyUntil, id: next.id }, t);
   await exec("UPDATE library_copies SET status = 'reserved' WHERE id = :id", { id: free.id }, t);
+  const portal = next.studentId ? 'student' : 'teacher';
+  await notify(next.userId, { portal, category: 'library', title: 'Your reserved book is ready', body: `${next.title}, kept until ${readyUntil}`, link: `/${portal}/library` }, t);
   return { name: next.name, until: readyUntil };
 }
 async function freeCopy(itemId, copyId, t) {

@@ -1,4 +1,5 @@
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { billedStudents, billService } from '../finance/index.js';
 import { dateOnly, exec, fail, fromLocal, insertRow, invalid, notFound, one, rows, today, transaction } from '../teaching/shared.js';
 
@@ -96,6 +97,7 @@ export async function allocate({ studentId, bedId, fromDate }, actor) {
     if (await one('SELECT id FROM hostel_allocations WHERE open_student_id = :studentId', { studentId }, t)) throw fail(409, 'ALREADY_TAKEN', 'This student already has a bed.');
     const allocationId = await insertRow('hostel_allocations', { studentId, bedId, fromDate: fromDate ?? today(), createdBy: actor.userId }, t).catch(once('Someone was just given this bed.'));
     await exec("UPDATE hostel_applications SET status = 'accepted', decision_note = :note, decided_by = :userId, decided_at = NOW(3) WHERE student_id = :studentId AND status = 'submitted'", { studentId, userId: actor.userId, note: `${bed.buildingName}, room ${bed.roomCode}, bed ${bed.bedNo}` }, t);
+    await notifyStudent(studentId, { category: 'hostel', title: 'You have a hostel bed', body: `${bed.buildingName}, room ${bed.roomCode}, bed ${bed.bedNo}`, link: '/student/hostel' }, t);
     return allocationId;
   });
   await log(actor, 'allocate', 'hostel_allocation', id, { studentId, bedId });
@@ -134,6 +136,7 @@ export async function listApplications({ status, q, page, pageSize }) {
 }
 export async function refuse(id, reason, actor) {
   if (!await exec("UPDATE hostel_applications SET status = 'refused', decision_note = :reason, decided_by = :userId, decided_at = NOW(3) WHERE id = :id AND status = 'submitted'", { id, reason, userId: actor.userId })) throw fail(409, 'INVALID_STATE', 'This application is already answered.');
+  await notifyStudent((await one('SELECT student_id FROM hostel_applications WHERE id = :id', { id })).studentId, { category: 'hostel', title: 'Hostel application not accepted', body: reason, link: '/student/hostel' });
   await log(actor, 'refuse', 'hostel_application', id, { reason });
   return { id };
 }

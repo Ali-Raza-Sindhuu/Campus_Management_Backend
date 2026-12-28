@@ -1,4 +1,5 @@
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { billedStudents, billService } from '../finance/index.js';
 import { exec, fail, hhmm, insertRow, invalid, notFound, one, rows, today, transaction } from '../teaching/shared.js';
 
@@ -92,6 +93,7 @@ export async function decide(id, { action, reason }, actor) {
     if (row.status !== (action === 'end' ? 'active' : 'requested')) throw fail(409, 'INVALID_STATE', 'This request is already answered.');
     if (action === 'accept') await seat(row.routeId, row.termId, t);
     await exec('UPDATE transport_subscriptions SET status = :status, decision_note = :reason, decided_by = :userId WHERE id = :id', { id, status: { accept: 'active', refuse: 'refused', end: 'ended' }[action], reason: reason ?? null, userId: actor.userId }, t);
+    await notifyStudent(row.studentId, { category: 'transport', title: { accept: 'Your bus seat is confirmed', refuse: 'Bus seat not given', end: 'Your bus seat has ended' }[action], body: reason, link: '/student/transport' }, t);
   });
   await log(actor, action, 'transport_subscription', id, { reason });
   return { id };

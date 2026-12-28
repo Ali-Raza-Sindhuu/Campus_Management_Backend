@@ -1,5 +1,6 @@
 import { sequelize } from '../../db/connection.js';
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { raiseStudentFine, studentFinanceAccount } from '../finance/index.js';
 import { clearanceBlock as libraryBlock } from '../library/index.js';
 import { clearanceBlock as hostelBlock } from '../hostel/index.js';
@@ -36,6 +37,7 @@ export async function placeHold(studentId, { holdType, blocks, reason }, actor, 
     throw fail(409, 'DUPLICATE', `This student already has an active ${holdType.toLowerCase()} hold.`);
   }
   const id = await insertRow('student_holds', { studentId, holdType, blocks, reason, placedBy: actor.userId }, transaction);
+  await notifyStudent(studentId, { category: 'record', title: `Hold on your record: ${holdType.toLowerCase()}`, body: reason, link: '/student/requests' }, transaction);
   await audit({ userId: actor.userId, action: 'place_hold', entityType: 'student_hold', entityId: id, after: { studentId, holdType, blocks, reason }, context: actor.context });
   return { id };
 }
@@ -235,6 +237,7 @@ export async function updateClearanceItem(id, { status, remarks }, actor, mayMar
     const open = await one("SELECT COUNT(*) AS n FROM clearance_items WHERE request_id = :requestId AND status NOT IN ('cleared', 'not_applicable')", { requestId: item.requestId }, transaction, ['n']);
     const completed = Number(open.n) === 0;
     if (completed) await exec("UPDATE clearance_requests SET status = 'completed', completed_at = NOW(3), version = version + 1 WHERE id = :requestId", { requestId: item.requestId }, transaction);
+    if (completed) await notifyStudent(item.studentId, { category: 'record', title: 'Your clearance is complete', body: 'Every office has cleared you.', link: '/student/requests' }, transaction);
     return { requestId: item.requestId, office: item.office, completed };
   });
   await audit({ userId: actor.userId, action: 'clearance_item', entityType: 'clearance_item', entityId: id, after: { status, remarks, ...outcome }, context: actor.context });

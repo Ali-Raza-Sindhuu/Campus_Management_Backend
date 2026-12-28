@@ -1,6 +1,7 @@
 import { plural } from '../../shared/lib/plural.js';
 import { sequelize } from '../../db/connection.js';
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { closeTermEnrollments } from '../registration/index.js';
 import { assertSod, exec, fail, insertRow, mustStudent, notFound, one, publicId, regulations, rows, setStatus, studentForUser, termCounts, today } from './shared.js';
 import { startClearance } from './services.service.js';
@@ -115,6 +116,7 @@ export async function reviewStatusRequest(id, { decision, note, version }, actor
     if (decision === 'approve') await applyRequest(request, student, note, actor, transaction);
     await exec('UPDATE student_status_requests SET status = :status, review_note = :note, reviewed_by = :userId, reviewed_at = NOW(3), version = version + 1 WHERE id = :id',
       { status: decision === 'approve' ? 'approved' : 'rejected', note: note ?? null, userId: actor.userId, id }, transaction);
+    await notifyStudent(student.id, { category: 'record', title: `Your ${request.requestType.replaceAll('_', ' ')} request was ${decision === 'approve' ? 'approved' : 'rejected'}`, body: note, link: '/student/requests' }, transaction);
     return { requestType: request.requestType, studentId: student.id };
   });
   await audit({ userId: actor.userId, action: decision, entityType: 'student_status_request', entityId: id, after: { ...outcome, note }, context: actor.context });
@@ -178,6 +180,7 @@ export async function reviewTransfer(id, { decision, toBatchId, creditsTransferr
     }
     await exec(`UPDATE student_program_transfers SET status = :status, to_batch_id = :toBatchId, credits_transferred = :credits, review_note = :note, reviewed_by = :userId, reviewed_at = NOW(3), version = version + 1 WHERE id = :id`,
       { status: decision === 'approve' ? 'approved' : 'rejected', toBatchId: decision === 'approve' ? toBatchId : null, credits: decision === 'approve' ? creditsTransferred ?? 0 : 0, note: note ?? null, userId: actor.userId, id }, transaction);
+    await notifyStudent(student.id, { category: 'record', title: `Your programme transfer was ${decision === 'approve' ? 'approved' : 'rejected'}`, body: note, link: '/student/requests' }, transaction);
     return { studentId: student.id };
   });
   await audit({ userId: actor.userId, action: decision, entityType: 'student_program_transfer', entityId: id, after: { ...result, toBatchId, creditsTransferred, note }, context: actor.context });

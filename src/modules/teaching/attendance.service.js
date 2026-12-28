@@ -1,4 +1,5 @@
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { addDays, asDate, dateInWords, dateOnly, exec, fail, hhmm, insertRow, invalid, mySection, notFound, number, one, regulations, rows, today, transaction, weekday } from './shared.js';
 
 /** Class attendance by the teacher — docs/14 TR2–TR5. Percentages follow docs/13 RG13: (present + late) ÷ (submitted − leave). */
@@ -160,6 +161,7 @@ export async function reviewStudentLeave(employeeId, id, { decision, note }, act
   await transaction(async (t) => {
     const taken = await exec('UPDATE attendance_leave_requests SET status = :decision, reviewed_by = :userId, reviewed_at = UTC_TIMESTAMP(), review_note = :note WHERE id = :id AND status = \'pending\'', { decision, userId: actor.userId, note: note || null, id }, t);
     if (!taken) throw fail(409, 'INVALID_STATE', 'This request is already decided.');
+    await notifyStudent(request.studentId, { category: 'attendance', title: `Leave ${decision}`, body: note || `${dateOnly(request.fromDate)} to ${dateOnly(request.toDate)}`, link: '/student/attendance' }, t);
     if (decision === 'approved') changed = await exec(`UPDATE attendance_marks m JOIN attendance_sessions a ON a.id = m.attendance_session_id JOIN student_enrollments e ON e.id = m.student_enrollment_id
       SET m.status = 'leave' WHERE a.class_section_id = :sectionId AND e.student_id = :studentId AND a.session_date BETWEEN :from AND :to AND m.status = 'absent'`, { sectionId: request.classSectionId, studentId: request.studentId, from: dateOnly(request.fromDate), to: dateOnly(request.toDate) }, t);
   });

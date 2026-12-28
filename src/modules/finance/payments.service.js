@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { amountInWords } from './billing.service.js';
 import {
   PAYER_COLUMNS, PAYER_JOIN, assertSod, autoJournal, exec, fail, isoDay, lateFeeFor, nextNumber, notFound, one, policies, round2, rows,
@@ -114,12 +115,13 @@ async function applyVerified(paymentId, actor, transaction, { syncAdmissions = t
 /** F13: verify or reject by a different user than the recorder. */
 export async function verifyPayment(id, decision, actor, note) {
   await sequelize.transaction(async (transaction) => {
-    const payment = await one('SELECT id, status, created_by, payer_type, payer_id FROM payments WHERE id = :id FOR UPDATE', { id }, transaction);
+    const payment = await one('SELECT id, amount, status, created_by, payer_type, payer_id FROM payments WHERE id = :id FOR UPDATE', { id }, transaction);
     if (!payment) throw notFound('Payment');
     if (payment.status !== 'pending_verification') throw fail(409, 'INVALID_STATE', 'Only a payment waiting for verification can be verified or rejected.');
     assertSod(payment.createdBy, actor, 'You recorded this payment, so someone else must verify it.');
     await exec(`UPDATE payments SET status = :status, verified_by = :userId, verified_at = NOW(3), notes = COALESCE(:note, notes) WHERE id = :id AND status = 'pending_verification'`,
       { id, status: decision, userId: actor.userId, note: note ?? null }, transaction);
+    if (payment.payerType === 'student') await notifyStudent(payment.payerId, { category: 'fees', title: decision === 'verified' ? 'Payment received' : 'Payment not accepted', body: `PKR ${Number(payment.amount).toLocaleString('en-PK')}${decision !== 'verified' && note ? `. ${note}` : ''}`, link: '/student/fees' }, transaction);
     if (decision === 'verified') await applyVerified(id, actor, transaction);
     else if (payment.payerType === 'applicant') await exec("UPDATE admission_applications SET fee_status = 'unpaid' WHERE id = :id AND fee_status = 'pending'", { id: payment.payerId }, transaction);
   });

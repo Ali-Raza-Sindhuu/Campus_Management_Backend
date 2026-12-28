@@ -1,4 +1,5 @@
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { assertOk, evaluate, loadStudent } from './rules.service.js';
 import { changeMode, closeEnrollment } from './enrollment.service.js';
 import { openWindow } from './windows.service.js';
@@ -76,6 +77,7 @@ export async function reviewRequest(id, decision, note, actor) {
     }
     await exec("UPDATE add_drop_requests SET status = :status, reviewed_by = :userId, reviewed_at = NOW(), review_note = :note WHERE id = :id",
       { status: decision === 'approve' ? 'approved' : 'rejected', userId: actor.userId, note: note ?? null, id }, t);
+    await notifyStudent(request.studentId, { category: 'registration', title: `Course change ${decision === 'approve' ? 'approved' : 'rejected'}`, body: note, link: '/student/registration' }, t);
   });
   await audit({ userId: actor.userId, action: decision, entityType: 'add_drop_request', entityId: id, after: { decision, note }, context: actor.context });
   return { id, status: decision === 'approve' ? 'approved' : 'rejected' };

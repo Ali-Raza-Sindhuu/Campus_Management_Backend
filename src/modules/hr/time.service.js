@@ -5,6 +5,7 @@ import { sequelize } from '../../db/connection.js';
 import { select, selectOne } from '../../shared/db/query.js';
 import { AppError, notFound } from '../../shared/errors/AppError.js';
 import { audit } from '../identity/auth.service.js';
+import { notify } from '../comms/index.js';
 import { inScope } from '../identity/scope.js';
 
 /** Time sub-part of HR — leave and attendance, docs/13 §11.0 rules HR5–HR10. */
@@ -160,6 +161,7 @@ export async function reviewLeave(id, decision, note, actor) {
     const [, affected] = await sequelize.query("UPDATE leave_requests SET status = :decision, reviewed_by = :userId, reviewed_at = NOW(3), review_note = :note, version = version + 1 WHERE id = :id AND status = 'submitted'",
       { replacements: { decision, userId: actor.userId, note: note ?? null, id }, transaction, type: QueryTypes.UPDATE });
     if (!affected) throw conflict('This leave request has already been decided.');
+    await notify(request.employeeUserId, { portal: 'teacher', category: 'leave', title: `Your leave was ${decision}`, body: note, link: '/teacher/leave' }, transaction);
     if (decision !== 'approved') return;
     const [balance] = await sequelize.query('SELECT entitled_days - used_days AS available FROM leave_balances WHERE employee_id = :employeeId AND leave_type_id = :leaveTypeId AND year = YEAR(:fromDate) FOR UPDATE',
       { replacements: request, transaction, type: QueryTypes.SELECT });

@@ -1,4 +1,5 @@
 import { audit } from '../identity/index.js';
+import { notify } from '../comms/index.js';
 import { examEligibility } from '../registration/index.js';
 import { asDate, exec, fail, fromLocal, holdsBlocking, insertRow, invalid, localDay, notFound, one, regulations, rows, studentByUser, transaction, utc } from './shared.js';
 
@@ -124,6 +125,10 @@ export async function generateDateSheet({ termId, examType, dates, slots, durati
 
 export async function publishAll(termId, examType, actor) {
   const count = await exec("UPDATE exam_sessions SET status = 'published', version = version + 1 WHERE term_id = :termId AND exam_type = :examType AND status = 'scheduled'", { termId, examType });
+  if (count) {
+    const people = await rows("SELECT DISTINCT s.user_id FROM student_enrollments e JOIN students s ON s.id = e.student_id WHERE e.term_id = :termId AND e.status = 'registered' AND s.user_id IS NOT NULL", { termId });
+    await notify(people.map((row) => row.userId), { category: 'exams', title: `The ${examType} exam date sheet is published`, link: '/student/exams' });
+  }
   await audit({ userId: actor.userId, action: 'publish_date_sheet', entityType: 'term', entityId: termId, after: { examType, count }, context: actor.context });
   return { published: count };
 }

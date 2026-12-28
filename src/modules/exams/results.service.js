@@ -1,4 +1,5 @@
 import { audit, inScope } from '../identity/index.js';
+import { notify } from '../comms/index.js';
 import { examEligibility, recheckProvisional } from '../registration/index.js';
 import { applyTermStanding } from '../students/index.js';
 import { exec, fail, holdsBlocking, insertRow, invalid, json, notFound, one, regulations, rows, studentByUser, transaction } from './shared.js';
@@ -132,6 +133,7 @@ export async function publishComponent(componentId, actor) {
   const missing = (await assessmentRoster(component.classSectionId)).filter((row) => !marked.has(Number(row.studentEnrollmentId)));
   if (missing.length) throw invalid('marks', `Enter marks for every student before publishing (${missing.length} missing, e.g. ${missing[0].registrationNo}).`);
   await exec('UPDATE assessment_components SET is_published = 1 WHERE id = :componentId', { componentId });
+  await tellSection(component.classSectionId, `marks: ${component.name}`, '/student/assessments');
   await audit({ userId: actor.userId, action: 'publish', entityType: 'assessment_component', entityId: componentId, context: actor.context });
   return getComponentMarks(componentId);
 }
@@ -235,6 +237,13 @@ export async function submitSectionResults(sectionId, actor) {
 const TRANSITIONS = { return: ['submitted', 'hod_approved', 'controller_approved'], approve: ['submitted'], controller_approve: ['hod_approved'], publish: ['controller_approved'] };
 const NEXT = { return: 'draft', approve: 'hod_approved', controller_approve: 'controller_approved', publish: 'published' };
 
+/** NT2 — news for every student of a class. */
+async function tellSection(sectionId, what, link, t) {
+  const course = await one('SELECT c.code FROM class_sections s JOIN course_offerings o ON o.id = s.course_offering_id JOIN courses c ON c.id = o.course_id WHERE s.id = :sectionId', { sectionId }, t);
+  const people = await rows("SELECT s.user_id FROM student_enrollments e JOIN students s ON s.id = e.student_id WHERE e.class_section_id = :sectionId AND e.status IN ('registered', 'completed') AND s.user_id IS NOT NULL", { sectionId }, t);
+  await notify(people.map((row) => row.userId), { category: 'results', title: `${course.code} ${what}`, link }, t);
+}
+
 /** EX7 — HOD approve → Controller approve → publish; return with a note; no self-approval. */
 export async function transitionSectionResult(sectionId, action, note, actor) {
   const record = await one('SELECT * FROM section_results WHERE class_section_id = :sectionId', { sectionId });
@@ -252,6 +261,7 @@ export async function transitionSectionResult(sectionId, action, note, actor) {
     approvals[action] = { userId: actor.userId, at: new Date().toISOString(), note: note ?? null };
     await exec(`UPDATE section_results SET status = :status, return_note = :returnNote, approvals = :approvals, version = version + 1 ${action === 'publish' ? ', published_at = NOW()' : ''} WHERE id = :id`,
       { status: NEXT[action], returnNote: action === 'return' ? note : null, approvals: JSON.stringify(approvals), id: record.id }, t);
+    if (action === 'publish') await tellSection(sectionId, 'result is published', '/student/results', t);
   });
   await audit({ userId: actor.userId, action, entityType: 'section_result', entityId: record.id, before: { status: record.status }, after: { status: NEXT[action], note }, context: actor.context });
   let standing = null;

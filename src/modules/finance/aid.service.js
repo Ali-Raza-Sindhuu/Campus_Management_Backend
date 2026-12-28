@@ -1,6 +1,7 @@
 import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { issueInvoice } from './billing.service.js';
 import { assertSod, autoJournal, daysBetween, exec, fail, isoDay, nextNumber, notFound, one, policies, round2, rows } from './shared.js';
 
@@ -82,6 +83,7 @@ export async function reviewApplication(id, data, actor) {
     }
     await exec("UPDATE scholarship_applications SET status = :status, reviewed_by = :userId, reviewed_at = NOW(3), version = version + 1 WHERE id = :id",
       { id, status: data.decision === 'approve' ? 'approved' : 'rejected', userId: actor.userId }, transaction);
+    await notifyStudent(application.studentId, { category: 'fees', title: `Scholarship ${data.decision === 'approve' ? 'approved' : 'not approved'}`, link: '/student/fees' }, transaction);
   });
   await audit({ userId: actor.userId, action: data.decision, entityType: 'scholarship_application', entityId: id, after: data, context: actor.context });
   return { id, status: data.decision === 'approve' ? 'approved' : 'rejected' };

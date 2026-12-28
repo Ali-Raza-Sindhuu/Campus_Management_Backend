@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { sequelize } from '../../db/connection.js';
 import { insertRow } from '../../shared/db/query.js';
 import { audit } from '../identity/index.js';
+import { notifyStudent } from '../comms/index.js';
 import { resolveStructure } from './setup.service.js';
 import {
   INVOICE_STATUS, PAYER_COLUMNS, PAYER_JOIN, VOUCHER_STATUS, addDays, autoJournal, exec, fail, isoDay, lateFeeFor, nextConsumerNo,
@@ -139,6 +140,7 @@ export async function generateTermBilling(data, actor) {
       if (bill.skip) continue;
       const invoice = await issueInvoice({ payerType: 'student', payerId: student.id, termId: term.id, sourceType: 'term_billing', feeStructureId: bill.structure.id,
         issueDate: data.issueDate, dueDate: data.dueDate, lines: bill.lines, notes: `${term.name} fee` }, actor, transaction);
+      await notifyStudent(student.id, { category: 'fees', title: `${term.name} fee voucher`, body: `PKR ${Number(invoice.total).toLocaleString('en-PK')}, due ${isoDay(data.dueDate)}`, link: '/student/fees' }, transaction);
       created.push({ invoiceId: invoice.id, invoiceNo: invoice.invoiceNo, studentId: student.id, total: invoice.total, voucherNo: invoice.voucher.challanNo });
     }
   });

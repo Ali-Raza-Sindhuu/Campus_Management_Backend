@@ -1,4 +1,4 @@
-import { exec, insertRow, one, rows } from '../teaching/shared.js';
+import { exec, one, rows } from '../teaching/shared.js';
 
 /** Personal notifications — docs/13 §13.3 (NT1–NT3): one line for one person in one portal, shown by the bell. */
 const KEEP = 60; // days
@@ -6,7 +6,8 @@ const KEEP = 60; // days
 /** NT1: called by the module that did the work, in its transaction. People without a login are left out. */
 export async function notify(userIds, { portal = 'student', category, title, body = null, link = null }, transaction) {
   const people = [...new Set([userIds].flat().filter(Boolean).map(Number))];
-  for (const userId of people) await insertRow('notifications', { userId, portal, category, title: title.slice(0, 160), body: body?.slice(0, 400) ?? null, link }, transaction);
+  const text = { portal, category, title: title.slice(0, 160), body: body?.slice(0, 400) || null, link };
+  for (let start = 0; start < people.length; start += 500) await exec('INSERT INTO notifications (user_id, portal, category, title, body, link) SELECT id, :portal, :category, :title, :body, :link FROM users WHERE id IN (:ids)', { ...text, ids: people.slice(start, start + 500) }, transaction);
   return people.length;
 }
 /** The same for the student with this id. */
