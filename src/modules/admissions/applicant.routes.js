@@ -37,7 +37,11 @@ applicantRouter.post('/auth/logout', session({ allowPasswordChange: true }), han
   response.clearCookie(COOKIE, cookieOptions());
   ok(response, null, 'Signed out');
 }));
-applicantRouter.get('/me', session({ allowPasswordChange: true }), handle(async (request, response) => ok(response, portal.me(request.applicant))));
+/** A visitor without a session gets `null`: the public form asks this to know whether somebody is signed in. */
+applicantRouter.get('/me', handle(async (request, response) => {
+  const applicant = await portal.resolve(request.cookies?.[COOKIE]).catch((error) => { if (error.status === 401) return null; throw error; });
+  ok(response, applicant && portal.me(applicant));
+}));
 applicantRouter.post('/auth/change-password', session({ allowPasswordChange: true }), handle(async (request, response) => {
   await portal.changePassword(request.applicant, z.object({ currentPassword: z.string().min(1, 'Enter your current password').max(200), newPassword: z.string().min(1, 'Enter a new password').max(200) }).parse(request.body), auditContext(request));
   ok(response, { ...portal.me(request.applicant), mustChangePassword: false }, 'Password changed');

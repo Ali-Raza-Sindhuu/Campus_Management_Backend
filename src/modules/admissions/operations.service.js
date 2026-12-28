@@ -49,7 +49,8 @@ export async function allocateTestCandidates(sessionId,actor) {
   const session=await getTestSession(sessionId);
   if(!['scheduled','draft'].includes(session.status))throw conflict('Candidates can only be allocated once before roll slips are published.');
   const applicants=await select(`SELECT DISTINCT a.id,a.application_no FROM admission_applications a JOIN admission_application_preferences ap ON ap.application_id=a.id JOIN admission_cycle_programs cp ON cp.id=ap.cycle_program_id
-    WHERE a.cycle_id=:cycleId AND a.status='eligible' AND cp.requires_test=1 ORDER BY a.application_no`,{cycleId:session.cycleId});
+    WHERE a.cycle_id=:cycleId AND a.status='eligible' AND cp.requires_test=1 AND NOT EXISTS (SELECT 1 FROM admission_test_candidates tc JOIN admission_test_sessions s ON s.id=tc.session_id
+      WHERE tc.application_id=a.id AND tc.attendance='present' AND s.cycle_id=a.cycle_id AND s.status='results_published') ORDER BY a.application_no`,{cycleId:session.cycleId});
   const capacity=session.rooms.reduce((sum,room)=>sum+Number(room.seatCapacity),0);
   if(applicants.length>capacity)throw conflict(`${applicants.length} eligible applicants exceed the ${capacity} available seats.`);
   const transaction=await sequelize.transaction();
