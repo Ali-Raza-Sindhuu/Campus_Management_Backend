@@ -73,8 +73,9 @@ export async function vacancyPipeline(id) {
     vacancy(id),
     select(`SELECT a.id, a.reference_no, a.stage, a.cover_letter, a.interview_at, a.panel_score, a.panel_remarks, a.offered_salary, a.offered_joining_date,
         a.rejection_reason, a.employee_id, a.version, a.created_at, a.updated_at, c.full_name, c.email, c.phone, c.cnic, c.highest_qualification,
-        c.experience_years, c.cv_file_id, DATEDIFF(CURDATE(), DATE(a.updated_at)) AS days_in_stage
-      FROM candidate_applications a JOIN candidates c ON c.id = a.candidate_id WHERE a.vacancy_id = :id ORDER BY a.panel_score DESC, a.created_at`, { id }),
+        c.experience_years, c.cv_file_id, DATEDIFF(CURDATE(), DATE(a.updated_at)) AS days_in_stage, o.status AS offer_status, o.reply_by AS offer_reply_by, o.decided_at AS offer_decided_at
+      FROM candidate_applications a JOIN candidates c ON c.id = a.candidate_id
+      LEFT JOIN job_offers o ON o.id = (SELECT MAX(x.id) FROM job_offers x WHERE x.candidate_application_id = a.id) WHERE a.vacancy_id = :id ORDER BY a.panel_score DESC, a.created_at`, { id }),
   ]);
   return { vacancy: row, stages: STAGES, applications };
 }

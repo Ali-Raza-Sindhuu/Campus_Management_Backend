@@ -256,7 +256,7 @@ Migration 0035 adds invoice, challan, payment-allocation, chart-of-accounts, fis
 | `vacancies` [v] | id, requisition_id, title, description, requirements, closes_on, is_public, status (`draft`,`published`,`closed`) |
 | `candidates` / `candidate_applications` | candidate: id, name, email, cnic, cv_file_id; application: vacancy_id, candidate_id, stage (`applied`,`shortlisted`,`interview`,`selected`,`offered`,`hired`,`rejected`) |
 | `recruitment_interviews` / `interview_scores` | scheduled_at, room_id, panel employee ids, scores per criterion |
-| `job_offers` [v] | id, candidate_application_id, offer_token, salary, joining_date, status |
+| `job_offers` (migration 0062) | id, candidate_application_id FK, token_hash CHAR(64) U (the token itself is never stored), salary, joining_date, reply_by, status (`open`,`accepted`,`declined`,`withdrawn`), decline_reason, decided_at, created_by. Rule HR22 |
 | `onboarding_checklists` / `onboarding_tasks` | per new employee. Migration 0030 seeds the IT account, staff ID, office, documents and orientation tasks when HR creates an employee; activation marks the IT account task complete. |
 | `contracts` [v] | id, employee_id, contract_type, starts_on, ends_on, salary_package_id, file_id, status (`draft`,`active`,`expired`,`terminated`). Migration 0031 creates the employee contract register and expiry index. |
 | `leave_types` / `leave_policies` / `leave_balances` / `leave_requests` [v] | type: code (`CASUAL`,`SICK`,`EARNED`,`MATERNITY`,`STUDY`); request: employee_id, leave_type_id, from, to, days, reason, status, approver chain |

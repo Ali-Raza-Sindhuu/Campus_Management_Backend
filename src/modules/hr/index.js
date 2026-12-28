@@ -2,7 +2,7 @@ import { Router } from 'express';
 import { z } from 'zod';
 import { created, handle, ok } from '../../shared/http/response.js';
 import { notFound } from '../../shared/errors/AppError.js';
-import { honeypot, publicFormLimiter } from '../../shared/http/rateLimits.js';
+import { honeypot, publicFormLimiter, publicReadLimiter } from '../../shared/http/rateLimits.js';
 import { memoryUpload } from '../../shared/files/storage.js';
 import { applyToVacancy, getVacancy, listOpenVacancies } from './recruitment.service.js';
 import { AppError } from '../../shared/errors/AppError.js';
@@ -11,6 +11,7 @@ import * as employees from './employees.service.js';
 import * as people from './people.service.js';
 import * as time from './time.service.js';
 import * as hiring from './hiring.service.js';
+import * as offers from './offers.service.js';
 import * as payroll from './payroll.service.js';
 import * as payParts from './pay-parts.service.js';
 import * as exams from '../exams/exams.service.js';
@@ -89,6 +90,7 @@ adminRouter.put('/hr/vacancies/:id',requirePermission('hr.recruitment.update'),h
 adminRouter.post('/hr/vacancies/:id/status',requirePermission('hr.recruitment.publish'),handle(async(req,res)=>{const b=z.object({status:z.enum(['published','closed'])}).parse(req.body);ok(res,await hiring.setVacancyStatus(id.parse(req.params.id),b.status,actor(req)),b.status==='published'?'Vacancy published on the careers page':'Vacancy closed');}));
 adminRouter.get('/hr/vacancies/:id/pipeline',requirePermission('hr.recruitment.view'),handle(async(req,res)=>ok(res,await hiring.vacancyPipeline(id.parse(req.params.id)))));
 adminRouter.post('/hr/applications/:id/move',requirePermission('hr.recruitment.update'),handle(async(req,res)=>{const b=z.object({stage:z.enum(['shortlisted','interview','selected','offered','rejected']),version:id,interviewAt:z.string().regex(/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}/).optional(),panelScore:z.coerce.number().min(0).max(10).optional(),panelRemarks:text(1000).optional(),offeredSalary:z.coerce.number().positive().max(5_000_000).optional(),offeredJoiningDate:date.optional(),reason:text(500).optional()}).parse(req.body);ok(res,await hiring.moveApplication(id.parse(req.params.id),b,actor(req)),'Candidate moved');}));
+adminRouter.post('/hr/applications/:id/offer-link',requirePermission('hr.recruitment.update'),handle(async(req,res)=>{const b=z.object({replyBy:z.iso.date()}).parse(req.body);created(res,await offers.createOfferLink(id.parse(req.params.id),b,actor(req)));}));
 adminRouter.post('/hr/applications/:id/hire',requirePermission('hr.employees.create'),handle(async(req,res)=>{const b=z.object({version:id,fatherName:text(150).min(3),dob:date,gender:z.enum(['male','female','other']),payScaleId:optionalId,payStage:z.coerce.number().int().min(0).max(40).optional()}).parse(req.body);created(res,await hiring.hireCandidate(id.parse(req.params.id),b,actor(req)),'Candidate hired — employee record created');}));
 
 adminRouter.get('/hr/payroll/setup',requirePermission('hr.salary-structures.view'),handle(async(_req,res)=>ok(res,await payroll.payrollSetup())));
@@ -150,6 +152,17 @@ teacherRouter.post('/leave-requests',requireMyEmployee,handle(async(req,res)=>{c
 publicRouter.get('/careers/vacancies', handle(async (request, response) => {
   const { category } = z.object({ category: z.enum(['teaching', 'non_teaching']).optional() }).parse(request.query);
   ok(response, await listOpenVacancies({ category }));
+}));
+
+// The token comes in the body so that it is never written to a request log (HR22).
+const offerToken = z.string().trim().min(20).max(200);
+publicRouter.post('/careers/offer', publicReadLimiter, handle(async (request, response) => {
+  const { token } = z.object({ token: offerToken }).parse(request.body);
+  ok(response, await offers.viewOffer(token));
+}));
+publicRouter.post('/careers/offer/decision', publicFormLimiter, handle(async (request, response) => {
+  const { token, ...answer } = z.object({ token: offerToken, decision: z.enum(['accepted', 'declined']), reason: z.string().trim().max(400).optional() }).parse(request.body);
+  ok(response, await offers.answerOffer(token, answer, auditContext(request)));
 }));
 
 publicRouter.get('/careers/vacancies/:slug', handle(async (request, response) => {
