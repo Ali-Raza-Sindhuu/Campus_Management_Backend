@@ -304,7 +304,7 @@ Current M11 implementation: employee records and linked faculty accounts, vacanc
 | Table | Key columns |
 |---|---|
 | `transport_routes` [v] | id, code U, name, fare (a term), status (`active`,`stopped`) |
-| `transport_stops` | id, route_id FK, name, sequence, pickup_time |
+| `transport_stops` | id, route_id FK, name, sequence, pickup_time, latitude, longitude (both or none) |
 | `vehicles` | id, registration_no U, vehicle_type (`bus`,`coaster`,`van`), seats, driver_name, driver_phone, fitness_until, status (`active`,`in_repair`,`retired`) |
 | `route_vehicles` | route_id, vehicle_id U (TP2) |
 | `transport_subscriptions` | id, student_id FK, term_id FK, route_id FK, stop_id FK, status (`requested`,`active`,`refused`,`ended`,`cancelled`), change_count, decision_note |

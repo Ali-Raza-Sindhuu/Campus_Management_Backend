@@ -11,9 +11,10 @@ const orNull = (schema) => z.preprocess((value) => (value === '' || value === un
 const id = z.coerce.number().int().positive();
 const day = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'Choose a date');
 const time = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/, 'Choose a time');
+const degree = (limit) => orNull(z.coerce.number().min(-limit).max(limit)).default(null);
 const route = z.object({
   version: z.number().int().optional(), code: z.string().trim().toUpperCase().regex(/^[A-Z0-9-]{2,12}$/, 'Use 2 to 12 letters or digits'), name: z.string().trim().min(3, 'Write the name').max(150), fare: z.coerce.number('Enter the fare').min(0).max(1_000_000), status: z.enum(['active', 'stopped']).default('active'),
-  stops: z.array(z.object({ id: optional(id), name: z.string().trim().min(2, 'Write the stop').max(150), pickupTime: time })).min(1, 'Add at least one stop').max(40), vehicleIds: z.array(id).max(30).default([]),
+  stops: z.array(z.object({ id: optional(id), name: z.string().trim().min(2, 'Write the stop').max(150), pickupTime: time, latitude: degree(90), longitude: degree(180) }).refine((stop) => (stop.latitude === null) === (stop.longitude === null), { path: ['latitude'], message: 'Give both numbers of the place' })).min(1, 'Add at least one stop').max(40), vehicleIds: z.array(id).max(30).default([]),
 });
 const vehicle = z.object({ registrationNo: z.string().trim().toUpperCase().min(3, 'Write the number plate').max(20), vehicleType: z.enum(['bus', 'coaster', 'van']), seats: z.coerce.number('Enter the seats').int().min(1, 'Enter the seats').max(120), driverName: orNull(z.string().trim().max(120)), driverPhone: orNull(z.string().trim().max(40)), fitnessUntil: orNull(day), status: z.enum(['active', 'in_repair', 'retired']).default('active') });
 const actor = (request) => ({ userId: request.auth.userId, context: auditContext(request) });

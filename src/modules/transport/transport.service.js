@@ -15,7 +15,7 @@ export async function overview(termId) {
   const { term, terms } = await pickTerm(termId); const params = { termId: term?.id ?? 0 };
   const [routes, stops, vehicles] = await Promise.all([
     rows(`SELECT r.id, r.code, r.name, r.fare, r.status, r.version, ${SEATS} AS seats, ${TAKEN} AS taken, (SELECT COUNT(*) FROM transport_subscriptions s WHERE s.route_id = r.id AND s.term_id = :termId AND s.status = 'requested') AS waiting FROM transport_routes r ORDER BY r.status = 'active' DESC, r.code`, params, undefined, ['fare', 'version', 'seats', 'taken', 'waiting']),
-    rows("SELECT p.id, p.route_id, p.name, p.pickup_time, (SELECT COUNT(*) FROM transport_subscriptions s WHERE s.stop_id = p.id AND s.term_id = :termId AND s.status = 'active') AS riders FROM transport_stops p ORDER BY p.route_id, p.sequence", params, undefined, ['riders']),
+    rows("SELECT p.id, p.route_id, p.name, p.pickup_time, p.latitude, p.longitude, (SELECT COUNT(*) FROM transport_subscriptions s WHERE s.stop_id = p.id AND s.term_id = :termId AND s.status = 'active') AS riders FROM transport_stops p ORDER BY p.route_id, p.sequence", params, undefined, ['riders', 'latitude', 'longitude']),
     rows('SELECT v.*, x.route_id, r.code AS route_code FROM vehicles v LEFT JOIN route_vehicles x ON x.vehicle_id = v.id LEFT JOIN transport_routes r ON r.id = x.route_id ORDER BY v.registration_no', {}, undefined, ['seats']),
   ]);
   return { term, terms, routes: routes.map((route) => ({ ...route, stops: stops.filter((stop) => Number(stop.routeId) === Number(route.id)).map((stop) => ({ ...stop, pickupTime: hhmm(stop.pickupTime) })), vehicles: vehicles.filter((vehicle) => Number(vehicle.routeId) === Number(route.id)).map(({ id, registrationNo, seats, driverName, status }) => ({ id, registrationNo, seats, driverName, status })) })), vehicles };
@@ -39,8 +39,8 @@ export async function saveRoute(id, { version, stops, vehicleIds, ...input }, ac
       await exec('DELETE FROM transport_stops WHERE id = :id', { id: stop.id }, t);
     }
     for (const [index, stop] of stops.entries()) {
-      const values = { name: stop.name, sequence: index + 1, pickupTime: stop.pickupTime };
-      if (stop.id) { if (!known.some((row) => Number(row.id) === Number(stop.id))) throw invalid(`stops.${index}.name`, 'This stop belongs to another route.'); await exec('UPDATE transport_stops SET name = :name, sequence = :sequence, pickup_time = :pickupTime WHERE id = :id', { ...values, id: stop.id }, t); } else await insertRow('transport_stops', { routeId: current, ...values }, t);
+      const values = { name: stop.name, sequence: index + 1, pickupTime: stop.pickupTime, latitude: stop.latitude ?? null, longitude: stop.longitude ?? null };
+      if (stop.id) { if (!known.some((row) => Number(row.id) === Number(stop.id))) throw invalid(`stops.${index}.name`, 'This stop belongs to another route.'); await exec('UPDATE transport_stops SET name = :name, sequence = :sequence, pickup_time = :pickupTime, latitude = :latitude, longitude = :longitude WHERE id = :id', { ...values, id: stop.id }, t); } else await insertRow('transport_stops', { routeId: current, ...values }, t);
     }
     await exec('DELETE FROM route_vehicles WHERE route_id = :current', { current }, t);
     for (const vehicleId of new Set(vehicleIds)) await insertRow('route_vehicles', { routeId: current, vehicleId }, t).catch(once('vehicleIds', 'A vehicle is already on another route.'));
@@ -128,7 +128,7 @@ export async function mine(userId) {
     overview(term?.id),
   ]);
   const buses = seats[0]?.status === 'active' ? await rows("SELECT v.registration_no, v.driver_name, v.driver_phone FROM route_vehicles x JOIN vehicles v ON v.id = x.vehicle_id WHERE x.route_id = :routeId AND v.status = 'active' ORDER BY v.registration_no", { routeId: seats[0].routeId }) : [];
-  return { canRide: student.status === 'active', terms, seats: seats.map((row) => ({ ...row, pickupTime: hhmm(row.pickupTime) })), buses, bills, routes: view.routes.filter((route) => route.status === 'active' && route.stops.length).map(({ id, code, name, fare, stops, seats: all, taken }) => ({ id, code, name, fare, free: Math.max(0, all - taken), stops: stops.map(({ id: stopId, name: stopName, pickupTime }) => ({ id: stopId, name: stopName, pickupTime })) })) };
+  return { canRide: student.status === 'active', terms, seats: seats.map((row) => ({ ...row, pickupTime: hhmm(row.pickupTime) })), buses, bills, routes: view.routes.filter((route) => route.status === 'active' && route.stops.length).map(({ id, code, name, fare, stops, seats: all, taken }) => ({ id, code, name, fare, free: Math.max(0, all - taken), stops: stops.map(({ id: stopId, name: stopName, pickupTime, latitude, longitude }) => ({ id: stopId, name: stopName, pickupTime, latitude, longitude })) })) };
 }
 export async function request(userId, { termId, routeId, stopId }, actor) {
   const id = await transaction(async (t) => {
@@ -162,7 +162,7 @@ export async function cancel(userId, id, actor) {
 }
 export async function publicRoutes() {
   const { routes } = await overview();
-  return routes.filter((route) => route.status === 'active' && route.stops.length).map(({ code, name, fare, stops }) => ({ code, name, fare, stops: stops.map((stop) => ({ name: stop.name, pickupTime: stop.pickupTime })) }));
+  return routes.filter((route) => route.status === 'active' && route.stops.length).map(({ code, name, fare, stops }) => ({ code, name, fare, stops: stops.map((stop) => ({ name: stop.name, pickupTime: stop.pickupTime, latitude: stop.latitude, longitude: stop.longitude })) }));
 }
 export async function clearanceBlock(studentId, t) {
   const row = await one("SELECT r.code FROM transport_subscriptions x JOIN transport_routes r ON r.id = x.route_id JOIN terms t ON t.id = x.term_id WHERE x.student_id = :studentId AND x.status = 'active' AND t.ends_on >= :day LIMIT 1", { studentId, day: today() }, t);

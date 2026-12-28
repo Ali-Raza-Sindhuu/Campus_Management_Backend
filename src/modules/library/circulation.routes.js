@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { created, handle, ok } from '../../shared/http/response.js';
 import { auditContext, requirePermission as needs, requirePortal, requireSession } from '../identity/index.js';
 import * as library from './circulation.service.js';
+import { lookupIsbn } from './isbn.js';
 
 /** Library API — /api/v1/admin/library/*, /student/library/*, /teacher/library/* (docs/03, docs/13 §12.1). */
 const optional = (schema) => z.preprocess((value) => (value === '' || value === null ? undefined : value), schema.optional());
@@ -31,6 +32,7 @@ const list = (path, permission, schema, work) => libraryRouter.get(`/library${pa
 list('/items', 'catalogue.view', z.object({ ...paging, type: optional(z.enum(library.ITEM_TYPES)), state: optional(z.enum(['available', 'none', 'waiting'])) }), library.listItems);
 route('get', '/rooms', 'catalogue.view', library.libraryRooms);
 route('post', '/items', 'catalogue.create', (request) => library.createItem(z.object({ ...item, copies: count(0).default(0), ...place }).parse(request.body), actor(request)), '+Title added');
+route('get', '/isbn/:isbn', 'catalogue.create', (request) => lookupIsbn(z.string().max(30).parse(request.params.isbn).replace(/[\s-]/g, '').toUpperCase()));
 route('get', '/items/:id', 'catalogue.view', (request) => library.getItem(param(request)));
 route('put', '/items/:id', 'catalogue.update', (request) => library.saveItem(param(request), z.object({ ...item, version: z.number().int() }).parse(request.body), actor(request)), 'Saved');
 route('delete', '/items/:id', 'catalogue.delete', (request) => library.deleteItem(param(request), actor(request)), 'Title deleted');
