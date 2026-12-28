@@ -3,6 +3,7 @@ import { z } from 'zod';
 import { created, handle, ok } from '../../shared/http/response.js';
 import { auditContext, requirePermission as needs } from '../identity/index.js';
 import * as campus from './admin.service.js';
+import * as lists from './lists.service.js';
 
 /** Campus & Facilities admin API — mounted under /api/v1/admin (docs/03, docs/13 §3.0). */
 const optional = (schema) => z.preprocess((value) => (value === '' || value === null ? undefined : value), schema.optional());
@@ -74,3 +75,12 @@ read('/assets/:id', 'campus.assets.view', (request) => campus.assetDetail(param(
 write('post', '/assets', 'campus.assets.create', (request) => campus.createAssets(z.object({ ...assetFields, roomId: optional(id), quantity: z.coerce.number().int().min(1).max(100).default(1) }).parse(request.body), actor(request)), '+Added to the register');
 write('put', '/assets/:id', 'campus.assets.update', (request) => campus.updateAsset(param(request), z.object({ ...assetFields, version }).parse(request.body), actor(request)), 'Asset saved');
 write('post', '/assets/:id/move', 'campus.assets.update', (request) => campus.moveAsset(param(request), z.object({ roomId: optional(id), status: z.enum(['in_use', 'in_store', 'under_repair', 'disposed']), reason: text(300) }).parse(request.body), actor(request)), 'Asset moved');
+
+/** CA11 — asset categories and room features; the right is the one of the page they serve. */
+for (const [kind, area] of [['asset-categories', 'assets'], ['features', 'rooms']]) {
+  const entry = z.object({ code: text(30), name: z.string().trim().min(2, 'Enter a name').max(80) });
+  read(`/${kind}`, `campus.${area}.view`, () => lists.listEntries(kind));
+  write('post', `/${kind}`, `campus.${area}.create`, (request) => lists.saveEntry(kind, null, entry.parse(request.body), actor(request)), '+Added to the list');
+  write('put', `/${kind}/:id`, `campus.${area}.update`, (request) => lists.saveEntry(kind, param(request), entry.parse(request.body), actor(request)), 'Name saved');
+  write('delete', `/${kind}/:id`, `campus.${area}.delete`, (request) => lists.deleteEntry(kind, param(request), actor(request)), 'Removed from the list');
+}

@@ -21,6 +21,12 @@ export async function hostels() {
   return { hostels: list.map((row) => ({ ...row, free: row.beds - row.taken - row.closed })), terms, waiting: waiting.n };
 }
 
+/** For the website: the halls with their charges for a semester and the beds that are free now. No names. */
+export async function publicHostels() {
+  const [{ hostels: list }, charges] = await Promise.all([hostels(), rows('SELECT building_id, sharing, amount FROM hostel_charges ORDER BY sharing', {}, undefined, ['sharing', 'amount'])]);
+  return list.map(({ id, code, name, genderRestriction, free }) => ({ code, name, gender: genderRestriction, free: Math.max(0, free), charges: charges.filter((row) => Number(row.buildingId) === Number(id)).map(({ sharing, amount }) => ({ sharing, amount })) }));
+}
+
 const mustHostel = async (id, t) => { const row = await one(`SELECT b.id, b.code, b.name, b.gender_restriction FROM buildings b WHERE b.id = :id AND ${HOSTEL}`, { id }, t); if (!row) throw notFound('Hostel'); return row; };
 export async function hostel(id) {
   const building = await mustHostel(id);

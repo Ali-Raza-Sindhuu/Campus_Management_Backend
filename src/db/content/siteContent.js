@@ -70,7 +70,7 @@ const faqs = [
   ['Fees & scholarships', 'What scholarships are available?', 'We offer merit, need-based, sports, Hafiz-e-Quran, employee-ward and externally funded scholarships. More than a third of our students receive financial support.'],
   ['Fees & scholarships', 'Can I pay fees in instalments?', 'Yes. Semester fees can be paid in two instalments on request through the Finance Office.'],
   ['Campus life', 'Is hostel accommodation available?', 'Yes, separate boys\' and girls\' hostels on campus offer furnished rooms, mess and 24-hour security. Allocation is on a first-come, merit-based basis.'],
-  ['Campus life', 'Does the university provide transport?', 'University buses run on 18 routes across the city. Students subscribe each semester through the Student Portal.'],
+  ['Campus life', 'Does the university provide transport?', 'Yes. University buses run every teaching day. The transport page lists the routes, stops and fares. Students ask for a seat in the Student Portal.'],
   ['Academics', 'What is the grading system?', 'We use a 4.00 CGPA scale. A minimum CGPA of 2.00 is required to graduate from undergraduate programmes and 2.50 from graduate programmes.'],
   ['Academics', 'Are the degrees HEC recognised?', 'Yes. Northbridge is chartered and recognised by the Higher Education Commission, and engineering programmes are accredited by PEC.'],
   ['International', 'Can international students apply?', 'Yes. International applicants apply online and submit an equivalence certificate from IBCC for foreign qualifications.'],
@@ -134,15 +134,13 @@ const pages = [
   page('hostel', 'Hostels', 'Safe, comfortable on-campus living.', 'residence-halls', [
     { type: 'feature', title: 'Living on campus', text: 'Iqbal Hall (boys) and Fatima Jinnah Hall (girls) offer furnished rooms, a mess serving three meals a day, common rooms, laundry and 24-hour security with resident wardens.', image: img('residence-block'), points: ['Separate halls for boys and girls', 'Resident wardens and 24-hour security', 'Five minutes\' walk to every teaching block'] },
     { type: 'list', title: 'What every room includes', items: ['Bed, mattress, study desk, chair and wardrobe for each resident', 'Wi-Fi across both halls', 'Mess with breakfast, lunch and dinner, seven days a week', 'Laundry, common room with TV, and a prayer area on every floor', 'Backup power and filtered drinking water'] },
-    { type: 'table', title: 'Room types and charges (per semester)', columns: ['Room type', 'Occupancy', 'Charges (PKR)'], rows: [['Single', '1', '95,000'], ['Double', '2', '70,000'], ['Triple', '3', '55,000']] },
     { type: 'gallery', title: 'Inside the halls', items: [{ image: img('dining-hall'), caption: 'Hostel mess' }, { image: img('reading-room'), caption: 'Quiet study room' }, { image: img('residence-halls'), caption: 'Fatima Jinnah Hall' }] },
     { type: 'text', title: 'How to apply', text: 'Enrolled students apply through the Student Portal before each semester. New students can request accommodation when accepting their admission offer.' },
   ]),
   page('transport', 'Transport', 'University buses across the city.', 'coach-bus', [
-    { type: 'feature', title: 'Getting to campus', text: 'University buses run on 18 routes covering all major areas of the city, with morning and evening shifts timed to the class schedule.', image: img('coach-bus'), points: ['18 routes, 42 buses', 'Morning and evening shifts', 'Separate seating for female students'] },
-    { type: 'table', title: 'Popular routes', columns: ['Route', 'Key stops', 'First pickup'], rows: [['R-01', 'DHA Phase 5 · Cavalry Ground · Walton', '6:45 AM'], ['R-04', 'Model Town · Faisal Town · Barkat Market', '6:50 AM'], ['R-07', 'Johar Town · Wapda Town · Thokar', '7:00 AM'], ['R-12', 'Shahdara · Ravi Road · Data Darbar', '6:30 AM']] },
+    { type: 'feature', title: 'Getting to campus', text: 'University buses bring students to campus every teaching day, with morning and evening shifts timed to the class schedule.', image: img('coach-bus'), points: ['Morning and evening shifts', 'Separate seating for female students'] },
     { type: 'list', title: 'Riding rules', items: ['Carry your student card; drivers check it at boarding', 'Buses leave campus 15 minutes after the last class of each shift', 'Changes of route are allowed once a semester through the Student Portal'] },
-    { type: 'text', title: 'Fares', text: 'Semester transport charges are PKR 28,000 for all routes. Subscribe through the Student Portal at the start of each semester.' },
+    { type: 'text', title: 'How to get a seat', text: 'Choose a route and a stop in the Student Portal at the start of the semester. The fare is added to your fee.' },
   ]),
   page('international-students', 'International students', 'Study in Pakistan at Northbridge.', 'departures-hall', [
     { type: 'feature', title: 'Welcome', text: 'Students from 14 countries study at Northbridge. Our International Office helps with admission, equivalence, visas and accommodation — from your first email to your first day.', image: img('departures-hall'), points: ['Airport pick-up on arrival', 'Guaranteed hostel place in the first year', 'Orientation week for new international students'] },

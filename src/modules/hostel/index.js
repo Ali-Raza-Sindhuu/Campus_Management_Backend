@@ -41,3 +41,6 @@ studentRouter.use(requireSession(), requirePortal('student'));
 studentRouter.get('/hostel', handle(async (request, response) => ok(response, await hostel.mine(request.auth.userId))));
 studentRouter.post('/hostel/applications', handle(async (request, response) => created(response, await hostel.apply(request.auth.userId, z.object({ termId: id, buildingId: optional(id), sharing: optional(sharing), note: optional(z.string().trim().max(500)) }).parse(request.body), actor(request)), 'Application sent')));
 studentRouter.post('/hostel/applications/:id/withdraw', handle(async (request, response) => ok(response, await hostel.withdraw(request.auth.userId, param(request), actor(request)), 'Application withdrawn')));
+
+export const publicRouter = Router();
+publicRouter.get('/hostels', handle(async (_request, response) => ok(response, await hostel.publicHostels())));

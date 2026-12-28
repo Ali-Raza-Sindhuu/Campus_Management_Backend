@@ -73,12 +73,13 @@ export async function applyPayPackage(employeeId, input, actor) {
   const byCode = new Map(components.map((c) => [c.code, c.id]));
   const missing = PACKAGE.filter((p) => !byCode.has(p.code)).map((p) => p.code);
   if (missing.length) throw conflict(`Set up these salary components first: ${missing.join(', ')}.`);
+  const standard = [...byCode.values()]; // extra parts given to this person stay as they are (HR21)
   await sequelize.transaction(async (transaction) => {
     await sequelize.query('UPDATE employees SET pay_scale_id = :payScaleId, pay_stage = :payStage, version = version + 1 WHERE id = :employeeId',
       { replacements: { ...input, employeeId }, transaction, type: QueryTypes.UPDATE });
-    await sequelize.query('DELETE FROM employee_salary_structures WHERE employee_id = :employeeId AND starts_on >= :startsOn', { replacements: { employeeId, startsOn: input.startsOn }, transaction, type: QueryTypes.DELETE });
-    await sequelize.query('UPDATE employee_salary_structures SET ends_on = DATE_SUB(:startsOn, INTERVAL 1 DAY) WHERE employee_id = :employeeId AND (ends_on IS NULL OR ends_on >= :startsOn)',
-      { replacements: { employeeId, startsOn: input.startsOn }, transaction, type: QueryTypes.UPDATE });
+    await sequelize.query('DELETE FROM employee_salary_structures WHERE employee_id = :employeeId AND component_id IN (:standard) AND starts_on >= :startsOn', { replacements: { employeeId, standard, startsOn: input.startsOn }, transaction, type: QueryTypes.DELETE });
+    await sequelize.query('UPDATE employee_salary_structures SET ends_on = DATE_SUB(:startsOn, INTERVAL 1 DAY) WHERE employee_id = :employeeId AND component_id IN (:standard) AND (ends_on IS NULL OR ends_on >= :startsOn)',
+      { replacements: { employeeId, standard, startsOn: input.startsOn }, transaction, type: QueryTypes.UPDATE });
     for (const part of PACKAGE) {
       if (part.only && !part.only.includes(employee.employmentType)) continue;
       await sequelize.query('INSERT INTO employee_salary_structures (employee_id, component_id, amount, starts_on) VALUES (:employeeId, :componentId, :amount, :startsOn)',

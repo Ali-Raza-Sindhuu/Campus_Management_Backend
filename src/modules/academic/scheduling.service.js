@@ -180,17 +180,30 @@ export async function deleteClassSection(id, actor) {
 
 /* ------------------------------ Bell schedule (S15) ------------------------------ */
 
+/** Classes of terms that are not over yet and that begin or end with the period. */
+const PERIOD_USES = `(SELECT COUNT(*) FROM timetable_slots x JOIN class_sections cs ON cs.id = x.class_section_id JOIN course_offerings o ON o.id = cs.course_offering_id JOIN terms t ON t.id = o.term_id
+  WHERE t.ends_on >= CURDATE() AND cs.status <> 'cancelled' AND (x.start_time = p.start_time OR x.end_time = p.end_time))`;
 export async function listTeachingPeriods() {
-  return select('SELECT id, code, start_time, end_time, sort_order FROM teaching_periods ORDER BY sort_order, start_time');
+  return select(`SELECT p.id, p.code, p.start_time, p.end_time, ${PERIOD_USES} AS uses FROM teaching_periods p ORDER BY p.start_time`, {}, ['uses']);
 }
 export async function createTeachingPeriod(input, actor) {
-  if (input.startTime >= input.endTime) throw invalid('endTime', 'End time must be later than start time.');
+  if (input.startTime >= input.endTime) throw invalid('endTime', 'It must end after it starts.');
   if (await selectOne('SELECT id FROM teaching_periods WHERE code = :code', { code: input.code })) throw invalid('code', `Period ${input.code} already exists.`);
   const clash = await selectOne('SELECT code FROM teaching_periods WHERE start_time < :endTime AND end_time > :startTime LIMIT 1', input);
   if (clash) throw invalid('startTime', `Overlaps period ${clash.code}.`);
-  const id = await insertRow('teaching_periods', input);
+  const [hours, minutes] = input.startTime.split(':').map(Number);
+  const id = await insertRow('teaching_periods', { ...input, sortOrder: hours * 60 + minutes });
   await audit({ userId: actor.userId, action: 'create', entityType: 'teaching_period', entityId: id, after: input, context: actor.context });
-  return selectOne('SELECT id, code, start_time, end_time, sort_order FROM teaching_periods WHERE id = :id', { id });
+  return listTeachingPeriods();
+}
+/** S15 — a period stays while a class of a running or coming term begins or ends with it. */
+export async function deleteTeachingPeriod(id, actor) {
+  const period = (await listTeachingPeriods()).find((row) => Number(row.id) === Number(id));
+  if (!period) throw notFound('Class period');
+  if (period.uses) throw blocked(`${plural(period.uses, 'class', 'classes')} ${period.uses === 1 ? 'uses' : 'use'} ${period.code}. Move ${period.uses === 1 ? 'it' : 'them'} to another period first.`);
+  await sequelize.query('DELETE FROM teaching_periods WHERE id = :id', { replacements: { id }, type: QueryTypes.DELETE });
+  await audit({ userId: actor.userId, action: 'delete', entityType: 'teaching_period', entityId: id, before: period, context: actor.context });
+  return listTeachingPeriods();
 }
 
 /* ------------------------------ Timetable slots (S14–S18) ------------------------------ */
