@@ -16,13 +16,24 @@ adminRouter.use('/manual', (_request, response, next) => {
   next();
 });
 
-const [featuresPage, systemPage, productionPage, flowsPage, databasePage] = MANUAL_PAGES;
+const [featuresPage, systemPage, detailsPage, flowsPage, databasePage, productionPage] = MANUAL_PAGES;
 const page = ({ slug, title, permission }, body) => adminRouter.get(`/manual/${slug}`, requirePermission(permission), handle(async (_request, response) => {
   ok(response, { revision: manual.revision, title, ...(typeof body === 'function' ? await body() : body) });
 }));
 
 page(featuresPage, { modules: manual.modules, covers: manual.covers, features: manual.features });
 page(systemPage, { system: systemMap });
+page(detailsPage, {
+  overview: {
+    edition: manual.revision,
+    modules: manual.modules.length,
+    features: manual.features.length,
+    screenshots: manual.features.filter((feature) => feature.picture).length,
+    description: 'Explore the campus management system through illustrated workflows, feature explanations and connected module guides.',
+  },
+  modules: manual.modules,
+  covers: manual.covers,
+});
 page(productionPage, manual.production);
 page(flowsPage, { modules: manual.modules, covers: manual.covers, features: manual.features, flows: manual.flows });
 page(databasePage, databaseSchema);
