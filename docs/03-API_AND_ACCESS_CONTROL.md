@@ -192,14 +192,15 @@ Separation administration uses `/admin/hr/separations`, `/:id`, `/:id/review`, `
 
 ### 5.6 User manual (`/admin/manual/*`)
 
-Read-only written content, no database reads. Every response is `Cache-Control: private, no-store`. The three permissions are separate; holding one does not open the other pages.
+Read-only written content; only `database` looks at the database, at its structure and never at its rows. Every response is `Cache-Control: private, no-store`. The five permissions are separate; holding one does not open the other pages.
 
 | Method and path | Permission | Returns |
 |---|---|---|
 | `GET /admin/manual/software-features` | `manual.software-features.view` | `{ revision, title, modules, covers, features }` — `covers` maps a module to its photograph |
 | `GET /admin/manual/system-flow` | `manual.system-flow.view` | `{ revision, title, system }` — nodes, edges and `stories: [{ id, title, steps: [{ node, text }] }]` |
-| `GET /admin/manual/production-flow` | `manual.production-flow.view` | `{ revision, title, production, features }` — `production = { student, phases, stations: [{ id, phase, title, photo, who, text, screens: [feature id], entry: { label, value } }] }`; `features` holds only the ones used |
+| `GET /admin/manual/production-flow` | `manual.production-flow.view` | `{ revision, title, production, features }` — `production = { student, phases, lanes, steps: [{ id, kind: start\|step\|check\|end, phase, lane, column, title, short, text, who, photo, screens: [feature id], writes: [table], entry: [label, value] }], links: [{ from, to, label, out?, in? }] }`; `features` holds only the ones used |
 | `GET /admin/manual/modules-flows` | `manual.modules-flows.view` | `{ revision, title, modules, covers, features, flows }` — `flows` keyed by feature id |
+| `GET /admin/manual/database` | `manual.database.view` | `{ revision, title, groups, tables: [{ id, group, text, columns: [{ name, type, required, key? }] }], links: [{ from, column, to, one, soft? }] }` — read from `information_schema` once per start: names, types and keys, never a row. `soft` links are kept by the services without a database key |
 | `GET /admin/manual/modules-flows/forms/:id` | `manual.modules-flows.view` | one example form; `404` for an unknown id |
 | `GET /admin/manual/screens/:id` | any `manual.*.view` | the picture of a real screen (`image/webp`, cached privately for a day); `404` without a picture |
 

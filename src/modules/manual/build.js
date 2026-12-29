@@ -27,10 +27,10 @@ for (const { group, items } of MODULES) {
   }
 }
 
-const used = new Set(production.stations.flatMap((station) => station.screens));
+const used = new Set(production.steps.flatMap((step) => step.screens));
 
 export const manual = {
-  revision: '2026-12-28',
+  revision: '2026-12-29',
   modules: MODULES.map((module) => module.group),
   covers: Object.fromEntries(MODULES.map((module) => [module.group, `/media/site/${module.photo}.jpg`])),
   features, flows, forms, pictures,

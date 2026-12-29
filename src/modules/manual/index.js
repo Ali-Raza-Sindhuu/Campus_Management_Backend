@@ -5,9 +5,10 @@ import { handle, ok } from '../../shared/http/response.js';
 import { requirePermission } from '../identity/index.js';
 import { manual, SCREENS } from './build.js';
 import { MANUAL_PAGES } from './pages.js';
+import { databaseSchema } from './schema.service.js';
 import { systemMap } from './system-map.js';
 
-/** `/api/v1/admin/manual/*` — the User Manual (docs/03 §8). Read-only, fictional examples, never read from the database. */
+/** `/api/v1/admin/manual/*` — the User Manual (docs/03 §8). Read-only and fictional; only the page Database reads the structure of the real database, never its rows. */
 export const adminRouter = Router();
 
 adminRouter.use('/manual', (_request, response, next) => {
@@ -15,15 +16,16 @@ adminRouter.use('/manual', (_request, response, next) => {
   next();
 });
 
-const [featuresPage, systemPage, productionPage, flowsPage] = MANUAL_PAGES;
+const [featuresPage, systemPage, productionPage, flowsPage, databasePage] = MANUAL_PAGES;
 const page = ({ slug, title, permission }, body) => adminRouter.get(`/manual/${slug}`, requirePermission(permission), handle(async (_request, response) => {
-  ok(response, { revision: manual.revision, title, ...body });
+  ok(response, { revision: manual.revision, title, ...(typeof body === 'function' ? await body() : body) });
 }));
 
 page(featuresPage, { modules: manual.modules, covers: manual.covers, features: manual.features });
 page(systemPage, { system: systemMap });
 page(productionPage, manual.production);
 page(flowsPage, { modules: manual.modules, covers: manual.covers, features: manual.features, flows: manual.flows });
+page(databasePage, databaseSchema);
 
 adminRouter.get('/manual/modules-flows/forms/:id', requirePermission(flowsPage.permission), handle(async (request, response) => {
   if (!Object.hasOwn(manual.forms, request.params.id)) throw new AppError(404, 'NOT_FOUND', 'Manual form example not found.');

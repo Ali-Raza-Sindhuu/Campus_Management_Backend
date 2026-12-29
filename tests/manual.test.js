@@ -9,9 +9,11 @@ import { publicId } from '../src/modules/identity/crypto.js';
 import { manual, SCREENS } from '../src/modules/manual/build.js';
 import { MANUAL_PAGES } from '../src/modules/manual/pages.js';
 import { SYSTEM_ROLES } from '../src/modules/identity/roles.catalog.js';
+import { databaseSchema } from '../src/modules/manual/schema.service.js';
+import { DATABASE } from '../src/modules/manual/database-map.js';
 import { systemMap } from '../src/modules/manual/system-map.js';
 
-/** User Manual (docs/13 A-981 … A-984): the content is complete and every page has its own permission. */
+/** User Manual (docs/13 A-981 … A-985): the content is complete and every page has its own permission. */
 const suffix = Date.now().toString(36).slice(-5);
 const state = { users: [], roles: [], cookies: {} };
 let server;
@@ -94,20 +96,41 @@ describe('User manual content', () => {
     assert.equal(new Set(spots).size, spots.length, 'two modules on one spot');
   });
 
-  test('the production line has 12 complete stations, in the order of its phases', () => {
-    const { phases, stations } = manual.production.production;
-    assert.equal(stations.length, 12);
-    const order = stations.map((station) => phases.findIndex((phase) => phase.id === station.phase));
+  test('the production flow is one complete diagram: every step can be reached and every question has two answers', async () => {
+    const { phases, lanes, steps, links } = manual.production.production;
+    const { tables } = await databaseSchema();
+    const order = steps.map((step) => phases.findIndex((phase) => phase.id === step.phase));
     assert.deepEqual(order, [...order].sort((a, b) => a - b));
-    for (const station of stations) {
-      assert.ok(station.title && station.who && station.text && station.entry.label && station.entry.value, station.id);
-      assert.ok(station.screens.length >= 2 && station.screens.every((id) => manual.production.features.some((feature) => feature.id === id)), `${station.id}: screens`);
-      for (const who of station.who.split(' and ').filter((name) => name !== 'teachers')) assert.ok(SYSTEM_ROLES.some((role) => role.name === who), `${station.id}: no role "${who}"`);
+    assert.equal(new Set(steps.map((step) => `${step.lane},${step.column}`)).size, steps.length, 'two steps on one spot');
+    for (const step of steps) {
+      assert.ok(step.title && step.text && step.short && lanes.some((lane) => lane.id === step.lane), step.id);
+      const out = links.filter((link) => link.from === step.id);
+      assert.ok(step.kind === 'start' || links.some((link) => link.to === step.id), `${step.id}: nothing leads here`);
+      assert.ok(step.kind === 'end' ? !out.length : out.length, `${step.id}: way out`);
+      if (step.kind === 'check') assert.deepEqual(out.map((link) => link.label.split(',')[0]).sort(), ['No', 'Yes'], step.id);
+      for (const id of step.screens) assert.ok(manual.production.features.some((feature) => feature.id === id), `${step.id}: screen ${id}`);
+      for (const id of step.writes) assert.ok(tables.some((table) => table.id === id), `${step.id}: table ${id}`);
+      if (step.kind !== 'step' && step.kind !== 'check') continue;
+      assert.ok(step.screens.length && step.writes.length && step.photo && step.entry.length === 2, step.id);
+      for (const who of step.who.split(' and ').filter((name) => !['Applicant', 'Student', 'Teacher'].includes(name))) assert.ok(SYSTEM_ROLES.some((role) => role.name === who), `${step.id}: no role "${who}"`);
     }
+    for (const link of links) assert.ok([link.from, link.to].every((id) => steps.some((step) => step.id === id)), `${link.from} → ${link.to}`);
+  });
+
+  test('every table of the database has a module and a sentence, and no removed table is still described', async () => {
+    const { groups, tables, links } = await databaseSchema();
+    const described = Object.values(DATABASE).flatMap((own) => Object.keys(own));
+    assert.equal(new Set(described).size, described.length, 'a table is described twice');
+    assert.deepEqual(tables.map((table) => table.id).filter((id) => !described.includes(id)), [], 'add these to database-map.js');
+    assert.deepEqual(described.filter((id) => !tables.some((table) => table.id === id)), [], 'remove these from database-map.js');
+    for (const group of groups) assert.ok(manual.modules.includes(group), group);
+    for (const table of tables) assert.ok(table.text && table.columns.some((column) => column.key === 'primary'), table.id);
+    assert.ok(links.length > 380);
+    for (const link of links) assert.ok(tables.find((table) => table.id === link.from).columns.some((column) => column.name === link.column), `${link.from}.${link.column}`);
   });
 
   test('every photograph and screen picture is a real file, and a screen without one brings sample rows', () => {
-    const photos = [...Object.values(manual.covers), ...manual.production.production.stations.map((station) => station.photo)];
+    const photos = [...Object.values(manual.covers), ...manual.production.production.steps.map((step) => step.photo).filter(Boolean)];
     for (const photo of photos) assert.ok(existsSync(new URL(`../src/db/content/assets/site/${photo.split('/').pop()}`, import.meta.url)), photo);
     assert.equal(Object.keys(manual.covers).length, manual.modules.length);
     for (const id of manual.pictures) assert.ok(manual.features.some((feature) => feature.id === id) && existsSync(`${SCREENS}${id}.webp`), id);
