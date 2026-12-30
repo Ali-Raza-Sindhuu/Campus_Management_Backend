@@ -192,19 +192,20 @@ Separation administration uses `/admin/hr/separations`, `/:id`, `/:id/review`, `
 
 ### 5.6 User manual (`/admin/manual/*`)
 
-Read-only written content; only `database` looks at the database, at its structure and never at its rows. Every response is `Cache-Control: private, no-store`. The five permissions are separate; holding one does not open the other pages.
+Read-only written content; only `database` looks at the database, at its structure and never at its rows. Every response is `Cache-Control: private, no-store`. The permissions are separate; holding one does not open the other pages.
 
 | Method and path | Permission | Returns |
 |---|---|---|
 | `GET /admin/manual/software-features` | `manual.software-features.view` | `{ revision, title, modules, covers, features }` — `covers` maps a module to its photograph |
-| `GET /admin/manual/system-flow` | `manual.system-flow.view` | `{ revision, title, system }` — nodes, edges and `stories: [{ id, title, steps: [{ node, text }] }]` |
+| `GET /admin/manual/system-flow` | `manual.system-flow.view` | `{ revision, title, system }` — nodes (`support: true` = no place on the grid), edges and `stories: [{ id, title, steps: [{ node, text }] }]` |
+| `GET /admin/manual/system-features-details` | `manual.system-features-details.view` | `{ revision, title, overview: { edition, modules, features, screenshots, description }, modules, covers, features, flows, forms }` — the whole illustrated guide; `flows` and `forms` keyed by feature id |
 | `GET /admin/manual/production-flow` | `manual.production-flow.view` | `{ revision, title, production, features }` — `production = { student, phases, lanes, steps: [{ id, kind: start\|step\|check\|end, phase, lane, column, title, short, text, who, photo, screens: [feature id], writes: [table], entry: [label, value] }], links: [{ from, to, label, out?, in? }] }`; `features` holds only the ones used |
 | `GET /admin/manual/modules-flows` | `manual.modules-flows.view` | `{ revision, title, modules, covers, features, flows }` — `flows` keyed by feature id |
 | `GET /admin/manual/database` | `manual.database.view` | `{ revision, title, groups, tables: [{ id, group, text, columns: [{ name, type, required, key? }] }], links: [{ from, column, to, one, soft? }] }` — read from `information_schema` once per start: names, types and keys, never a row. `soft` links are kept by the services without a database key |
 | `GET /admin/manual/modules-flows/forms/:id` | `manual.modules-flows.view` | one example form; `404` for an unknown id |
 | `GET /admin/manual/screens/:id` | any `manual.*.view` | the picture of a real screen (`image/webp`, cached privately for a day); `404` without a picture |
 
-`feature = { id, group, name, path, permission, description, steps, note, picture, sample? }` (`picture` says that a screen picture exists; without one, `sample = { columns, rows, action }` is drawn), `flow = { title, needs: [{ title, form, note }], stages: [exactly 3 × { title, form, note, links }], arrows: [2], returnLabel }`, `form = { id, title, where, path, permission, purpose, instructions, rule, sections: [{ title, fields: [{ label, value, kind, help }] }], actions, data: { columns, rows } }`. A new or changed admin page needs its manual entry in the same change (`tests/manual.test.js`).
+`feature = { id, group, name, path, permission, description, steps, note, actions, picture, sample? }` (`actions` are the buttons of the screen without Cancel and Back; `picture` says that a screen picture exists; without one, `sample = { columns, rows, action }` is drawn), `flow = { title, needs: [{ title, form, note }], stages: [exactly 3 × { title, form, note, links }], arrows: [2], returnLabel }`, `form = { id, title, where, path, permission, purpose, instructions, rule, sections: [{ title, fields: [{ label, value, kind, help }] }], actions, data: { columns, rows } }`. A new or changed admin page needs its manual entry in the same change (`tests/manual.test.js`).
 
 ## 6. Access control (RBAC) — the only permission system
 

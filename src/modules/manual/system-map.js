@@ -1,44 +1,45 @@
 /**
- * A-982 System Flow: how the modules connect. A node sits on a grid (column, row); `group` opens that module's line.
- * A story walks along the edges, so two neighbouring steps must be joined by an edge.
+ * A-982 System Flow: how the modules connect. A node sits on a grid (column, row) and `group` opens its flows.
+ * `support` modules have no place on the grid: they serve every other module and stand below the map.
+ * A story walks along the edges, so two neighbouring steps must be joined by an edge. The website draws an edge between
+ * neighbours as a straight line; the two longer ones (staff to academics, students to communication) go around.
  */
 const node = (id, group, title, note, column, row) => ({ id, group, title, note, column, row });
-const edge = (from, to, label, dashed = false) => ({ from, to, label, dashed });
+const support = (id, group, title, note) => ({ id, group, title, note, support: true });
+const edge = (from, to, label) => ({ from, to, label });
 const step = (at, text) => ({ node: at, text });
 
 export const systemMap = {
   nodes: [
-    node('settings', 'Settings', 'Settings', 'Names, numbers, rules', 0, 0),
-    node('campus', 'Campus', 'Campus', 'Buildings, rooms, assets', 1, 0),
-    node('hr', 'Human resources', 'Human resources', 'Staff, leave, payroll', 2, 0),
-    node('access', 'Security & access', 'Security & access', 'Users, roles, audit log', 0, 1),
-    node('academics', 'Academics', 'Academics', 'Courses, plans, terms', 1, 1),
-    node('registration', 'Registration', 'Registration', 'Courses and attendance', 2, 1),
-    node('exams', 'Examinations', 'Examinations', 'Exams, results, degrees', 3, 1),
-    node('website', 'Website', 'Website', 'Pages, news, messages', 0, 2),
-    node('admissions', 'Admissions', 'Admissions', 'Applications to offers', 1, 2),
-    node('students', 'Students', 'Students', 'The student record', 2, 2),
-    node('finance', 'Finance', 'Finance', 'Fees, payments, ledger', 3, 2),
-    node('reports', 'Reports', 'Reports', 'Figures of all modules', 4, 2),
-    node('services', 'Campus services', 'Campus services', 'Books, beds, buses', 2, 3),
-    node('comms', 'Communication', 'Communication', 'Announcements', 3, 3),
+    node('campus', 'Campus', 'Campus', 'Buildings, rooms, assets', 0, 0),
+    node('academics', 'Academics', 'Academics', 'Courses, plans, terms', 1, 0),
+    node('registration', 'Registration', 'Registration', 'Enrolment and attendance', 2, 0),
+    node('exams', 'Examinations', 'Examinations', 'Exams, results, degrees', 3, 0),
+    node('website', 'Website', 'Website', 'Pages, news, messages', 0, 1),
+    node('admissions', 'Admissions', 'Admissions', 'Applications to offers', 1, 1),
+    node('students', 'Students', 'Students', 'The student record', 2, 1),
+    node('services', 'Campus services', 'Campus services', 'Books, beds, buses', 3, 1),
+    node('comms', 'Communication', 'Communication', 'Announcements, tickets', 0, 2),
+    node('hr', 'Human resources', 'Human resources', 'Staff, leave, payroll', 1, 2),
+    node('finance', 'Finance', 'Finance', 'Fees, payments, ledger', 2, 2),
+    node('reports', 'Reports', 'Reports', 'Figures of all modules', 3, 2),
+    support('settings', 'Settings', 'Settings', 'Names, numbers and academic rules that every module follows.'),
+    support('access', 'Security & access', 'Security & access', 'Users, roles and permissions decide what each person can open. The audit log keeps every change.'),
   ],
   edges: [
-    edge('settings', 'academics', 'rules'),
-    edge('access', 'academics', 'permissions', true),
-    edge('campus', 'academics', 'rooms'),
-    edge('hr', 'academics', 'teachers'),
-    edge('website', 'admissions', 'enquiries'),
-    edge('academics', 'admissions', 'programmes'),
-    edge('academics', 'registration', 'sections'),
-    edge('admissions', 'students', 'enrolment'),
-    edge('students', 'registration', 'students'),
-    edge('registration', 'exams', 'class lists'),
-    edge('students', 'finance', 'fees'),
-    edge('students', 'services', 'members'),
-    edge('students', 'comms', 'audience'),
-    edge('hr', 'finance', 'payroll'),
-    edge('finance', 'reports', 'figures'),
+    edge('campus', 'academics', 'Teaching rooms'),
+    edge('hr', 'academics', 'Teachers'),
+    edge('website', 'admissions', 'Enquiries'),
+    edge('academics', 'admissions', 'Programmes'),
+    edge('academics', 'registration', 'Class sections'),
+    edge('admissions', 'students', 'Enrolment'),
+    edge('students', 'registration', 'Active students'),
+    edge('registration', 'exams', 'Class lists'),
+    edge('students', 'finance', 'Fees'),
+    edge('students', 'services', 'Members'),
+    edge('students', 'comms', 'Audience'),
+    edge('hr', 'finance', 'Payroll'),
+    edge('finance', 'reports', 'Figures'),
   ],
   stories: [
     { id: 'student', title: 'A new student', steps: [

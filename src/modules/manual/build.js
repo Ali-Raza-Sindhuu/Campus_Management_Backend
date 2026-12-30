@@ -14,7 +14,9 @@ const forms = {};
 for (const { group, items } of MODULES) {
   for (const { form, flow, ...definition } of items) {
     const picture = pictures.has(definition.id);
-    const feature = { group, permission: null, ...definition, picture };
+    // The buttons of the screen, without the one that only closes the form.
+    const actions = (form?.actions ?? []).filter((action) => !['Cancel', 'Back'].includes(action));
+    const feature = { group, permission: null, ...definition, actions, picture };
     if (!picture && form) feature.sample = { ...form.data, action: form.actions.at(-1) ?? null };
     features.push(feature);
     if (flow) flows[feature.id] = { title: `${feature.name} flow`, returnLabel: '', ...flow };
@@ -30,7 +32,7 @@ for (const { group, items } of MODULES) {
 const used = new Set(production.steps.flatMap((step) => step.screens));
 
 export const manual = {
-  revision: '2026-12-29',
+  revision: '2026-12-30',
   modules: MODULES.map((module) => module.group),
   covers: Object.fromEntries(MODULES.map((module) => [module.group, `/media/site/${module.photo}.jpg`])),
   features, flows, forms, pictures,

@@ -71,6 +71,11 @@ describe('User manual content', () => {
     }
   });
 
+  test('every feature names the buttons of its screen, without Cancel and Back', () => {
+    for (const feature of manual.features) assert.ok(Array.isArray(feature.actions) && !feature.actions.some((action) => ['Cancel', 'Back'].includes(action)), feature.id);
+    assert.ok(manual.features.filter((feature) => feature.actions.length).length > 80);
+  });
+
   test('every form link resolves', () => {
     for (const [id, flow] of Object.entries(manual.flows)) {
       for (const item of [...flow.needs, ...flow.stages, ...flow.stages.flatMap((stage) => stage.links ?? [])]) assert.ok(Object.hasOwn(manual.forms, item.form), `${id} points at unknown form "${item.form}"`);
@@ -92,7 +97,7 @@ describe('User manual content', () => {
         assert.ok(!last || systemMap.edges.some((edge) => edge.from === last && edge.to === node), `${story.id}: ${last} → ${node} is not joined`);
       }
     }
-    const spots = systemMap.nodes.map((node) => `${node.column},${node.row}`);
+    const spots = systemMap.nodes.filter((node) => !node.support).map((node) => `${node.column},${node.row}`);
     assert.equal(new Set(spots).size, spots.length, 'two modules on one spot');
   });
 
@@ -169,6 +174,12 @@ describe('User manual access', () => {
       assert.equal(picture.headers.get('content-type'), 'image/webp');
       assert.match(picture.headers.get('cache-control'), /private/);
     }
+  });
+
+  test('the illustrated guide carries every feature with its flow and form', async () => {
+    const { data } = await (await get('system-features-details', 'system-features-details')).json();
+    assert.equal(data.features.length, data.overview.features);
+    for (const feature of data.features) assert.ok(data.flows[feature.id] && data.forms[feature.id], feature.id);
   });
 
   test('an unknown picture is 404', async () => {

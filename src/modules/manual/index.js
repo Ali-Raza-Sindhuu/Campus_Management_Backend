@@ -29,10 +29,13 @@ page(detailsPage, {
     modules: manual.modules.length,
     features: manual.features.length,
     screenshots: manual.features.filter((feature) => feature.picture).length,
-    description: 'Explore the campus management system through illustrated workflows, feature explanations and connected module guides.',
+    description: 'Explore the campus management system through every screen: what it shows, its controls, its workflow and a worked example.',
   },
   modules: manual.modules,
   covers: manual.covers,
+  features: manual.features,
+  flows: manual.flows,
+  forms: manual.forms,
 });
 page(productionPage, manual.production);
 page(flowsPage, { modules: manual.modules, covers: manual.covers, features: manual.features, flows: manual.flows });
